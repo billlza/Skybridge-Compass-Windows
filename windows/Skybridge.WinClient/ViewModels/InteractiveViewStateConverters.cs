@@ -15,7 +15,7 @@ namespace Skybridge.WinClient.ViewModels;
 /// The bound value is the VM's current selected mode; the <c>ConverterParameter</c> is the
 /// segment's own mode name (e.g. "Auto", "Near", "Far", "LocalScan", "Qr", "Cloud", "Code").
 /// When they match (case-insensitive, compared via enum name) the segment paints with the
-/// soft Remote-Desktop accent brush; otherwise it is transparent. Pure presentation — no
+/// accent assigned to that segment; otherwise it is transparent. Pure presentation — no
 /// data, mirrors the Mac selection highlight following @State.
 /// </summary>
 public sealed class ModeToAccentBrushConverter : IValueConverter

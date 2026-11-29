@@ -532,6 +532,31 @@ foreach ($lifecycle in @(
     Assert-True -Condition $inFileWorkspace -Message "File-transfer lifecycle control must remain inside the file workspace: $($lifecycle.Name)"
     [void]$control.ParentNode.RemoveChild($control)
 }
+# The file workspace has one two-column tab rail. Verify both native hit targets,
+# their labels and state binding before counting the remaining action templates.
+$rails = @($actionTemplateDocument.SelectNodes("//*[local-name()='Grid']") | Where-Object {
+    $_.GetAttribute("AutomationProperties.AutomationId") -eq "Skybridge.FileTransfer.Tabs"
+})
+Assert-True -Condition ($rails.Count -eq 1) -Message "Expected one file transfer tab rail."
+$rail = $rails[0]
+$workspace = $rail.SelectSingleNode("ancestor::*[contains(@Visibility, 'IsFileTransferSelected')]")
+Assert-True -Condition ($null -ne $workspace) -Message "File tabs must belong to the file workspace."
+$tabs = @($rail.SelectNodes("./*[local-name()='Button']"))
+$allTabTargets = @($rail.SelectNodes(".//*[local-name()='Button' or local-name()='ToggleButton' or local-name()='RadioButton']"))
+Assert-True -Condition ($tabs.Count -eq 2 -and $allTabTargets.Count -eq 2) -Message "Expected exactly two direct, non-nested file tabs."
+$columns = @($rail.SelectNodes("./*[local-name()='Grid.ColumnDefinitions']/*[local-name()='ColumnDefinition']"))
+Assert-True -Condition ($columns.Count -eq 2 -and $columns[0].GetAttribute("Width") -eq "*" -and $columns[1].GetAttribute("Width") -eq "*") -Message "File tabs must span equal columns."
+for ($i = 0; $i -lt 2; $i++) {
+    $name = @("Transfer", "History")[$i]
+    $id = "Skybridge.FileTransfer.Tab.$name"
+    $button = $tabs[$i]
+    Assert-True -Condition ($button.GetAttribute("AutomationProperties.AutomationId") -eq $id -and $button.GetAttribute("Tag") -eq [string]$i -and $button.GetAttribute("Grid.Column") -eq [string]$i) -Message "File tab identity or column differs: $id"
+    Assert-True -Condition ($button.GetAttribute("HorizontalAlignment") -eq "Stretch" -and $button.GetAttribute("HorizontalContentAlignment") -eq "Stretch" -and $button.GetAttribute("Click") -eq "OnFileTransferTabClicked") -Message "File tab requires a full-width native activation target: $id"
+    $label = $button.SelectSingleNode(".//*[local-name()='TextBlock']")
+    Assert-True -Condition ($null -ne $label -and $label.GetAttribute("Name","http://schemas.microsoft.com/winfx/2006/xaml") -eq "${name}TabLabel" -and $button.GetAttribute("AutomationProperties.LabeledBy") -eq "{Binding ElementName=${name}TabLabel}") -Message "File tab requires its visible label: $id"
+    Assert-True -Condition ($button.GetAttribute("Background") -eq "{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=$i}") -Message "File tab must follow the active page: $id"
+    [void]$rail.RemoveChild($button)
+}
 # Explicit shell and discovery buttons replaced the old top-bar item template.
 # Verify each owner, identity, and command before removing it from the template inventory.
 foreach ($entry in @(

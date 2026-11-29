@@ -3029,13 +3029,8 @@
                                     </Border>
 
                                     <!-- ===================================================================
-                                         Transfer / History segmented tab bar (Mac modernTabBar). Two
-                                         tappable Border tiles (Tapped routes to the VM's
-                                         SelectedFileTransferTab view-state — NO raw Button element, so the
-                                         gated inline-button count is unchanged). Active tile = soft
-                                         accent fill + 3px bottom indicator; tapping reveals the
-                                         already-real FileTransferQueue (tab 0) vs FileTransferHistory
-                                         (tab 1) below via IntEqualsToVisibilityConverter. -->
+                                         Transfer and History share one glass surface. Each full-width button
+                                         uses the same selected-tab state as its content and underline. -->
                                     <Border
                                         Background="{StaticResource SkyBridgePanelFillBrush}"
                                         local:WeatherGlassSurface.IsEnabled="True"
@@ -3043,7 +3038,7 @@
                                         BorderThickness="1"
                                         CornerRadius="12"
                                         Padding="0">
-                                        <Grid>
+                                        <Grid AutomationProperties.AutomationId="Skybridge.FileTransfer.Tabs">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="*" />
