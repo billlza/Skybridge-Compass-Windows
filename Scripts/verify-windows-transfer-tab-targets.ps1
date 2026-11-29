@@ -11,6 +11,16 @@ using System.Runtime.InteropServices;
 public static class TabDisplayProbe {
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr window, System.Text.StringBuilder text, int size);
+    [DllImport("user32.dll",SetLastError=true)] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    public static string Owner(IntPtr h) {
+        uint pid; GetWindowThreadProcessId(h, out pid);
+        if (pid == 0) return "no window";
+        var name = new System.Text.StringBuilder(128);
+        GetClassName(h, name, name.Capacity);
+        return System.Diagnostics.Process.GetProcessById((int)pid).ProcessName + "/" + name.ToString();
+    }
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
 }
 "@
@@ -32,6 +42,10 @@ try {
         $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Maximized)
     }
     Select-Feature -Window $window -FeatureId 'FileTransfer' -AnchorAutomationId 'Skybridge.FileTransfer.Tab.Transfer'
+    # Make the disposable candidate the uppermost application on the runner before sending physical input.
+    Write-Output "Foreground before display isolation: $([TabDisplayProbe]::Owner([TabDisplayProbe]::GetForegroundWindow()))"
+    Assert-True ([TabDisplayProbe]::SetWindowPos($handle,[IntPtr](-1),0,0,0,0,0x0043)) 'Cannot make the candidate visible on the runner.'
+    Activate-TestWindow -Window $window
     [void](New-Item -ItemType Directory -Force -Path $EvidenceDir)
     foreach ($name in @('History','Transfer')) {
         $id = "Skybridge.FileTransfer.Tab.$name"
@@ -48,7 +62,7 @@ try {
         $point.Y = $y
         $owner = 0u
         [void][TabDisplayProbe]::GetWindowThreadProcessId([TabDisplayProbe]::WindowFromPoint($point),[ref]$owner)
-        Write-Output "Tab $name bounds $box; padding $x,$y; UIA hit $got; native window belongs to product: $($owner -eq $process.Id)"
+        Write-Output "Tab $name bounds $box; padding $x,$y; UIA hit $got; native owner $([TabDisplayProbe]::Owner([TabDisplayProbe]::WindowFromPoint($point))); native window belongs to product: $($owner -eq $process.Id)"
         Assert-True ($owner -eq $process.Id -and $x -ge $workArea.Left -and $x -lt $workArea.Right -and $y -ge $workArea.Top -and $y -lt $workArea.Bottom) "Tab padding is not on the visible product window: $id"
         Assert-True ([NativeMethods]::SetCursorPos($x,$y)) 'Could not place the pointer.'
         [NativeMethods]::MouseEvent(2,0,0,0,[UIntPtr]::Zero)
