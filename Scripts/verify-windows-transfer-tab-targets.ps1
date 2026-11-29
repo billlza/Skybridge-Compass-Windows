@@ -44,6 +44,24 @@ try {
     Select-Feature -Window $window -FeatureId 'FileTransfer' -AnchorAutomationId 'Skybridge.FileTransfer.Tab.Transfer'
     # Make the disposable candidate the uppermost application on the runner before sending physical input.
     Write-Output "Foreground before display isolation: $([TabDisplayProbe]::Owner([TabDisplayProbe]::GetForegroundWindow()))"
+    $foreground = [TabDisplayProbe]::GetForegroundWindow()
+    if ([TabDisplayProbe]::Owner($foreground) -eq 'PickerHost/Shell_SystemDialog') {
+        $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($foreground)
+        $nodes = @($dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
+        $labels = @($dialog.Current.Name) + @($nodes | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+        $buttons = @($nodes | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
+        $isLocation = ($labels -join ' ') -match '(?i)location'
+        $identifiesClient = ($labels -join ' ') -match '(?i)skybridge'
+        Write-Output "Picker dialog kind: location=$isLocation; identifies SkyBridge=$identifiesClient; buttons=$(@($buttons | ForEach-Object { $_.Current.Name }) -join ', ')"
+        $decline = @($buttons | Where-Object { $_.Current.Name -match "^(Not now|Cancel|No|Don't allow|Don't Allow|Deny)$" })
+        Assert-True ($isLocation -and $identifiesClient -and $decline.Count -eq 1) 'Unrecognized OS picker covers the release window.'
+        $decline[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $limit = [DateTime]::UtcNow.AddSeconds(8)
+        while ([TabDisplayProbe]::GetForegroundWindow() -eq $foreground -and [DateTime]::UtcNow -lt $limit) {
+            Start-Sleep -Milliseconds 100
+        }
+        Assert-True ([TabDisplayProbe]::GetForegroundWindow() -ne $foreground) 'The location consent dialog did not close.'
+    }
     Assert-True ([TabDisplayProbe]::SetWindowPos($handle,[IntPtr](-1),0,0,0,0,0x0043)) 'Cannot make the candidate visible on the runner.'
     Activate-TestWindow -Window $window
     [void](New-Item -ItemType Directory -Force -Path $EvidenceDir)
