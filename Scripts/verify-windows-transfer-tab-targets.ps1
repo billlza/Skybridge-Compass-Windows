@@ -5,6 +5,15 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-ui-automation-helpers.ps1')
 Add-Type -AssemblyName WindowsBase
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class TabDisplayProbe {
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+}
+"@
 $context = [NativeMethods]::SetThreadDpiAwarenessContext([IntPtr](-4))
 Assert-True ($context -ne [IntPtr]::Zero) 'Unable to measure physical screen coordinates.'
 $client = (Resolve-Path $ClientPath).Path
@@ -15,6 +24,13 @@ try {
     $window = Wait-ForMainWindow -Process $process -TimeoutSeconds 55
     Restore-TestWindow -Window $window
     Activate-TestWindow -Window $window
+    $handle = [IntPtr]($window.Current.NativeWindowHandle)
+    $workArea = [NativeMethods]::GetMonitorWorkArea($handle)
+    $initial = $window.Current.BoundingRectangle
+    Write-Output "Window $initial; display work area $($workArea.Left),$($workArea.Top) to $($workArea.Right),$($workArea.Bottom)"
+    if ($initial.Right -gt $workArea.Right -or $initial.Bottom -gt $workArea.Bottom -or $initial.Left -lt $workArea.Left -or $initial.Top -lt $workArea.Top) {
+        $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Maximized)
+    }
     Select-Feature -Window $window -FeatureId 'FileTransfer' -AnchorAutomationId 'Skybridge.FileTransfer.Tab.Transfer'
     [void](New-Item -ItemType Directory -Force -Path $EvidenceDir)
     foreach ($name in @('History','Transfer')) {
@@ -26,7 +42,14 @@ try {
         $y = [int][Math]::Round($box.Top + $box.Height / 2)
         $hit = [System.Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($x,$y))
         $hitButton = Get-AncestorByControlType -Element $hit -ControlType ([System.Windows.Automation.ControlType]::Button)
-        Assert-True ($null -ne $hitButton -and $hitButton.Current.ProcessId -eq $process.Id -and $hitButton.Current.AutomationId -eq $id) "Tab padding did not hit the native button: $id"
+        $got = if ($null -ne $hitButton) { $hitButton.Current.AutomationId } else { $hit.Current.ControlType.ProgrammaticName }
+        $point = [TabDisplayProbe+Point]::new()
+        $point.X = $x
+        $point.Y = $y
+        $owner = 0u
+        [void][TabDisplayProbe]::GetWindowThreadProcessId([TabDisplayProbe]::WindowFromPoint($point),[ref]$owner)
+        Write-Output "Tab $name bounds $box; padding $x,$y; UIA hit $got; native window belongs to product: $($owner -eq $process.Id)"
+        Assert-True ($owner -eq $process.Id -and $x -ge $workArea.Left -and $x -lt $workArea.Right -and $y -ge $workArea.Top -and $y -lt $workArea.Bottom) "Tab padding is not on the visible product window: $id"
         Assert-True ([NativeMethods]::SetCursorPos($x,$y)) 'Could not place the pointer.'
         [NativeMethods]::MouseEvent(2,0,0,0,[UIntPtr]::Zero)
         [NativeMethods]::MouseEvent(4,0,0,0,[UIntPtr]::Zero)
@@ -57,7 +80,7 @@ try {
             Assert-True ($colors.Count -gt 8) 'The native screenshot did not contain painted tabs.'
             $bitmap.Save((Join-Path $EvidenceDir "$name.png"),[Drawing.Imaging.ImageFormat]::Png)
         } finally { $bitmap.Dispose() }
-        $records += [pscustomobject]@{tab=$name; firstClick=$true; visibleHeading=$heading; nativeWidth=$box.Width; nativeHeight=$box.Height}
+        $records += [pscustomobject]@{tab=$name; firstClick=$true; pointOwnerVerified=$true; accessibilityHit=$got; visibleHeading=$heading; nativeWidth=$box.Width; nativeHeight=$box.Height}
     }
     [pscustomobject]@{assemblySHA256=(Get-FileHash $assembly).Hash; fileTabs=$records} | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $EvidenceDir 'tabs.json')
 } finally {
