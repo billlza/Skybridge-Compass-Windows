@@ -12,6 +12,7 @@ public static class TabDisplayProbe {
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll",SetLastError=true)] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr window, System.Text.StringBuilder text, int size);
     [DllImport("user32.dll",SetLastError=true)] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     public static string Owner(IntPtr h) {
@@ -28,6 +29,8 @@ $context = [NativeMethods]::SetThreadDpiAwarenessContext([IntPtr](-4))
 Assert-True ($context -ne [IntPtr]::Zero) 'Unable to measure physical screen coordinates.'
 $client = (Resolve-Path $ClientPath).Path
 $assembly = Join-Path (Split-Path $client) 'Skybridge.WinClient.dll'
+$initialForeground = [TabDisplayProbe]::Owner([TabDisplayProbe]::GetForegroundWindow())
+Assert-True ($initialForeground -ne 'PickerHost/Shell_SystemDialog') 'A picker predated the candidate on the runner.'
 $process = Start-Process -FilePath $client -WorkingDirectory (Split-Path $client) -PassThru
 $records = @()
 try {
@@ -54,8 +57,14 @@ try {
         $identifiesClient = ($labels -join ' ') -match '(?i)skybridge'
         Write-Output "Picker dialog kind: location=$isLocation; identifies SkyBridge=$identifiesClient; buttons=$(@($buttons | ForEach-Object { $_.Current.Name }) -join ', ')"
         $decline = @($buttons | Where-Object { $_.Current.Name -match "^(Not now|Cancel|No|Don't allow|Don't Allow|Deny)$" })
-        Assert-True ($isLocation -and $identifiesClient -and $decline.Count -eq 1) 'Unrecognized OS picker covers the release window.'
-        $decline[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Assert-True ($isLocation -and $decline.Count -le 1) 'Unrecognized OS picker covers the release window.'
+        if ($decline.Count -eq 1) {
+            $decline[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        } else {
+            # The first-launch location picker can expose only its title to UIA.
+            # Request normal window dismissal without choosing a consent response.
+            Assert-True ([TabDisplayProbe]::PostMessage($foreground,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)) 'The OS picker declined a normal close request.'
+        }
         $limit = [DateTime]::UtcNow.AddSeconds(8)
         while ([TabDisplayProbe]::GetForegroundWindow() -eq $foreground -and [DateTime]::UtcNow -lt $limit) {
             Start-Sleep -Milliseconds 100
