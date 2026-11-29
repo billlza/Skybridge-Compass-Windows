@@ -1,0 +1,45 @@
+name: Inspect the packaged WinUI transfer tabs
+on:
+  push:
+    branches: [validation/current-desktop-glass-display]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-tabs:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      PRODUCT_RUN: '46322725918'
+      PRODUCT_HEAD: e93e324f6d037a3f0fc52825988c8fdf52c300f1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind the display check to the approved product run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PRODUCT_RUN" | ConvertFrom-Json
+          if ($run.conclusion -ne 'success' -or $run.head_sha -ne $env:PRODUCT_HEAD -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) { throw 'Unexpected candidate' }
+          $changed = @(git diff --name-only $env:PRODUCT_HEAD $env:GITHUB_SHA)
+          $allowed = @('.github/workflows/windows-file-tabs-validation.yml','Scripts/verify-windows-transfer-tab-targets.ps1')
+          if (Compare-Object $allowed $changed) { throw 'The qualification branch must use the tested product sources' }
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: skybridge-windows-x64-qperiapt-0.2.0
+          path: ${{ runner.temp }}/verified-client
+          github-token: ${{ github.token }}
+          run-id: ${{ env.PRODUCT_RUN }}
+      - name: Exercise both tab hit targets in the release window
+        shell: pwsh
+        run: |
+          .\Scripts\verify-windows-transfer-tab-targets.ps1 -ClientPath "$env:RUNNER_TEMP/verified-client/Skybridge.WinClient.exe" -EvidenceDir "$env:RUNNER_TEMP/tab-evidence"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-release-tab-controls
+          path: ${{ runner.temp }}/tab-evidence
+          if-no-files-found: error
+          retention-days: 14
