@@ -93,7 +93,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" PrivateAssets="all" />
-    <PackageReference Include="QRCoder" Version="1.8.1" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
     <!-- Vortice.Windows: native DirectX 12 + DXGI + WinUI SwapChainPanel interop — the Windows
          equivalent of Mac's Metal. The cinematic weather backdrop is a hand-written HLSL raymarch
          shader rendered into a SwapChainPanel. Chosen over ComputeSharp: ComputeSharp's source
@@ -104,7 +104,7 @@
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
-    <PackageReference Include="Concentus" Version="2.2.2" />
+    <PackageReference Include="Concentus" Version="2.2.3" />
     <!-- WeatherBackdropDX consumes Color4 and Viewport directly; keep this an explicit
          product dependency instead of relying on Vortice.DirectX's transitive floor. -->
     <PackageReference Include="Vortice.Mathematics" Version="2.1.1" />

@@ -54,7 +54,7 @@ $($compileItems -join "`n")
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
     <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
-    <PackageReference Include="Concentus" Version="2.2.2" />
+    <PackageReference Include="Concentus" Version="2.2.3" />
   </ItemGroup>
 </Project>
 "@ | Set-Content -LiteralPath $projectPath -Encoding UTF8

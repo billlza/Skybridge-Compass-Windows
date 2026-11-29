@@ -58,9 +58,19 @@ jobs:
         id: rust-tooling
         shell: pwsh
         run: |
-          rustup toolchain install 1.100.0 --profile minimal --component clippy --component llvm-tools-preview --component rustfmt
-          rustup default 1.100.0
-          cargo install cargo-llvm-cov --version 0.9.1 --locked
+          rustup toolchain install 1.100.1 --profile minimal --component clippy --component llvm-tools-preview --component rustfmt
+          rustup default 1.100.1
+          cargo install cargo-llvm-cov --version 0.9.2 --locked
+
+      - name: Audit locked Rust dependencies
+        shell: pwsh
+        working-directory: core/skybridge-core
+        run: |
+          $auditRoot = Join-Path $env:RUNNER_TEMP "skybridge-cargo-audit"
+          cargo install cargo-audit --version 0.22.2 --locked --root $auditRoot
+          if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned auditor: $LASTEXITCODE" }
+          & (Join-Path $auditRoot "bin/cargo-audit.exe") audit --deny warnings
+          if ($LASTEXITCODE -ne 0) { throw "Rust dependency audit failed: $LASTEXITCODE" }
 
       - name: Build native WinUI client
         id: native-client

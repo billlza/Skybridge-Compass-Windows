@@ -137,6 +137,20 @@ $vorticeD3DCompilerVersion = Get-PackageReferenceVersion -Project $project -Pack
 $protectedDataVersion = Get-PackageReferenceVersion -Project $project -PackageId "System.Security.Cryptography.ProtectedData"
 $contractTestsProject = [xml](Get-Content -Raw -LiteralPath $contractTestsProjectPath)
 $contractProtectedDataVersion = Get-PackageReferenceVersion -Project $contractTestsProject -PackageId "System.Security.Cryptography.ProtectedData"
+$mediaPins = [ordered]@{ "Vortice.Direct3D11" = "3.8.3"; "Vortice.MediaFoundation" = "3.8.3"; "Concentus" = "2.2.3" }
+$mediaVersions = [ordered]@{}
+$smokeServices = [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/WinClientSmokeServices.props"))
+foreach ($id in $mediaPins.Keys) {
+    $version = Get-PackageReferenceVersion -Project $project -PackageId $id
+    Assert-True -Condition ($version -eq $mediaPins[$id]) -Message "$id product pin differs from the approved version: product=$version approved=$($mediaPins[$id])"
+    foreach ($consumer in @($contractTestsProject, $smokeServices)) {
+        $consumerVersion = Get-PackageReferenceVersion -Project $consumer -PackageId $id
+        Assert-True -Condition ($consumerVersion -eq $version) -Message "$id version differs between the product and a test consumer: product=$version tests=$consumerVersion"
+    }
+    $key = $id.Replace(".", "")
+    $mediaVersions[$key] = $version
+    $sourceUris[$key + "NuGet"] = "https://api.nuget.org/v3-flatcontainer/$($id.ToLowerInvariant())/index.json"
+}
 $webRtcHelperProject = [xml](Get-Content -Raw -LiteralPath $webRtcHelperProjectPath)
 $sipsorceryVersion = Get-PackageReferenceVersion -Project $webRtcHelperProject -PackageId "SIPSorcery"
 $cargoManifest = Get-Content -Raw -LiteralPath $cargoManifestPath
@@ -151,7 +165,7 @@ Assert-True -Condition ($targetPlatformMinVersion -eq "10.0.19041.0") -Message "
 Assert-True -Condition ($windowsPackageTypes -contains "None") -Message "Windows client must keep a default WindowsPackageType=None path so unpackaged WinUI auto-initializes the Windows App SDK runtime. Actual=[$($windowsPackageTypes -join ', ')]"
 Assert-True -Condition ($windowsAppSdkVersion -eq "2.7.0") -Message "Windows App SDK must stay on latest stable 2.7.0, got $windowsAppSdkVersion"
 Assert-True -Condition ($buildToolsVersion -eq "10.0.28000.2957") -Message "Windows SDK BuildTools must stay on latest stable 10.0.28000.2957, got $buildToolsVersion"
-Assert-True -Condition ($qrCoderVersion -eq "1.8.1") -Message "QRCoder must stay on latest stable 1.8.1, got $qrCoderVersion"
+Assert-True -Condition ($qrCoderVersion -eq "1.9.0") -Message "QRCoder must stay on latest stable 1.9.0, got $qrCoderVersion"
 foreach ($vorticeVersion in @($vorticeDirect3D12Version, $vorticeDxgiVersion, $vorticeWinUiVersion, $vorticeD3DCompilerVersion)) {
     Assert-True -Condition ($vorticeVersion -eq "3.8.3") -Message "All Vortice packages must stay aligned on latest stable 3.8.3, got $vorticeVersion"
 }
@@ -164,11 +178,11 @@ Assert-Contains -Text $cargoManifest -Needle 'crate-type = ["rlib", "cdylib"]' -
 Assert-True -Condition ([string]$globalJson.sdk.version -eq "10.0.404") -Message "global.json must pin the latest .NET 10 SDK 10.0.404."
 Assert-True -Condition ([string]$globalJson.sdk.rollForward -eq "latestPatch") -Message "global.json must roll forward only within the pinned feature band."
 Assert-True -Condition (-not [bool]$globalJson.sdk.allowPrerelease) -Message "global.json must reject prerelease SDKs."
-Assert-Contains -Text $rustToolchain -Needle 'channel = "1.100.0"' -Message "rust-toolchain.toml must pin stable Rust 1.100.0."
+Assert-Contains -Text $rustToolchain -Needle 'channel = "1.100.1"' -Message "rust-toolchain.toml must pin stable Rust 1.100.1."
 Assert-Contains -Text $workflow -Needle 'actions/checkout@v7.0.1' -Message "Windows CI must pin actions/checkout v7.0.1."
 Assert-Contains -Text $workflow -Needle 'actions/setup-dotnet@v6.1.0' -Message "Windows CI must pin actions/setup-dotnet v6.1.0."
 Assert-Contains -Text $workflow -Needle 'global-json-file: global.json' -Message "Windows CI must consume the repository .NET SDK pin."
-Assert-Contains -Text $workflow -Needle 'cargo install cargo-llvm-cov --version 0.9.1 --locked' -Message "Windows CI must pin cargo-llvm-cov 0.9.1."
+Assert-Contains -Text $workflow -Needle 'cargo install cargo-llvm-cov --version 0.9.2 --locked' -Message "Windows CI must pin cargo-llvm-cov 0.9.2."
 
 $approvedCargoVersions = [ordered]@{
     "thiserror" = "2.0.21"
@@ -181,7 +195,7 @@ $approvedCargoVersions = [ordered]@{
     "getrandom" = "0.4.3"
     "aes-gcm" = "0.11.1"
     "hkdf" = "0.13.0"
-    "sha2" = "0.11.1"
+    "sha2" = "0.11.2"
     "zeroize" = "1.9.2"
     "ml-kem" = "0.3.4"
     "ml-dsa" = "0.1.2"
@@ -201,21 +215,21 @@ foreach ($architectureSignal in @(
     'Windows App SDK `2.7.0`',
     'Windows SDK BuildTools `10.0.28000.2957`',
     '`WindowsPackageType=None`',
-    'QRCoder `1.8.1`',
+    'QRCoder `1.9.0`',
     '.NET 10',
     '11.0.0',
     '10.0.404',
     'November 14, 2028',
     'MsQuic v2.6.4',
     'libdatachannel',
-    'v0.24.6',
+    'v0.25.0',
     'SIPSorcery `10.0.17`',
     'Rust 2021 edition',
     'verify-windows-stack-freshness.ps1',
     '-EvidencePath <json>',
     'source URIs',
     'online latest-version results',
-    'Stack sources refreshed on 2026-11-18'
+    'Stack sources refreshed on 2026-11-29'
 )) {
     Assert-Contains -Text $architecture -Needle $architectureSignal -Message "Architecture stack freshness doc missing signal: $architectureSignal"
 }
@@ -226,7 +240,7 @@ foreach ($agentSignal in @(
     'TargetPlatformMinVersion `10.0.19041.0`',
     'Windows App SDK `2.7.0`',
     'Windows SDK BuildTools `10.0.28000.2957`',
-    'QRCoder `1.8.1`',
+    'QRCoder `1.9.0`',
     '-EvidencePath <json>',
     'verify-windows-stack-freshness.ps1'
 )) {
@@ -262,6 +276,13 @@ if ($CheckOnline) {
     Assert-True -Condition ($latestVorticeWinUi -eq $vorticeWinUiVersion) -Message "Vortice.WinUI is not current stable: project=$vorticeWinUiVersion latest=$latestVorticeWinUi"
     Assert-True -Condition ($latestVorticeD3DCompiler -eq $vorticeD3DCompilerVersion) -Message "Vortice.D3DCompiler is not current stable: project=$vorticeD3DCompilerVersion latest=$latestVorticeD3DCompiler"
 
+    $latestMedia = [ordered]@{}
+    foreach ($id in $mediaPins.Keys) {
+        $key = $id.Replace(".", "")
+        $latestMedia[$key] = Get-LatestStableNuGetVersion -PackageId $id
+        Assert-True -Condition ($latestMedia[$key] -eq $mediaVersions[$key]) -Message "$id package is not current stable: project=$($mediaVersions[$key]) latest=$($latestMedia[$key])"
+    }
+
     $latestProtectedData = Get-LatestStableNuGetVersion -PackageId "System.Security.Cryptography.ProtectedData"
     Assert-True -Condition ($latestProtectedData -eq $protectedDataVersion) -Message "ProtectedData is not current stable: project=$protectedDataVersion latest=$latestProtectedData"
 
@@ -272,7 +293,7 @@ if ($CheckOnline) {
     $rustVersionMatch = [regex]::Match([string]$rustStableManifest, '(?ms)^\[pkg\.rust\]\s+version\s*=\s*"(?<version>\d+\.\d+\.\d+)\s')
     Assert-True -Condition $rustVersionMatch.Success -Message "Official Rust stable manifest does not contain pkg.rust.version."
     $latestRustStable = $rustVersionMatch.Groups["version"].Value
-    Assert-True -Condition ($latestRustStable -eq "1.100.0") -Message "Rust stable toolchain changed: $latestRustStable"
+    Assert-True -Condition ($latestRustStable -eq "1.100.1") -Message "Rust stable toolchain changed: $latestRustStable"
 
     $latestCrates = [ordered]@{}
     foreach ($dependency in $approvedCargoVersions.Keys) {
@@ -280,7 +301,7 @@ if ($CheckOnline) {
         Assert-True -Condition ($latestCrates[$dependency] -eq $cargoVersions[$dependency]) -Message "Cargo dependency $dependency is not current stable: project=$($cargoVersions[$dependency]) latest=$($latestCrates[$dependency])"
     }
     $latestCargoLlvmCov = Get-LatestStableCrateVersion -CrateName "cargo-llvm-cov"
-    Assert-True -Condition ($latestCargoLlvmCov -eq "0.9.1") -Message "cargo-llvm-cov latest stable changed: $latestCargoLlvmCov"
+    Assert-True -Condition ($latestCargoLlvmCov -eq "0.9.2") -Message "cargo-llvm-cov latest stable changed: $latestCargoLlvmCov"
 
     $checkoutLatest = Invoke-RestMethod -Uri $sourceUris.checkoutLatestRelease
     Assert-True -Condition ($checkoutLatest.tag_name -eq "v7.0.1") -Message "actions/checkout latest stable changed: $($checkoutLatest.tag_name)"
@@ -294,7 +315,7 @@ if ($CheckOnline) {
     Assert-True -Condition (-not [bool]$msquicLatest.prerelease) -Message "MsQuic latest release must not be a prerelease."
 
     $libdatachannelLatest = Invoke-RestMethod -Uri $sourceUris.libdatachannelLatestRelease
-    Assert-True -Condition ($libdatachannelLatest.tag_name -eq "v0.24.6") -Message "libdatachannel latest stable changed: $($libdatachannelLatest.tag_name)"
+    Assert-True -Condition ($libdatachannelLatest.tag_name -eq "v0.25.0") -Message "libdatachannel latest stable changed: $($libdatachannelLatest.tag_name)"
     Assert-True -Condition (-not [bool]$libdatachannelLatest.prerelease) -Message "libdatachannel latest release must not be a prerelease."
 
     $onlineEvidence = [ordered]@{
@@ -316,7 +337,7 @@ if ($CheckOnline) {
             VorticeD3DCompiler = $latestVorticeD3DCompiler
             ProtectedData = $latestProtectedData
             SIPSorcery = $latestSipsorcery
-        }
+        } + $latestMedia
         cratesLatestStable = $latestCrates
         rustStable = $latestRustStable
         cargoLlvmCov = $latestCargoLlvmCov
@@ -367,25 +388,25 @@ if (-not [string]::IsNullOrWhiteSpace($EvidencePath)) {
                 VorticeD3DCompiler = $vorticeD3DCompilerVersion
                 ProtectedData = $protectedDataVersion
                 SIPSorcery = $sipsorceryVersion
-            }
+            } + $mediaVersions
         }
         rustCore = [ordered]@{
             edition = "2021"
             crateTypes = @("rlib", "cdylib")
-            toolchain = "1.100.0"
+            toolchain = "1.100.1"
             dependencies = $cargoVersions
         }
         approvedVersions = [ordered]@{
             dotnetLatestRuntime = "10.0.15"
             dotnetLatestSdk = "10.0.404"
             dotnetEolDate = "2028-11-14"
-            rustStable = "1.100.0"
-            cargoLlvmCov = "0.9.1"
+            rustStable = "1.100.1"
+            cargoLlvmCov = "0.9.2"
             checkout = "v7.0.1"
             setupDotnet = "v6.1.0"
             sipsorcery = "10.0.17"
             msquic = "v2.6.4"
-            libdatachannel = "v0.24.6"
+            libdatachannel = "v0.25.0"
         }
         sourceUris = $sourceUris
         online = $onlineEvidenceValue
