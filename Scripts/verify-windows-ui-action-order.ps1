@@ -103,11 +103,27 @@ AssertSequence(
         "Dashboard",
         "Device Discovery",
         "USB Management",
-        "File Transfer\uFF08Quantum Communication\uFF09",
-        "Remote Desktop\uFF08Quantum Communication\uFF09",
+        "File Transfer\uFF08Post-Quantum Security\uFF09",
+        "Remote Desktop\uFF08Post-Quantum Security\uFF09",
         "System Monitor",
         "Settings"
     });
+
+foreach (var (culture, fileTransfer, remoteDesktop) in new[]
+{
+    ("zh-CN", "文件传输（量子安全）", "远程桌面（量子安全）"),
+    ("ja-JP", "ファイル転送（量子耐性セキュリティ）", "リモートデスクトップ（量子耐性セキュリティ）")
+})
+{
+    System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(culture);
+    AssertSequence(
+        culture + " secure navigation titles",
+        featureCatalog.BuildReadOnlySnapshot()
+            .Where(feature => feature.Id is FeatureEntryId.FileTransfer or FeatureEntryId.RemoteDesktop)
+            .Select(feature => feature.Title),
+        new[] { fileTransfer, remoteDesktop });
+}
+System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
 
 AssertSequence(
     "initial action surfaces",

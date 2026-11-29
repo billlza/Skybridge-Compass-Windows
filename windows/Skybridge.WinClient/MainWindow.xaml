@@ -3471,7 +3471,7 @@
 	                    <!-- Core diagnostics panel. It renders inside the System Monitor
 	                         workspace, not as its own navigation page: the Mac GlassSidebar
 	                         builds exactly seven tabs and has no standalone quantum entry —
-	                         "量子通信" appears there only as the parenthetical on File Transfer
+	                         "量子安全" appears there only as the parenthetical on File Transfer
 	                         and Remote Desktop, because quantum on the Mac is a property of the
 	                         transports (SkyBridgeCore/QuantumSecure), not a screen. The Mac app
 	                         layer has no Core/protocol diagnostics view at all, so this panel is

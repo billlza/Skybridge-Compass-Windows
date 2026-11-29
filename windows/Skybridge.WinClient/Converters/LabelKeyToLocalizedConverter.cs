@@ -189,7 +189,7 @@ public sealed class LabelKeyToLocalizedConverter : IValueConverter
             // Must equal the Mac "quantum.title" string. It is no longer a navigation label
             // of its own — the Mac sidebar has no quantum tab — but the parenthetical the
             // Mac appends to File Transfer and Remote Desktop, so the wording has to match.
-            ["Nav.Quantum"] = new() { ["en"] = "Quantum Communication", ["zh"] = "量子通信", ["ja"] = "量子通信" },
+            ["Nav.Quantum"] = new() { ["en"] = "Post-Quantum Security", ["zh"] = "量子安全", ["ja"] = "量子耐性セキュリティ" },
             ["Nav.SystemMonitor"] = new() { ["en"] = "System Monitor", ["zh"] = "系统监控", ["ja"] = "システムモニター" },
             ["Nav.Settings"] = new() { ["en"] = "Settings", ["zh"] = "设置", ["ja"] = "設定" },
             // Settings left sub-nav tab names (mirror the Mac SettingsView tab localizedName).
