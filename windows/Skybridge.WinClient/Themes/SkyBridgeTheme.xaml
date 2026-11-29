@@ -43,6 +43,12 @@
     </LinearGradientBrush>
 
     <!-- ===== Accent brushes ===== -->
+    <SolidColorBrush x:Key="SkyBridgeSegmentAccountBrush" Color="#2442C4DC" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentNearbyBrush" Color="#2454C86F" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentQRBrush" Color="#24479EFA" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentCloudBrush" Color="#24B968E8" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentCodeBrush" Color="#24EE9E40" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentRemoteBrush" Color="#346E7BF2" />
     <SolidColorBrush x:Key="SkyBridgeAccentBrush" Color="{StaticResource SkyBridgeAccentColor}" />
     <SolidColorBrush x:Key="SkyBridgeAccentPressedBrush" Color="{StaticResource SkyBridgeAccentPressedColor}" />
     <SolidColorBrush x:Key="SkyBridgeAccentHoverBrush" Color="{StaticResource SkyBridgeAccentHoverColor}" />
@@ -75,8 +81,8 @@
     <!-- A local smoked-glass backing keeps white labels legible over bright weather.
          Nested cards retain their existing light wash on this shared backing. -->
     <LinearGradientBrush x:Key="SkyBridgePanelFillBrush" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#A308101D" Offset="0.0" />
-        <GradientStop Color="#B30B1422" Offset="1.0" />
+        <GradientStop Color="#70000000" Offset="0.0" />
+        <GradientStop Color="#78000000" Offset="1.0" />
     </LinearGradientBrush>
 
     <!-- Sidebar and top bar: transparent, because the weather renderer paints the frosted glass

@@ -439,8 +439,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // File Transfer segmented tab tapped (Tag = "0" Transfer / "1" History).
-    private void OnFileTransferTabTapped(object sender, TappedRoutedEventArgs e)
+    // File Transfer segmented button activated (Tag = "0" Transfer / "1" History).
+    private void OnFileTransferTabClicked(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement element &&
             element.Tag is string tag &&

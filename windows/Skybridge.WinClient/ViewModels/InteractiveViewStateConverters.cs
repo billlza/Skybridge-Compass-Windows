@@ -29,7 +29,16 @@ public sealed class ModeToAccentBrushConverter : IValueConverter
             segment.Length > 0 &&
             string.Equals(selected, segment, StringComparison.OrdinalIgnoreCase))
         {
-            return ResolveBrush("SkyBridgeRemoteDesktopSoftBrush");
+            var brush = segment switch
+            {
+                "AccountDevices" => "SkyBridgeSegmentAccountBrush",
+                "LocalScan" => "SkyBridgeSegmentNearbyBrush",
+                "Cloud" => "SkyBridgeSegmentCloudBrush",
+                "Code" => "SkyBridgeSegmentCodeBrush",
+                "Qr" or "0" or "1" => "SkyBridgeSegmentQRBrush",
+                _ => "SkyBridgeSegmentRemoteBrush"
+            };
+            return ResolveBrush(brush);
         }
 
         return new SolidColorBrush(Microsoft.UI.Colors.Transparent);
