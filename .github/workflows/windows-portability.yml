@@ -93,12 +93,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Native contracts failed: $LASTEXITCODE" }
 
       - name: Run Windows portability gate
+        id: portability
         if: ${{ !cancelled() && steps.rust-tooling.outcome == 'success' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           .\Scripts\verify-windows-portability-smoke.ps1 -CiMode -CheckOnlineStackFreshness -IncludeRustCliCoverage -StackFreshnessEvidencePath artifacts\windows-stack-freshness.json -RustCliCoverageEvidencePath artifacts\rust-cli-coverage.json -AcceptanceEvidencePath artifacts\windows-portability-acceptance.json
           .\Scripts\verify-windows-portability-acceptance-evidence.ps1 -AcceptanceEvidencePath artifacts\windows-portability-acceptance.json -StackFreshnessEvidencePath artifacts\windows-stack-freshness.json -RustCliCoverageEvidencePath artifacts\rust-cli-coverage.json -RequireRustCliCoverage -RequireOnlineStackFreshness
+
+      - name: Verify desktop navigation when the portability gate stops early
+        if: ${{ !cancelled() && steps.native-client.outcome == 'success' && steps.portability.outcome == 'failure' }}
+        shell: pwsh
+        run: .\Scripts\verify-windows-ui-action-order.ps1
 
       - name: Collect native compiler configuration
         if: always()
