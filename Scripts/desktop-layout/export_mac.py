@@ -44,6 +44,8 @@ def project(scene, rows):
         for i,title in enumerate(("CPU","已用内存","磁盘占用","网络吞吐量","GPU","系统热压力")):
             find("metric"+str(i),"AXStaticText",{title},lambda r:r[0]>330 and 310<r[1]<630)
     else:
+        find("toolbarTitle", "AXStaticText", {"设置"}, lambda r: 350 < r[0] < 420 and 145 < r[1] < 185)
+        find("navigationHeading", "AXStaticText", {"设置"}, lambda r: 320 < r[0] < 355 and 200 < r[1] < 244)
         category = scene.removeprefix("settings-") if scene!="settings" else "general"
         for i,title in enumerate(CATEGORY_LABELS):
             ns=[n for n in rows if n["role"]=="AXStaticText" and n.get("rect") and 308<n["rect"][0]<525 and 240<n["rect"][1]<560 and (n["text"] or n["name"])==title]

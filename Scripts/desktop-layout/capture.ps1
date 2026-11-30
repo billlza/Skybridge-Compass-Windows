@@ -82,6 +82,8 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
                 $selected = $i
             }
         }
+        $controls.toolbarTitle = 'Skybridge.Settings.ToolbarTitle'
+        $controls.navigationHeading = 'Skybridge.Settings.CategoryHeading'
         $controls.firstGroup = 'Skybridge.Settings.FirstGroup.'+$categories[$Category]
     }
     $railKeys = if ($Scene -eq 'devices') { @('mode0','mode1','mode2','mode3','mode4') } elseif ($Scene -eq 'transfers') { @('tab0','tab1') } else { @() }

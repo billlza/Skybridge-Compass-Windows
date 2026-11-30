@@ -2836,23 +2836,9 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- ===================================================================
-                         FILE TRANSFER screen — element-matched to the Mac FileTransferView
-                         two-pane layout (Sources/SkyBridgeUI/FileTransfer/FileTransferView.swift):
-                           HEADER (title + status + header actions)
-                           TWO PANES:
-                             LEFT sidebar (fixed 260): Connection Status card +
-                               Quick Actions card (the shared FileTransferActions surface) +
-                               Recent Transfers card (last completed = FileTransferHistory).
-                             RIGHT main: Drop zone card (visual-only, honest "not yet wired")
-                               + QR preview (gated) + Transfer Queue section + Transfer History
-                               section + File Transfer Security facts.
-                         All buttons flow through the shared FileTransferHeaderActions /
-                         FileTransferActions ItemsControls (no inline button elements), so the
-                         gated button count is unchanged. Bound entirely to REAL workspace data:
-                         FileTransferStatus, FileTransferQueue, FileTransferHistory,
-                         FileTransferSecurityFacts, FileTransferShareQrCodeImage.
-                         =================================================================== -->
+                    <!-- The 240-point transfer sidebar keeps connection and recent-transfer controls.
+                         The main pane begins with Transfer / History. The transfer tab owns the drop
+                         target, file and folder commands, QR information and queue. -->
                     <Border Visibility="{Binding IsFileTransferSelected, Converter={StaticResource BoolToVisibilityConverter}}" Padding="0">
                         <StackPanel Spacing="14">
 
@@ -2990,11 +2976,16 @@
                                                              Margin="16,24,16,0">
                                             <Border Style="{StaticResource GlassCard}" Padding="24,48,24,40" MinHeight="240">
                                                 <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <TextBlock AutomationProperties.AutomationId="Skybridge.FileTransfer.DropSymbol"
-                                                           AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
-                                                           Text="&#xEA3C;" FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="60"
-                                                           Width="64" Height="64" TextAlignment="Center" HorizontalAlignment="Center"
-                                                           Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
+                                                <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.FileTransfer.DropSymbol"
+                                                                     AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
+                                                                     HorizontalAlignment="Center" Width="64" Height="64" IsHitTestVisible="False">
+                                                    <Grid>
+                                                        <Ellipse Margin="3" Stroke="{StaticResource SkyBridgeTextMutedBrush}" StrokeThickness="3"
+                                                                 StrokeDashArray="3,1.6" StrokeDashCap="Round" />
+                                                        <Rectangle Width="26" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{StaticResource SkyBridgeTextMutedBrush}" />
+                                                        <Rectangle Width="3" Height="26" RadiusX="1.5" RadiusY="1.5" Fill="{StaticResource SkyBridgeTextMutedBrush}" />
+                                                    </Grid>
+                                                </local:DesktopRegion>
                                                 <TextBlock x:Name="DropTargetTitle" x:Uid="FileTransferDropZoneTitle" Text="Drop files to transfer" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                                 <TextBlock
                                                     x:Uid="FileTransferDropZoneSubtitle"
@@ -3626,70 +3617,65 @@
 	                    </Border>
 
                     <Border Visibility="{Binding IsSettingsSelected, Converter={StaticResource BoolToVisibilityConverter}}" Padding="0">
-                        <StackPanel Spacing="14">
-                            <Grid ColumnSpacing="16" MinHeight="55" Margin="16,0" AutomationProperties.AutomationId="Skybridge.Settings.PageHeader">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="4">
-                                    <TextBlock x:Uid="SettingsPageTitle" Text="Settings" FontSize="18" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding SettingsStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <ItemsControl
-                                        HorizontalAlignment="Left"
-                                        ItemsSource="{Binding SettingsHeaderActions}"
-                                        ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                        ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
-                                        VerticalAlignment="Center" />
+                        <StackPanel>
+                            <Border Style="{StaticResource GlassPanel}" CornerRadius="10" Padding="15,0">
+                                <Grid ColumnSpacing="16" MinHeight="53" AutomationProperties.AutomationId="Skybridge.Settings.PageHeader">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="13" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE713;" FontSize="20" Foreground="{StaticResource SkyBridgeAccentBrush}" />
+                                        <TextBlock x:Uid="SettingsPageTitle" Text="Settings" AutomationProperties.AutomationId="Skybridge.Settings.ToolbarTitle" FontSize="18" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding SettingsStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <ItemsControl
+                                            HorizontalAlignment="Left"
+                                            ItemsSource="{Binding SettingsHeaderActions}"
+                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
+                                            VerticalAlignment="Center" />
 
-                                    <ItemsControl
-                                        ItemsSource="{Binding SettingsToolbarActions}"
-                                        ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                        ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
-                                </StackPanel>
-                            </Grid>
+                                        <ItemsControl
+                                            ItemsSource="{Binding SettingsToolbarActions}"
+                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
 
-                            <!-- ===========================================================
-                                 Settings two-pane (element-matches the Mac SettingsView):
-                                   LEFT  (~210px) — the tab sub-nav. A native ListView bound
-                                          to SettingsTabs; the native container owns single
-                                          selection + the filled selection pill (exactly one
-                                          tab highlighted). SelectedItem is TwoWay-bound to
-                                          SelectedSettingsTab, which drives the right pane.
-                                   RIGHT (*)      — the selected tab's grouped section CARDS,
-                                          bound to SelectedSettingsTabCards (re-derived from
-                                          the 142-row SettingsDetails slice for the selected
-                                          tab). Each group = gray section title + glass card
-                                          of control rows (toggle / dropdown / value).
-                                 No push-button anywhere here (gated count stays 7); controls
-                                 are ToggleSwitch / ComboBox / FontIcon / TextBlock only.
-                                 =========================================================== -->
-                            <Grid ColumnSpacing="32" Margin="0,24,0,0">
+                            <!-- Eight native selection rows share the glass category pane.
+                                 The selected live settings view occupies the detail column. -->
+                            <Grid ColumnSpacing="32">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="240" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
-                                <StackPanel Grid.Column="0" Spacing="8">
-                                    <!-- Visually hidden (Mac SettingsView has no such sub-heading; the
-                                         page already carries the top "Settings" title). Kept in the tree
-                                         as the structural anchor the parity gate asserts. -->
-                                    <TextBlock Text="Settings Tabs" Visibility="Collapsed" FontWeight="SemiBold" />
-                                    <ListView
+                                <Grid Grid.Column="0" Width="200" HorizontalAlignment="Left">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="62" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <Border Grid.RowSpan="2" Style="{StaticResource GlassPanel}" CornerRadius="10"
+                                            Padding="0" IsHitTestVisible="False" />
+                                    <TextBlock Text="Settings Tabs" x:Uid="SettingsPageTitle"
+                                               AutomationProperties.AutomationId="Skybridge.Settings.CategoryHeading"
+                                               Margin="16,2,0,0" VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" />
+                                    <ListView Grid.Row="1"
                                         AutomationProperties.AutomationId="Skybridge.Settings.TabNav"
                                         ItemsSource="{Binding SettingsTabs}"
                                         ItemTemplate="{StaticResource SettingsTabItemTemplate}"
                                         SelectedItem="{Binding SelectedSettingsTab, Mode=TwoWay}"
                                         SelectionMode="Single"
-                                        Width="200" HorizontalAlignment="Left" Margin="0,35,0,0"
+                                        Width="200" HorizontalAlignment="Left" Margin="0,11,0,0"
                                         MinHeight="256"
                                         VerticalAlignment="Top"
                                         ItemContainerStyle="{StaticResource SettingsCategoryRow}"
                                         IsEnabled="{Binding IsSettingsSelected}" />
-                                </StackPanel>
+                                </Grid>
 
                                 <!-- RIGHT — the per-tab interactive UserControl HOST, swapped by
                                      SelectedSettingsTab. The eight Settings*View tab views are
@@ -3700,7 +3686,7 @@
                                      SessionViewModel exposes as `Settings`). DataContext is the
                                      SessionViewModel inherited from RootShell, so every binding
                                      inside the tab views resolves. -->
-                                <StackPanel Grid.Column="1" Spacing="8" Margin="27,15,82,0">
+                                <StackPanel Grid.Column="1" Spacing="8" Margin="27,53,82,0">
                                     <!-- Visually hidden (Mac SettingsView right pane has no sub-heading).
                                          Kept in the tree as the structural anchor the parity gate asserts. -->
                                     <TextBlock Text="Settings Details" Visibility="Collapsed" FontWeight="SemiBold" />
