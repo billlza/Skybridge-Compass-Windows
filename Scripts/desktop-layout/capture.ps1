@@ -1,0 +1,223 @@
+param(
+    [Parameter(Mandatory)][string]$ClientPath,
+    [Parameter(Mandatory)][string]$Directory,
+    [switch]$HistoryCounterexample
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../windows-ui-automation-helpers.ps1')
+Add-Type -AssemblyName WindowsBase
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class DesktopCaptureWindow {
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll",SetLastError=true)] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr window, System.Text.StringBuilder text, int size);
+    [DllImport("user32.dll",SetLastError=true)] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    public static string Owner(IntPtr h) {
+        uint pid; GetWindowThreadProcessId(h, out pid);
+        if (pid == 0) return "no window";
+        var name = new System.Text.StringBuilder(128);
+        GetClassName(h, name, name.Capacity);
+        return System.Diagnostics.Process.GetProcessById((int)pid).ProcessName + "/" + name.ToString();
+    }
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+}
+"@
+
+$pages = [ordered]@{dashboard='Dashboard';devices='DeviceDiscovery';usb='UsbManagement';transfers='FileTransfer';remote='RemoteDesktop';monitoring='SystemMonitor';settings='Settings'}
+$categories = [ordered]@{general='General';network='Network';device='Devices';transfers='FileTransfer';remote='RemoteDesktop';monitoring='SystemMonitor';security='Permissions';advanced='Advanced'}
+$ids = @{
+    dashboard=@('Online Devices','Active Sessions','Transfer Tasks','System Status')
+    devices=@('AccountDevices','LocalScan','Qr','Cloud','Code')
+    usb=@('MFi Certified','Android Devices','Storage Devices','Total Devices')
+    monitoring=@('CPU','Memory','Disk','Bandwidth','GPU','Thermal')
+}
+$listItem = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
+function Get-Rect($Element, $Frame, $DpiScale) {
+    if ($null -eq $Element) { return }
+    $rect = $Element.Current.BoundingRectangle
+    if ($rect.IsEmpty -or $rect.Width -le 0 -or $rect.Height -le 0) { return }
+    @((($rect.Left - $Frame.Left) / $DpiScale); (($rect.Top - $Frame.Top) / $DpiScale); ($rect.Width / $DpiScale); ($rect.Height / $DpiScale))
+}
+function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Category) {
+    [void](Assert-SelectedFeature -Window $Window -FeatureId $Feature)
+    Set-WorkspaceScrollPercent -Window $Window -VerticalPercent 0
+    $shell = [IntPtr]$Window.Current.NativeWindowHandle
+    $dpi = [NativeMethods]::GetDpiForWindow($shell)
+    $frame = $Window.Current.BoundingRectangle
+    $controls = [ordered]@{}
+    switch ($Scene) {
+        { $_ -in @('dashboard','usb','monitoring') } {
+            for ($i=0; $i -lt $ids[$Scene].Count; $i++) { $controls["metric$i"] = $ids[$Scene][$i] }
+            if ($Scene -eq 'usb') { $controls.title = 'Skybridge.Usb.Title' }
+            if ($Scene -eq 'monitoring') {
+                $controls.title = 'Skybridge.SystemMonitor.Heading'
+                $controls.diagnostics = 'Skybridge.SystemMonitor.CoreDiagnostics'
+            }
+        }
+        'devices' {
+            for ($i=0; $i -lt 5; $i++) { $controls["mode$i"] = 'Skybridge.DeviceDiscovery.Mode.'+$ids.devices[$i] }
+        }
+        'transfers' {
+            $controls.tab0='Skybridge.FileTransfer.Tab.Transfer'; $controls.tab1='Skybridge.FileTransfer.Tab.History'
+            $controls.drop='Skybridge.FileTransfer.DropZone'; $controls.dropSymbol='Skybridge.FileTransfer.DropSymbol'
+        }
+        'remote' {
+            $controls.active='Skybridge.RemoteDesktop.PrimaryHeading'; $controls.preview='Skybridge.RemoteDesktop.PreviewHeading'
+        }
+    }
+    $selected = -1
+    $bounds = [ordered]@{}
+    if ($Feature -eq 'Settings') {
+        $nav = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Settings.TabNav' -TimeoutSeconds 8
+        $items = @($nav.FindAll([System.Windows.Automation.TreeScope]::Children,$listItem))
+        Assert-True ($items.Count -eq 8) "Expected eight native settings items for $Scene."
+        for ($i=0; $i -lt $items.Count; $i++) {
+            $bounds["category$i"] = @(Get-Rect $items[$i] $frame ($dpi/96.0))
+            if ($items[$i].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) {
+                Assert-True ($selected -eq -1) "Multiple selected settings in $Scene."
+                $selected = $i
+            }
+        }
+        $controls.firstGroup = 'Skybridge.Settings.FirstGroup.'+$categories[$Category]
+    }
+    $railId = if ($Scene -eq 'devices') {'Skybridge.DeviceDiscovery.ConnectionModeHeader'} elseif ($Scene -eq 'transfers') {'Skybridge.FileTransfer.TabRail'}
+    $railStatus = ''
+    # Wait for real content and the renderer's present acknowledgment. Only observations are repeated.
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        foreach ($key in $controls.Keys) {
+            $element = Find-ByAutomationId -Root $Window -AutomationId $controls[$key]
+            $bounds[$key] = @(Get-Rect $element $frame ($dpi/96.0))
+        }
+        if ($railId) {
+            $rail = Find-ByAutomationId -Root $Window -AutomationId $railId
+            if ($rail) { $railStatus = $rail.Current.ItemStatus }
+        }
+        $missing = @($controls.Keys | Where-Object { $bounds[$_].Count -ne 4 })
+        if (!$missing.Count -and (!$railId -or $railStatus -eq 'refracted')) { break }
+        Start-Sleep -Milliseconds 120
+    } while ([DateTime]::UtcNow -lt $deadline)
+    $point = [DesktopCaptureWindow+Point]::new()
+    $point.X=[int]($frame.Left+$frame.Width/2); $point.Y=[int]($frame.Top+$frame.Height/3)
+    $owner = 0u
+    [void][DesktopCaptureWindow]::GetWindowThreadProcessId([DesktopCaptureWindow]::WindowFromPoint($point),[ref]$owner)
+    Assert-True ($owner -eq $ClientProcess.Id) "Another window covers $Scene."
+    $path = Join-Path $Folder "$Scene.png"
+    $shot = Save-WindowScreenshot -Window $Window -Path $path
+    Assert-True ($shot.width -eq [int]$frame.Width -and $shot.height -eq [int]$frame.Height) "Frame dimensions differ for $Scene."
+    $appearance = Find-ByAutomationId -Root $Window -AutomationId 'WorkspaceAction.TopBarActions.Theme'
+    $observation = [ordered]@{scene=$Scene;feature=$Feature;selectedCategory=$selected;dpi=$dpi;frame=@($shot.width,$shot.height);bounds=$bounds;rail=$railStatus;theme=$appearance.Current.ItemStatus;sha256=(Get-FileHash $path).Hash.ToLowerInvariant()}
+    $observation | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Folder "$Scene.json")
+    Write-Host "Captured $Scene; missing landmarks [$($missing -join ',')]; glass '$railStatus'."
+}
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'The native display capture uses a disposable GitHub Windows desktop.' }
+$client = (Resolve-Path -LiteralPath $ClientPath).Path
+$wallpaper = (Resolve-Path (Join-Path $PSScriptRoot 'background.png')).Path
+$reference = Get-Content -Raw (Join-Path $PSScriptRoot 'signed-mac.json') | ConvertFrom-Json
+$wallHash = (Get-FileHash $wallpaper).Hash.ToLowerInvariant()
+Assert-True ($wallHash -ceq $reference.backgroundSHA256) 'The signed Mac capture used a different wallpaper.'
+$context = [NativeMethods]::SetThreadDpiAwarenessContext([IntPtr](-4))
+Assert-True ($context -ne [IntPtr]::Zero) 'Unable to measure physical screen coordinates.'
+$initialBounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$settings = Join-Path $env:LOCALAPPDATA 'SkyBridge/settings.json'
+[void](New-Item -ItemType Directory -Force (Split-Path $settings))
+$prior = if ([IO.File]::Exists($settings)) { ,([IO.File]::ReadAllBytes($settings)) }
+$proc = $null
+try {
+    if ($initialBounds.Width -lt 1500 -or $initialBounds.Height -lt 890) {
+        Set-DisplayResolution -Width 1600 -Height 900 -Force -ErrorAction Stop | Out-Null
+    }
+    @{SchemaVersion=1;BackgroundTheme='custom';CustomBackgroundPath=$wallpaper;AppearanceMode='dark';EnableRealTimeWeather=$false;Language='zh-Hans'} | ConvertTo-Json | Set-Content $settings
+    $initialForeground = [DesktopCaptureWindow]::Owner([DesktopCaptureWindow]::GetForegroundWindow())
+    Assert-True ($initialForeground -ne 'PickerHost/Shell_SystemDialog') 'A system picker predated this capture.'
+    $proc = Start-Process -FilePath $client -WorkingDirectory (Split-Path $client) -PassThru
+    $window=Wait-ForMainWindow -Process $proc -TimeoutSeconds 55
+    Restore-TestWindow -Window $window
+    Activate-TestWindow -Window $window
+    $handle=[IntPtr]$window.Current.NativeWindowHandle
+    $appearance=Wait-ForElementByAutomationId -Root $window -AutomationId 'WorkspaceAction.TopBarActions.Theme' -TimeoutSeconds 15
+    $limit=[DateTime]::UtcNow.AddSeconds(12)
+    while ($appearance.Current.ItemStatus -ne 'custom' -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 120 }
+    Assert-True ($appearance.Current.ItemStatus -eq 'custom') 'The product did not load the shared wallpaper.'
+
+    $foreground = [DesktopCaptureWindow]::GetForegroundWindow()
+    if ([DesktopCaptureWindow]::Owner($foreground) -eq 'PickerHost/Shell_SystemDialog') {
+        $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($foreground)
+        $nodes = @($dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
+        $labels = @($dialog.Current.Name) + @($nodes | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+        $buttons = @($nodes | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
+        $isLocation = ($labels -join ' ') -match '(?i)location'
+        $identifiesClient = ($labels -join ' ') -match '(?i)skybridge'
+        Write-Output "Picker dialog kind: location=$isLocation; identifies SkyBridge=$identifiesClient; buttons=$(@($buttons | ForEach-Object { $_.Current.Name }) -join ', ')"
+        $decline = @($buttons | Where-Object { $_.Current.Name -match "^(Not now|Cancel|No|Don't allow|Don't Allow|Deny)$" })
+        Assert-True ($isLocation -and $decline.Count -le 1) 'Unrecognized OS picker covers the release window.'
+        if ($decline.Count -eq 1) {
+            $decline[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        } else {
+            # The first-launch location picker can expose only its title to UIA.
+            # Request normal window dismissal without choosing a consent response.
+            Assert-True ([DesktopCaptureWindow]::PostMessage($foreground,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)) 'The OS picker declined a normal close request.'
+        }
+        $limit = [DateTime]::UtcNow.AddSeconds(8)
+        while ([DesktopCaptureWindow]::GetForegroundWindow() -eq $foreground -and [DateTime]::UtcNow -lt $limit) {
+            Start-Sleep -Milliseconds 100
+        }
+        Assert-True ([DesktopCaptureWindow]::GetForegroundWindow() -ne $foreground) 'The location consent dialog did not close.'
+    }
+    Assert-True ([DesktopCaptureWindow]::SetWindowPos($handle,[IntPtr](-1),0,0,0,0,0x0043)) 'Cannot make the candidate visible on the runner.'
+
+    Activate-TestWindow -Window $window
+    [void](New-Item -ItemType Directory -Force $Directory)
+    $assembly=Join-Path (Split-Path $client) 'Skybridge.WinClient.dll'
+    $bundle = Split-Path $client
+    $assets = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Where-Object {
+        $_.Name -in @('Skybridge.WinClient.dll','Skybridge.WinClient.pri','MainWindow.xbf')
+    } | Sort-Object FullName | ForEach-Object { ([IO.Path]::GetRelativePath($bundle,$_.FullName)) + '=' + (Get-FileHash $_.FullName).Hash })
+    Assert-True ($assets.Count -ge 2) 'Missing native Windows UI resources.'
+    $bundleDigest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($assets -join "\n")))).ToLowerInvariant()
+    @{bundleSHA256=$bundleDigest;assemblySHA256=(Get-FileHash $assembly).Hash.ToLowerInvariant();backgroundSHA256=$wallHash;commit=$env:GITHUB_SHA;negative=[bool]$HistoryCounterexample} | ConvertTo-Json | Set-Content (Join-Path $Directory 'product.json')
+    $sizes=@(@{w=1280;h=772},@{w=1440;h=820},@{w=1024;h=680})
+    if ($HistoryCounterexample) { $sizes=@($sizes[0]) }
+    foreach ($size in $sizes) {
+        Restore-TestWindow -Window $window
+        Set-TestWindowLogicalSize -Window $window -Width $size.w -Height $size.h
+        $folder=Join-Path $Directory ([string]$size.w)
+        [void](New-Item -ItemType Directory -Force $folder)
+        foreach ($page in $pages.GetEnumerator()) {
+            if ($HistoryCounterexample -and $page.Key -ne 'transfers') { continue }
+            $nav=Get-NavigationItemByFeatureId -Window $window -FeatureId $page.Value
+            $nav.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            [void](Assert-SelectedFeature -Window $window -FeatureId $page.Value)
+            if ($page.Key -ne 'settings') {
+                Save-Scene $window $proc $folder $page.Value $page.Key ''
+                continue
+            }
+            $navList=Wait-ForElementByAutomationId -Root $window -AutomationId 'Skybridge.Settings.TabNav' -TimeoutSeconds 8
+            $items=@($navList.FindAll([System.Windows.Automation.TreeScope]::Children,$listItem))
+            Assert-True ($items.Count -eq 8) 'Incomplete settings category list.'
+            $i=0
+            foreach ($category in $categories.Keys) {
+                $choice=$items[$i].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+                $choice.Select()
+                Assert-True $choice.Current.IsSelected "Native settings selection failed for $category."
+                if ($i -eq 0) { Save-Scene $window $proc $folder 'Settings' 'settings' 'general' }
+                Save-Scene $window $proc $folder 'Settings' "settings-$category" $category
+                $i++
+            }
+        }
+    }
+} finally {
+    if ($null -ne $proc) {
+        if (!$proc.HasExited) { [void]$proc.CloseMainWindow(); if (!$proc.WaitForExit(8000)) { $proc.Kill(); $proc.WaitForExit() } }
+        $proc.Dispose()
+    }
+    if ($null -ne $prior) { [IO.File]::WriteAllBytes($settings,$prior) } elseif ([IO.File]::Exists($settings)) { [IO.File]::Delete($settings) }
+    $actual=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+    if ($actual.Size -ne $initialBounds.Size) { Set-DisplayResolution -Width $initialBounds.Width -Height $initialBounds.Height -Force -ErrorAction Stop | Out-Null }
+    [void][NativeMethods]::SetThreadDpiAwarenessContext($context)
+}
+

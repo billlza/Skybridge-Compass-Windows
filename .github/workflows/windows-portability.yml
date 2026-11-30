@@ -15,6 +15,10 @@ on:
         description: Build and exercise the unpackaged Windows x64 release
         type: boolean
         default: false
+      layout_recipient:
+        description: Optional base64 DER public recipient certificate for native review photos
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -141,7 +145,6 @@ jobs:
           retention-days: 14
 
   release-client:
-    if: github.event_name == 'workflow_dispatch' && inputs.assemble_release_client
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -190,8 +193,59 @@ jobs:
             $client.Dispose()
           }
       - uses: actions/upload-artifact@v7.0.2
+        if: github.event_name == 'workflow_dispatch' && inputs.assemble_release_client
         with:
           name: skybridge-windows-x64-qperiapt-0.2.0
           path: windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare native desktop capture
+        shell: pwsh
+        run: |
+          python -m pip install Pillow==12.0.0
+          if ($LASTEXITCODE) { throw 'Could not install the screenshot reader.' }
+          New-Item -ItemType Directory -Force artifacts/desktop-layout | Out-Null
+      - name: Photograph seven native Windows pages and eight settings categories
+        id: desktop-capture
+        shell: pwsh
+        run: |
+          $client = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.exe'
+          .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/positive"
+      - name: Render a separate Release build with a displaced History button
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
+        shell: pwsh
+        run: .\Scripts\desktop-layout\counterexample.ps1 -Directory "$env:RUNNER_TEMP/desktop-layout/negative"
+      - name: Compare signed Mac layout and reject the real displaced control
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          python Scripts/desktop-layout/verify.py "$env:RUNNER_TEMP/desktop-layout/positive" --negative "$env:RUNNER_TEMP/desktop-layout/negative" --report artifacts/desktop-layout/comparison.json
+          if ($LASTEXITCODE) { throw 'Native desktop layout failed; see the per-scene report.' }
+      - name: Collect measured bounds and seal optional desktop photos
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          LAYOUT_RECIPIENT: ${{ inputs.layout_recipient }}
+        run: |
+          $source = "$env:RUNNER_TEMP/desktop-layout"
+          if (Test-Path $source) {
+            Get-ChildItem $source -Recurse -File -Filter '*.json' | ForEach-Object {
+              $dest = Join-Path 'artifacts/desktop-layout' ([IO.Path]::GetRelativePath($source,$_.FullName))
+              New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+              Copy-Item -LiteralPath $_.FullName -Destination $dest
+            }
+            if ($env:LAYOUT_RECIPIENT) {
+              .\Scripts\desktop-layout\seal-photos.ps1 -Source $source -Destination 'artifacts/desktop-layout/native-photos.cms'
+            }
+          }
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-desktop-layout-${{ github.sha }}
+          path: artifacts/desktop-layout/
           if-no-files-found: error
           retention-days: 14

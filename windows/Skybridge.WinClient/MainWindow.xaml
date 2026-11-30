@@ -3014,7 +3014,7 @@
                                     </Border>
                                     <Border Style="{StaticResource GlassCard}" Padding="28" MinHeight="160" AllowDrop="True" DragOver="OnFileTransferDragOver" Drop="OnFileTransferDrop" AutomationProperties.AutomationId="Skybridge.FileTransfer.DropZone">
                                         <StackPanel Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <FontIcon Glyph="&#xEA3C;" FontSize="56" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
+                                            <FontIcon AutomationProperties.AutomationId="Skybridge.FileTransfer.DropSymbol" AutomationProperties.AccessibilityView="Content" Glyph="&#xEA3C;" FontSize="64" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                             <TextBlock x:Uid="FileTransferDropZoneTitle" Text="Drop files to transfer" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                             <TextBlock
                                                 x:Uid="FileTransferDropZoneSubtitle"

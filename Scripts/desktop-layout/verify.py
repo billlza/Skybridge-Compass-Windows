@@ -1,0 +1,173 @@
+"""Compare real HWND/UIA observations with the archived geometry of the signed Mac window."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageStat
+
+SIZES = {1280: 772, 1440: 820, 1024: 680}
+FEATURES = {"dashboard": "Dashboard", "devices": "DeviceDiscovery", "usb": "UsbManagement",
+            "transfers": "FileTransfer", "remote": "RemoteDesktop", "monitoring": "SystemMonitor", "settings": "Settings"}
+CATEGORIES = ("general", "network", "device", "transfers", "remote", "monitoring", "security", "advanced")
+SCENES = (*FEATURES, *("settings-" + key for key in CATEGORIES))
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def bounds(data, key):
+    box = data["bounds"].get(key)
+    if not isinstance(box, list) or len(box) != 4 or not all(isinstance(n, (int, float)) and math.isfinite(n) for n in box):
+        raise ValueError("missing native bounds for " + key)
+    if min(box[2:]) <= 0:
+        raise ValueError("empty native bounds for " + key)
+    return box
+
+
+def compare(folder, width, scene, reference):
+    data = read(folder / f"{scene}.json")
+    photo = folder / f"{scene}.png"
+    problems = {}
+    page = "settings" if scene.startswith("settings") else scene
+    if (data["scene"] != scene or data["feature"] != FEATURES[page] or data["theme"] != "custom"
+            or data["sha256"] != digest(photo)):
+        raise ValueError(f"{scene}: inconsistent native evidence")
+    dpi = data["dpi"] / 96
+    with Image.open(photo) as image:
+        if image.size != tuple(data["frame"]) or dpi <= 0:
+            raise ValueError(f"{scene}: invalid screenshot bounds")
+        width_dip, height_dip = (n / dpi for n in image.size)
+        if abs(width_dip - width) > 2 or abs(height_dip - SIZES[width]) > 2:
+            raise ValueError(f"{scene}: wrong HWND size")
+        if min(ImageStat.Stat(image.convert("RGB").resize((64, 64))).stddev) < 8:
+            raise ValueError(f"{scene}: empty or unpainted screenshot")
+    if page == "settings":
+        selection = CATEGORIES.index(scene[9:]) if scene.startswith("settings-") else 0
+        if data["selectedCategory"] != selection:
+            raise ValueError(f"{scene}: wrong settings category")
+    if page in ("devices", "transfers") and data["rail"] != "refracted":
+        problems["glass"] = {"expected": "refracted", "actual": data["rail"]}
+    # Native resize frames remain physical. Only their client content is uniformly scaled.
+    scale = (width - 16) / (1280 - 16) if width < 1280 else 1
+    expected = reference["windows"][str(max(width, 1280))]["scenes"][scene]["anchors"]
+
+    def check(key, val, target, tolerance):
+        if abs(val - target) > tolerance:
+            problems[key] = {"expected": round(target, 2), "actual": round(val, 2), "tolerance": tolerance}
+
+    for key, ref in expected.items():
+        try:
+            actual = bounds(data, key)
+        except ValueError as exc:
+            problems[key] = str(exc)
+            continue
+        x, y, w, h = actual
+        if x < 0 or y < 0 or x + w > width_dip + 1 or y + h > height_dip + 1:
+            problems[key + ".visible"] = actual
+        target = [8 + (ref[0] - 8) * scale, 1 + (ref[1] - 1) * scale, ref[2] * scale, ref[3] * scale]
+        # Native text can have different advances in Segoe UI and San Francisco. Compare the
+        # baseline's leading/top edges; compare all four edges of interactive controls.
+        button = key.startswith(("tab", "mode", "category"))
+        symbol = key == "dropSymbol"
+        if symbol:
+            check(key + ".cx", x + w / 2, target[0] + target[2] / 2, 10 * scale)
+        else:
+            check(key + ".x", x, target[0], (7 if button else 12) * scale)
+        check(key + ".y", y, target[1], (7 if button else 12) * scale)
+        if button or symbol:
+            check(key + ".width", w, target[2], 7 * scale)
+            check(key + ".height", h, target[3], 7 * scale)
+    if page == "transfers":
+        try:
+            left, right, drop = (bounds(data, key) for key in ("tab0", "tab1", "drop"))
+            check("tab1.aligned", right[1], left[1], 2 * scale)
+            check("tab1.contiguous", right[0], left[0] + left[2], 2 * scale)
+            if min(drop[2:]) < 45 * scale or drop[1] < left[1] + left[3] - 1:
+                problems["drop.order"] = drop
+        except ValueError as exc:
+            problems["drop.order"] = str(exc)
+    if page == "monitoring":
+        try:
+            last = bounds(data, "metric5")
+            if bounds(data, "diagnostics")[1] <= last[1] + last[3]:
+                problems["diagnostics.order"] = "diagnostics cover the real-time overview"
+        except ValueError as exc:
+            problems["diagnostics.order"] = str(exc)
+    return problems
+
+
+def negative_witness(folder, baseline, reference):
+    """Require a rendered displacement of the one specified button in a separate real build."""
+    width = 1280
+    failed = compare(folder / str(width), width, "transfers", reference)
+    if set(failed) != {"tab1.y", "tab1.aligned"}:
+        raise ValueError(f"Unexpected result for the mispositioned History button: {failed}")
+    a, b = (read(p / "1280/transfers.json") for p in (baseline, folder))
+    source, mutated = (read(p / "product.json") for p in (baseline, folder))
+    if (not mutated["negative"] or source["negative"] or source["commit"] != mutated["commit"] or
+            source["backgroundSHA256"] != mutated["backgroundSHA256"] or
+            source["bundleSHA256"] == mutated["bundleSHA256"]):
+        raise ValueError("Counterexample must be a distinct build from the same commit and wallpaper")
+    for key in ("tab0", "drop", "dropSymbol"):
+        if any(abs(x - y) > 1 for x, y in zip(bounds(a, key), bounds(b, key))):
+            raise ValueError("Unrelated geometry changed in the counterexample: " + key)
+    before, after = (bounds(d, "tab1") for d in (a, b))
+    if abs((after[1] - before[1]) - 36) > 1:
+        raise ValueError("Rendered history displacement differs from the injected 36 DIPs")
+    with Image.open(baseline / "1280/transfers.png") as im1, Image.open(folder / "1280/transfers.png") as im2:
+        x, y, w, h = before
+        ratio = a["dpi"] / 96
+        rect = tuple(round(n * ratio) for n in (x, y, x + w, y + h + 36))
+        delta = ImageChops.difference(im1.convert("RGB").crop(rect), im2.convert("RGB").crop(rect))
+        count = sum(n for d, n in enumerate(delta.convert("L").histogram()) if d >= 12)
+        if count < 80:
+            raise ValueError("The two native photos do not show the moved History button")
+    return {"rejected": sorted(failed), "deltaY": after[1] - before[1], "changedPixels": count}
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__)
+    a.add_argument("positive", type=Path)
+    a.add_argument("--negative", type=Path)
+    a.add_argument("--report", required=True, type=Path)
+    args = a.parse_args()
+    root = Path(__file__).resolve().parent
+    reference = read(root / "signed-mac.json")
+    product = read(args.positive / "product.json")
+    if (not product["commit"] or product["negative"] or digest(root / "background.png") != reference["backgroundSHA256"]
+            or product["backgroundSHA256"] != reference["backgroundSHA256"]):
+        raise ValueError("Positive product provenance mismatch")
+    report = {"product": product, "mac": reference["mac"], "failures": {}, "scenes": {}}
+    for width in SIZES:
+        folder = args.positive / str(width)
+        for scene in SCENES:
+            key = f"{width}/{scene}"
+            try:
+                errors = compare(folder, width, scene, reference)
+                report["scenes"][key] = read(folder / (scene + ".json"))["sha256"]
+            except (OSError, ValueError, KeyError) as exc:
+                errors = {"capture": str(exc)}
+            if errors:
+                report["failures"][key] = errors
+    if args.negative:
+        try:
+            report["counterexample"] = negative_witness(args.negative, args.positive, reference)
+        except (OSError, ValueError, KeyError) as exc:
+            report["failures"]["counterexample"] = str(exc)
+    args.report.parent.mkdir(exist_ok=True, parents=True)
+    args.report.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    for key, failure in report["failures"].items():
+        print(key, failure)
+    print(f"{len(report['scenes'])} native photos, {len(report['failures'])} failed scenes or controls")
+    raise SystemExit(bool(report["failures"]))
+
+
+if __name__ == "__main__":
+    main()
