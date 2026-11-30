@@ -36,10 +36,52 @@ jobs:
       - name: Exercise both tab hit targets in the release window
         shell: pwsh
         run: |
-          .\Scripts\verify-windows-transfer-tab-targets.ps1 -ClientPath "$env:RUNNER_TEMP/verified-client/Skybridge.WinClient.exe" -EvidenceDir "$env:RUNNER_TEMP/tab-evidence"
+          .\Scripts\verify-windows-transfer-tab-targets.ps1 -ClientPath "$env:RUNNER_TEMP/verified-client/Skybridge.WinClient.exe" -EvidenceDir "$env:RUNNER_TEMP/tab-evidence" -LayoutDir "$env:RUNNER_TEMP/layout-review"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: native-release-tab-controls
           path: ${{ runner.temp }}/tab-evidence
           if-no-files-found: error
           retention-days: 14
+
+      - name: Seal the hosted desktop captures for local review
+        shell: pwsh
+        env:
+          CAPTURE_RECIPIENT: |
+            -----BEGIN CERTIFICATE-----
+            MIID0DCCAjgCCQCocia0PY7TeDANBgkqhkiG9w0BAQsFADAqMSgwJgYDVQQDDB9T
+            a3lCcmlkZ2UgZGVza3RvcCBsYXlvdXQgcmV2aWV3MB4XDTI2MTEzMDAyMjkxOFoX
+            DTI2MTIwMjAyMjkxOFowKjEoMCYGA1UEAwwfU2t5QnJpZGdlIGRlc2t0b3AgbGF5
+            b3V0IHJldmlldzCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBANwx45li
+            rYmZwpd86qUqx1aIHFdXnalxnbay7RgAPK8v1P9cuC6TuptFv/dESdJ5rzAKEVwc
+            mqhieH+NovkPmWnKuGoBx2qB4EgYLgVI2c5MGrt1q1n6gOsh1za15ipogjpTdnjy
+            OShZjOfxpk78ZOvqzl4+9hM9eASKis47rtD7w9TgE6OGlLjvlgad8rvlQcz+fbNl
+            cHPJo5EqnCXb2UKdOkEvN0vKjSEgKkK/5/WzFKjE3gROxtZt0nijOO9yxdYrZns6
+            F+RR+EMfwfrawwyLo12j+VqGPWW7BU5jwhQi5/36CUS4A6l3Ss5eTBbBb/XY+4/p
+            u3Eaz+b9bYO1XwfFJXyeFcgDqy1cPQ3Jt9dFLOMskP8l7pYgFnsKPwwH0YgbV+JN
+            Jy15PUBTStSqhPtT8cb9ayS4WM9XlwL6+/upKbIP3HJwJSnkkz6ZnIN21srpvXzx
+            P1LlO24ORRfcFj0JLt2/CXiaODWwTYMlrbH/p9ZNieMIVKDyIyb5u7c3VwIDAQAB
+            MA0GCSqGSIb3DQEBCwUAA4IBgQAK04i9DsS1wwVxuSwTdxG4i91ku3xLpZ30ob8R
+            1BiGVS+Tkuta1eOnjNMrpd4qPU+SIhlX0ypqaFvlsTzwfhqLIwfHJ00SABq1XH15
+            TCSnYDuXp1oLpIQI46/12YOEiGA6ekJHQjScZn0AnJGfHLKzjMUFMp2H/lZJ5fSg
+            SSdsesYiXNP2bFQl55Bwc893Dvbf8dO+kg+Hz2pzBeIn5FnNpJtnN2IkUZ0LxQKG
+            s2yHdJYIIXTQre5AlkyiLXkE/mCiVKehOMSYQH+WCJsOnV3cKhI3W0pXGSm9jhoL
+            x4VdKWGk9s82Id8+4zCWS+LuiMKZ1qYnKaYC6pka7onZVCqntFkDR0S5jNPubX3q
+            991zRqU/sX5sCDFZkcz4vJsI7JcOHajxTPyiRm2siKJzcdkToEtSXqgplAagIf7P
+            lHPkB98AgkDURyyAQtSMvqcwCKeLywYepgQrslL19UG57sgAW2IZo+O0KMkOVXzh
+            v+e668Ezskvcf53lpo2szJrvpAE=
+            -----END CERTIFICATE-----
+        run: |
+          $certificate = Join-Path $env:RUNNER_TEMP 'review-recipient.pem'
+          [IO.File]::WriteAllText($certificate, $env:CAPTURE_RECIPIENT)
+          $archive = Join-Path $env:RUNNER_TEMP 'layout-review.zip'
+          Compress-Archive -Path "$env:RUNNER_TEMP/layout-review/*" -DestinationPath $archive
+          $openssl = Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
+          & $openssl cms -encrypt -binary -aes-256-cbc -outform DER -in $archive -out "$env:RUNNER_TEMP/layout-review.cms" $certificate
+          if ($LASTEXITCODE -ne 0) { throw 'Screenshot sealing failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sealed-native-layout
+          path: ${{ runner.temp }}/layout-review.cms
+          if-no-files-found: error
+          retention-days: 2

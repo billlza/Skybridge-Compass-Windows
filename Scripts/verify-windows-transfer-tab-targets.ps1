@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$ClientPath,
-    [Parameter(Mandatory)][string]$EvidenceDir
+    [Parameter(Mandatory)][string]$EvidenceDir,
+    [string]$LayoutDir
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-ui-automation-helpers.ps1')
@@ -25,6 +26,92 @@ public static class TabDisplayProbe {
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
 }
 "@
+function Save-LayoutObservation($Window, $Process, $Directory, $Feature, $Scene, $Category = '') {
+    $selected = Assert-SelectedFeature -Window $Window -FeatureId $Feature
+    Set-WorkspaceScrollPercent -Window $Window -VerticalPercent 0
+    Start-Sleep -Milliseconds 450
+    $frame = $Window.Current.BoundingRectangle
+    $windowHandle = [IntPtr]$Window.Current.NativeWindowHandle
+    $dpi = [NativeMethods]::GetDpiForWindow($windowHandle)
+    $point = [TabDisplayProbe+Point]::new()
+    $point.X = [int]($frame.Left + $frame.Width / 2)
+    $point.Y = [int]($frame.Top + $frame.Height / 3)
+    $pointOwner = 0u
+    [void][TabDisplayProbe]::GetWindowThreadProcessId([TabDisplayProbe]::WindowFromPoint($point),[ref]$pointOwner)
+    Assert-True ($pointOwner -eq $Process.Id) "Another window covers scene $Scene."
+    $file = Join-Path $Directory "$Scene.png"
+    $shot = Save-WindowScreenshot -Window $Window -Path $file
+    Assert-True ($shot.width -eq [int]$frame.Width -and $shot.height -eq [int]$frame.Height) 'Screenshot dimensions differ from the native frame.'
+    $ids = @('Skybridge.Navigation.List','Skybridge.SelectedFeature.Title','Skybridge.Workspace.ScrollViewer','Skybridge.Settings.TabNav',
+        'Skybridge.FileTransfer.Tab.Transfer','Skybridge.FileTransfer.Tab.History','Skybridge.SystemMonitor.Insights',
+        'WorkspaceAction.QuantumDiagnosticsHeader.RunDiagnostics','WorkspaceAction.SettingsToolbar.ExportSettings',
+        'Skybridge.DeviceDiscovery.Mode.AccountDevices','Skybridge.DeviceDiscovery.Mode.LocalScan','Skybridge.DeviceDiscovery.Mode.Qr',
+        'Skybridge.DeviceDiscovery.Mode.Cloud','Skybridge.DeviceDiscovery.Mode.Code')
+    $landmarks = [ordered]@{}
+    foreach ($id in $ids) {
+        $element = Find-ByAutomationId -Root $Window -AutomationId $id
+        if ($null -ne $element -and -not $element.Current.IsOffscreen) {
+            $rect = $element.Current.BoundingRectangle
+            $landmarks[$id] = @($rect.Left - $frame.Left; $rect.Top - $frame.Top; $rect.Width; $rect.Height)
+        }
+    }
+    return [pscustomobject]@{scene=$Scene;selectedFeature=$Feature;category=$Category;dpi=$dpi;width=$shot.width;height=$shot.height;sha256=(Get-FileHash $file).Hash;bounds=$landmarks}
+}
+
+function Save-ReleaseDesktopLayout($Window, $Process, $Directory, $Assembly) {
+    [void](New-Item -ItemType Directory -Path $Directory)
+    $shell = [IntPtr]$Window.Current.NativeWindowHandle
+    $initialBounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $resizeDesktop = Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue
+    try {
+        if ($resizeDesktop -and ($initialBounds.Width -lt 1280 -or $initialBounds.Height -lt 850)) {
+            try {
+                Set-DisplayResolution -Width 1600 -Height 900 -Force -ErrorAction Stop | Out-Null
+                Start-Sleep -Milliseconds 1200
+            } catch { Write-Output "Using the runner's available display: $($_.Exception.Message)" }
+        }
+        $area = [NativeMethods]::GetMonitorWorkArea($shell)
+        $scale = [NativeMethods]::GetDpiForWindow($shell) / 96.0
+        $sizes = @(@{width=1024;height=680})
+        if (($area.Right - $area.Left) / $scale -ge 1280 -and ($area.Bottom - $area.Top) / $scale -ge 772) {
+            $sizes += @{width=1280;height=772}
+        }
+        $pages = [ordered]@{dashboard='Dashboard';devices='DeviceDiscovery';usb='UsbManagement';transfers='FileTransfer';remote='RemoteDesktop';monitoring='SystemMonitor';settings='Settings'}
+        $categories = @('general','network','device','transfers','remote','monitoring','security','advanced')
+        foreach ($size in $sizes) {
+            Restore-TestWindow -Window $Window
+            Set-TestWindowLogicalSize -Window $Window -Width $size.width -Height $size.height
+            $folder = Join-Path $Directory ([string]$size.width)
+            [void](New-Item -ItemType Directory -Path $folder)
+            $observations = @()
+            foreach ($page in $pages.GetEnumerator()) {
+                $navigation = Get-NavigationItemByFeatureId -Window $Window -FeatureId $page.Value
+                $navigation.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                [void](Assert-SelectedFeature -Window $Window -FeatureId $page.Value)
+                $observations += Save-LayoutObservation $Window $Process $folder $page.Value $page.Key
+            }
+            $nav = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Settings.TabNav' -TimeoutSeconds 8
+            $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
+            $items = @($nav.FindAll([System.Windows.Automation.TreeScope]::Children,$condition))
+            Assert-True ($items.Count -eq $categories.Count) "Expected eight settings categories, found $($items.Count)."
+            for ($i=0; $i -lt $categories.Count; $i++) {
+                $choice = $items[$i].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+                $choice.Select()
+                Assert-True ($choice.Current.IsSelected) "Settings selection failed for $($categories[$i])."
+                $observations += Save-LayoutObservation $Window $Process $folder 'Settings' ("settings-"+$categories[$i]) $items[$i].Current.Name
+            }
+            Assert-True ($observations.Count -eq 15) 'Incomplete Windows scene inventory.'
+            [pscustomobject]@{assemblySHA256=(Get-FileHash $Assembly).Hash;logicalWidth=$size.width;logicalHeight=$size.height;observations=$observations} | ConvertTo-Json -Depth 7 | Set-Content (Join-Path $folder 'layout.json')
+            Write-Output "Observed 15 release window scenes at $($size.width) x $($size.height)."
+        }
+    } finally {
+        $actual = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+        if ($resizeDesktop -and ($actual.Width -ne $initialBounds.Width -or $actual.Height -ne $initialBounds.Height)) {
+            Set-DisplayResolution -Width $initialBounds.Width -Height $initialBounds.Height -Force -ErrorAction Stop | Out-Null
+        }
+    }
+}
+
 $context = [NativeMethods]::SetThreadDpiAwarenessContext([IntPtr](-4))
 Assert-True ($context -ne [IntPtr]::Zero) 'Unable to measure physical screen coordinates.'
 $client = (Resolve-Path $ClientPath).Path
@@ -124,6 +211,7 @@ try {
         $records += [pscustomobject]@{tab=$name; firstClick=$true; pointOwnerVerified=$true; accessibilityHit=$got; visibleHeading=$heading; nativeWidth=$box.Width; nativeHeight=$box.Height}
     }
     [pscustomobject]@{assemblySHA256=(Get-FileHash $assembly).Hash; fileTabs=$records} | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $EvidenceDir 'tabs.json')
+    if ($LayoutDir) { Save-ReleaseDesktopLayout $window $process $LayoutDir $assembly }
 } finally {
     if (-not $process.HasExited) {
         [void]$process.CloseMainWindow()
