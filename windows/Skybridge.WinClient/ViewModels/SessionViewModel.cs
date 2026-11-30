@@ -192,6 +192,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
     private bool _isDiscoveryCompatibilityModeEnabled;
     private int _extendedSearchCountdown;
     private bool _isBusy;
+    private bool _startedInitialUsbScan;
     // Pure UI view-state (no DI client, no fabricated data) mirroring the Mac
     // @State selectedConnectionMode / connectionMode / modernTabBar selection.
     // These hold local selection only; the underlying real surfaces are unchanged.
@@ -858,16 +859,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
         // command bindings); fully read-only/fail-closed — no live transport is opened, no
         // session is started. The rows it loads are honest previews, not live sessions.
         RefreshRemoteDesktopCommand.Execute(null);
-        // Kick the first USB Management read-only snapshot on startup so the USB screen shows
-        // its 4 stat cards (MFi Certified / Android Devices / Storage Devices / Total Devices —
-        // populated at their real counts, even 0) and the Connected-Devices list immediately
-        // instead of empty cards + a stuck empty state. Previously UsbDeviceStats / UsbDevices
-        // stayed empty from launch until the user manually clicked "Refresh Devices" (selecting
-        // the USB screen only re-raised Is…Selected notifications, never refreshed the data).
-        // Mirrors the Weather/SystemMonitor/FileTransfer/Settings/RemoteDesktop kicks above.
-        // Uses the EXISTING RefreshUsbManagementCommand; read-only WinRT enumeration — no device
-        // is opened/written and no fake rows are fabricated (empty when nothing is connected).
-        RefreshUsbManagementCommand.Execute(null);
+
         // Apply the persisted Settings as LIVE effects on launch so the saved theme / accent /
         // top-bar pill visibility / DD card density+detail+icon gates / logger level / signal-
         // smoother alpha / clipboard + keep-awake gates take effect immediately — without waiting
@@ -1645,6 +1637,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
             if (SetField(ref _selectedFeature, value))
             {
                 _workspaceShellRefreshCoordinator.RefreshSelectedFeatureState();
+                StartUsbScanOnFirstVisit();
             }
         }
     }
@@ -1670,6 +1663,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
 
     public bool IsDeviceDiscoverySelected =>
         IsFeatureSelected(FeatureEntryId.DeviceDiscovery);
+
+    private void StartUsbScanOnFirstVisit()
+    {
+        // Startup snapshots share a busy coordinator. Observe the first selected, idle
+        // state so navigation during an outstanding operation cannot discard this read.
+        if (_startedInitialUsbScan || !IsUsbManagementSelected || !RefreshUsbManagementCommand.CanExecute(null)) return;
+        _startedInitialUsbScan = true;
+        RefreshUsbManagementCommand.Execute(null);
+    }
 
     public bool IsUsbManagementSelected =>
         IsFeatureSelected(FeatureEntryId.UsbManagement);
@@ -1896,6 +1898,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
             if (SetField(ref _isBusy, value))
             {
                 _workspaceShellRefreshCoordinator.RefreshShellRuntimeState();
+                if (!value) StartUsbScanOnFirstVisit();
             }
         }
     }

@@ -103,6 +103,28 @@ def compare(folder, width, scene, reference):
     return problems
 
 
+def check_distinct_settings(folder, width):
+    """The detail pane must actually repaint when the native category selection changes."""
+    scale = (width - 16) / 1264 if width < 1280 else 1
+    counts = {}
+    panes = {}
+    for key in CATEGORIES:
+        row = read(folder / f"settings-{key}.json")
+        dpi = row["dpi"] / 96
+        left = (8 + (590 - 8) * scale) * dpi
+        top = (1 + (240 - 1) * scale) * dpi
+        with Image.open(folder / f"settings-{key}.png") as frame:
+            region = (int(left), int(top), int(frame.width - 90 * scale * dpi), int(frame.height - 50 * scale * dpi))
+            panes[key] = frame.crop(region).convert("L")
+    for i, first in enumerate(CATEGORIES):
+        for second in CATEGORIES[i + 1:]:
+            delta = ImageChops.difference(panes[first], panes[second])
+            changed = sum(delta.histogram()[12:])
+            if changed < 0.005 * delta.width * delta.height:
+                counts[first + "/" + second] = changed
+    return counts
+
+
 def negative_witness(folder, baseline, reference):
     """Require a rendered displacement of the one specified button in a separate real build."""
     width = 1280
@@ -156,6 +178,10 @@ def main():
                 errors = {"capture": str(exc)}
             if errors:
                 report["failures"][key] = errors
+        if all(f"{width}/settings-{cat}" in report["scenes"] for cat in CATEGORIES):
+            duplicate = check_distinct_settings(folder, width)
+            if duplicate:
+                report["failures"][f"{width}/settings-photo-selection"] = duplicate
     if args.negative:
         try:
             report["counterexample"] = negative_witness(args.negative, args.positive, reference)

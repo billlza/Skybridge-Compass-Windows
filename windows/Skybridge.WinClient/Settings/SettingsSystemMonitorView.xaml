@@ -60,18 +60,14 @@
 
     <StackPanel Spacing="14" Margin="0,0,0,14">
 
-        <TextBlock
-            x:Uid="SettingsSystemMonitorPageHeader"
-            Text="系统监控 System Monitor"
-            FontSize="13"
-            FontWeight="SemiBold"
-            Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+
 
         <!-- ============================ 监控配置 (Config) ============================ -->
+        <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.SystemMonitor" x:Uid="SettingsSystemMonitorConfigHeader" Text="监控配置" Style="{StaticResource SettingsSectionTitle}" />
         <Border Style="{StaticResource GlassCard}">
             <StackPanel Spacing="14">
                 <StackPanel Spacing="2">
-                    <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.SystemMonitor" x:Uid="SettingsSystemMonitorConfigHeader" Text="监控配置" Style="{StaticResource SettingsSectionTitle}" />
+
                     <Border Height="1" Background="{StaticResource SkyBridgeHairlineBrush}" Margin="0,4,0,0" />
                 </StackPanel>
 

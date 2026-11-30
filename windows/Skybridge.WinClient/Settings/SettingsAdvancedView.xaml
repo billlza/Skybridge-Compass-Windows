@@ -42,22 +42,18 @@
 
     <StackPanel Spacing="14" Margin="0,0,0,14">
 
-        <TextBlock
-            x:Uid="SettingsAdvancedPageHeader"
-            Text="高级 Advanced"
-            FontSize="13"
-            FontWeight="SemiBold"
-            Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+
 
         <!-- ============================ 调试 Debug ============================ -->
-        <Border Style="{StaticResource GlassCard}">
-            <StackPanel Spacing="14">
-                <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.Advanced"
+        <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.Advanced"
                     x:Uid="SettingsAdvancedDebugHeader"
                     Text="调试"
                     FontSize="14"
                     FontWeight="SemiBold"
                     Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+        <Border Style="{StaticResource GlassCard}">
+            <StackPanel Spacing="14">
+
 
                 <!-- 启用详细日志 — REAL-FULL → SkyBridgeLogger.minimumLogLevel -->
                 <Grid ColumnSpacing="12">

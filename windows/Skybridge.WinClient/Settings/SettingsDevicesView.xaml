@@ -43,14 +43,15 @@
         <!-- =====================================================================
              蓝牙 (Bluetooth)
              ===================================================================== -->
-        <Border Style="{StaticResource GlassCard}">
-            <StackPanel Spacing="14">
-                <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.Devices"
+        <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.Devices"
                     x:Uid="SettingsDevicesBluetoothHeader"
                     Text="蓝牙"
                     FontSize="13"
                     FontWeight="SemiBold"
                     Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+        <Border Style="{StaticResource GlassCard}">
+            <StackPanel Spacing="14">
+
 
                 <!-- HARDWARE-REAL status row — read-only. The live BluetoothLEAdvertisementWatcher
                      status is set in code-behind (Created / Started / Stopped / Aborted, or

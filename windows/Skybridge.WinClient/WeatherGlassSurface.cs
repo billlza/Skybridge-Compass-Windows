@@ -25,8 +25,14 @@ public static class WeatherGlassSurface
     {
         if (!GetIsSegmentRail(border)) return;
         string status = refracted ? "refracted" : "material";
-        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetItemStatus(border) != status)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(border, status);
+        // Borders have no native automation peer. Report the committed material on the
+        // actual tab controls, whose accessibility rectangles also define the hit targets.
+        if (border.Child is not Panel panel) return;
+        foreach (UIElement child in panel.Children)
+        {
+            if (child is Button tab && Microsoft.UI.Xaml.Automation.AutomationProperties.GetItemStatus(tab) != status)
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tab, status);
+        }
     }
 
     public static bool GetIsEnabled(DependencyObject target) => (bool)target.GetValue(IsEnabledProperty);

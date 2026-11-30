@@ -48,21 +48,17 @@
     <StackPanel Spacing="14" Margin="0,0,0,14">
 
         <!-- Tab title -->
-        <TextBlock
-            x:Uid="SettingsFileTransferTabTitle"
-            Text="文件传输 File Transfer"
-            FontSize="13"
-            FontWeight="SemiBold"
-            Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+
 
         <!-- ============================ 传输配置 (config) ============================ -->
-        <Border Style="{StaticResource GlassCard}">
-            <StackPanel Spacing="14">
-                <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.FileTransfer"
+        <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.FileTransfer"
                     x:Uid="SettingsFileTransferConfigHeader"
                     Text="传输配置"
                     FontWeight="SemiBold"
                     Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+        <Border Style="{StaticResource GlassCard}">
+            <StackPanel Spacing="14">
+
 
                 <!-- 默认接收路径 → Settings.DefaultTransferPath (REAL-FULL). TextBox + inline
                      clickable folder-picker FontIcon (code-behind), NOT a <Button>. -->

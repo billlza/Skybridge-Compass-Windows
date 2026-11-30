@@ -55,7 +55,7 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
             if ($Scene -eq 'usb') { $controls.title = 'Skybridge.Usb.Title' }
             if ($Scene -eq 'monitoring') {
                 $controls.title = 'Skybridge.SystemMonitor.Heading'
-                $controls.diagnostics = 'Skybridge.SystemMonitor.CoreDiagnostics'
+                $controls.diagnostics = 'Skybridge.SystemMonitor.DiagnosticsHeading'
             }
         }
         'devices' {
@@ -84,7 +84,7 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
         }
         $controls.firstGroup = 'Skybridge.Settings.FirstGroup.'+$categories[$Category]
     }
-    $railId = if ($Scene -eq 'devices') {'Skybridge.DeviceDiscovery.ConnectionModeHeader'} elseif ($Scene -eq 'transfers') {'Skybridge.FileTransfer.TabRail'}
+    $railKeys = if ($Scene -eq 'devices') { @('mode0','mode1','mode2','mode3','mode4') } elseif ($Scene -eq 'transfers') { @('tab0','tab1') } else { @() }
     $railStatus = ''
     # Wait for real content and the renderer's present acknowledgment. Only observations are repeated.
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
@@ -93,12 +93,15 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
             $element = Find-ByAutomationId -Root $Window -AutomationId $controls[$key]
             $bounds[$key] = @(Get-Rect $element $frame ($dpi/96.0))
         }
-        if ($railId) {
-            $rail = Find-ByAutomationId -Root $Window -AutomationId $railId
-            if ($rail) { $railStatus = $rail.Current.ItemStatus }
+        if ($railKeys) {
+            $states = @($railKeys | ForEach-Object {
+                $tab = Find-ByAutomationId -Root $Window -AutomationId $controls[$_]
+                if ($null -eq $tab) { 'missing' } else { [string]$tab.Current.ItemStatus }
+            } | Select-Object -Unique)
+            $railStatus = $states -join ','
         }
         $missing = @($controls.Keys | Where-Object { $bounds[$_].Count -ne 4 })
-        if (!$missing.Count -and (!$railId -or $railStatus -eq 'refracted')) { break }
+        if (!$missing.Count -and (!$railKeys -or $railStatus -eq 'refracted')) { break }
         Start-Sleep -Milliseconds 120
     } while ([DateTime]::UtcNow -lt $deadline)
     $point = [DesktopCaptureWindow+Point]::new()

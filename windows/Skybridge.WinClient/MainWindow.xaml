@@ -539,7 +539,7 @@
         <DataTemplate x:Key="SystemMonitorMetricTileTemplate">
             <Border Style="{StaticResource MetricCard}" MinHeight="126"
                     Visibility="{Binding Label, Converter={StaticResource MonitorTileVisibilityConverter}}">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="5">
                     <FontIcon Glyph="{Binding Label, Converter={StaticResource SystemMetricGlyphConverter}}"
                               FontSize="20" HorizontalAlignment="Left"
                               Foreground="{Binding Label, Converter={StaticResource SystemMetricAccentBrushConverter}}" />
@@ -2910,10 +2910,7 @@
                                             <TextBlock x:Uid="FileTransferQuickActionsHeader" Text="Quick Actions" FontWeight="SemiBold" />
                                             <Button x:Name="FileTransferConnectButton" x:Uid="FileTransferLiveConnectButton" Content="Connect device" Click="OnFileTransferConnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Connect" />
                                             <Button x:Name="FileTransferDisconnectButton" x:Uid="FileTransferLiveDisconnectButton" Content="Disconnect" Click="OnFileTransferDisconnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Disconnect" />
-                                            <ItemsControl
-                                                ItemsSource="{Binding FileTransferActions}"
-                                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+
                                             <TextBlock
                                                 x:Uid="FileTransferQuickActionsHint"
                                                 Text="Select files or a folder to send. Connect a device to receive files after approval."
@@ -2965,7 +2962,7 @@
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <!-- Tab 0: Transfer (E74A = up/down arrows ~ Mac arrow.up.down) -->
-                                            <Button Grid.Column="0" Tag="0" Click="OnFileTransferTabClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" AutomationProperties.AutomationId="Skybridge.FileTransfer.Tab.Transfer" AutomationProperties.LabeledBy="{Binding ElementName=TransferTabLabel}" CornerRadius="12,0,0,12" BorderThickness="0" Padding="0" Background="{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=0}">
+                                            <Button Grid.Column="0" Tag="0" Click="OnFileTransferTabClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.AutomationId="Skybridge.FileTransfer.Tab.Transfer" AutomationProperties.LabeledBy="{Binding ElementName=TransferTabLabel}" CornerRadius="12,0,0,12" BorderThickness="0" Padding="0" Background="{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=0}">
                                                 <Grid>
                                                     <StackPanel Spacing="4" Padding="8,4" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                         <FontIcon Glyph="&#xE74A;" FontSize="20" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
@@ -2975,7 +2972,7 @@
                                                 </Grid>
                                             </Button>
                                             <!-- Tab 1: History (E81C = clock ~ Mac clock) -->
-                                            <Button Grid.Column="1" Tag="1" Click="OnFileTransferTabClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" AutomationProperties.AutomationId="Skybridge.FileTransfer.Tab.History" AutomationProperties.LabeledBy="{Binding ElementName=HistoryTabLabel}" CornerRadius="0,12,12,0" BorderThickness="0" Padding="0" Background="{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=1}">
+                                            <Button Grid.Column="1" Tag="1" Click="OnFileTransferTabClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.AutomationId="Skybridge.FileTransfer.Tab.History" AutomationProperties.LabeledBy="{Binding ElementName=HistoryTabLabel}" CornerRadius="0,12,12,0" BorderThickness="0" Padding="0" Background="{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=1}">
                                                 <Grid>
                                                     <StackPanel Spacing="4" Padding="8,4" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                         <FontIcon Glyph="&#xE81C;" FontSize="20" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
@@ -2986,10 +2983,18 @@
                                             </Button>
                                         </Grid>
                                     </Border>
-                                    <Border Style="{StaticResource GlassCard}" Padding="28" MinHeight="160" AllowDrop="True" DragOver="OnFileTransferDragOver" Drop="OnFileTransferDrop" AutomationProperties.AutomationId="Skybridge.FileTransfer.DropZone">
-                                        <StackPanel Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <FontIcon AutomationProperties.AutomationId="Skybridge.FileTransfer.DropSymbol" AutomationProperties.AccessibilityView="Content" Glyph="&#xEA3C;" FontSize="64" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                            <TextBlock x:Uid="FileTransferDropZoneTitle" Text="Drop files to transfer" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.FileTransfer.DropZone"
+                                                         AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
+                                                         AllowDrop="True" DragOver="OnFileTransferDragOver" Drop="OnFileTransferDrop"
+                                                         Margin="16,24,16,0">
+                                        <Border Style="{StaticResource GlassCard}" Padding="24,48,24,40" MinHeight="240">
+                                            <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock AutomationProperties.AutomationId="Skybridge.FileTransfer.DropSymbol"
+                                                       AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
+                                                       Text="&#xEA3C;" FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="60"
+                                                       Width="64" Height="64" TextAlignment="Center" HorizontalAlignment="Center"
+                                                       Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
+                                            <TextBlock x:Name="DropTargetTitle" x:Uid="FileTransferDropZoneTitle" Text="Drop files to transfer" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                             <TextBlock
                                                 x:Uid="FileTransferDropZoneSubtitle"
                                                 Text="Drop up to 64 files or one folder, then choose a device. Folders transfer as ZIP files."
@@ -2999,8 +3004,13 @@
                                                 MaxWidth="420"
                                                 Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
                                                 HorizontalAlignment="Center" />
+                                            <ItemsControl HorizontalAlignment="Center"
+                                                ItemsSource="{Binding FileTransferActions}"
+                                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
                                         </StackPanel>
-                                    </Border>
+                                        </Border>
+                                    </local:DesktopRegion>
 
                                     <TextBlock x:Uid="FileTransferQrUnavailableHint" Text="QR sharing is unavailable for this LAN session. Select files or a folder to send to a device."
                                         AutomationProperties.AutomationId="FileTransfer.QrUnavailableReason" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
@@ -3424,7 +3434,7 @@
 	                         kept rather than deleted, and hosted under the nearest matching
 	                         Mac page instead of adding an eighth sidebar item. -->
 
-	                    <Border Style="{StaticResource GlassPanel}" Visibility="{Binding IsSystemMonitorSelected, Converter={StaticResource BoolToVisibilityConverter}}" Margin="16,0" Padding="24" AutomationProperties.AutomationId="Skybridge.SystemMonitor.Live">
+	                    <Border Style="{StaticResource GlassPanel}" Visibility="{Binding IsSystemMonitorSelected, Converter={StaticResource BoolToVisibilityConverter}}" Margin="16,14,16,0" Padding="24" AutomationProperties.AutomationId="Skybridge.SystemMonitor.Live">
 	                        <StackPanel Spacing="14">
 	                            <Grid ColumnSpacing="16">
                                 <Grid.ColumnDefinitions>
@@ -3443,9 +3453,10 @@
                                     <TextBlock AutomationProperties.AutomationId="Skybridge.SystemMonitor.Heading" x:Uid="SystemMonitorLiveSnapshotTitle" Text="Live Snapshot" FontSize="22" FontWeight="Bold" />
                                     <!-- Honest subtitle (Mac liveSnapshotHeader subheadline). -->
                                     <TextBlock x:Uid="SystemMonitorLiveSnapshotSubtitle" Text="Unified monitor view for current health, load, network and thermal headroom." FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                                    <TextBlock Text="{Binding SystemMonitorStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding SystemMonitorStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <!-- Monitoring-status pill (Mac liveSnapshotHeader isMonitoring capsule):
                                          green dot + label when the live "Monitoring" indicator State is
                                          Active, muted otherwise. Fill + dot + label tint all follow the real
@@ -3501,7 +3512,7 @@
                                     </Grid.ColumnDefinitions>
                                     <!-- EB95 = Shield ~ Mac advancedMonitoringNotice shield icon. -->
                                     <FontIcon Glyph="&#xEB95;" FontSize="18" Foreground="{StaticResource SkyBridgeAccentSecondaryBrush}" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                         <TextBlock x:Uid="SystemMonitorAdvancedBannerTitle" Text="Enable Advanced Monitoring" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                                         <TextBlock x:Uid="SystemMonitorAdvancedBannerBody" Text="Surfaces additional read-only diagnostics in memory only. No helper is installed and no elevation is requested." FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                                     </StackPanel>
@@ -3510,12 +3521,18 @@
                                 </Grid>
                             </Border>
 
-                            <ItemsControl
-                                ItemsSource="{Binding SystemMonitorActions}"
-                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ItemsControl Grid.Column="1"
+                                    ItemsSource="{Binding SystemMonitorActions}"
+                                    ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                    ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                <TextBlock x:Uid="SystemMonitorOverviewHeading" Text="Overview" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </Grid>
                             <StackPanel Spacing="8">
-                                <TextBlock x:Uid="SystemMonitorOverviewHeading" Text="Overview" FontWeight="SemiBold" />
                                 <ItemsControl
                                     AutomationProperties.AutomationId="Skybridge.SystemMonitor.MetricTiles"
                                     ItemsSource="{Binding SystemMonitorOverview}"
@@ -3590,7 +3607,7 @@
 	                                    <ColumnDefinition Width="Auto" />
 	                                </Grid.ColumnDefinitions>
 	                                <StackPanel Spacing="4">
-	                                    <TextBlock Text="Quantum / Core Diagnostics" FontSize="22" FontWeight="Bold" TextWrapping="Wrap" />
+	                                    <TextBlock Text="Quantum / Core Diagnostics" AutomationProperties.AutomationId="Skybridge.SystemMonitor.DiagnosticsHeading" FontSize="22" FontWeight="Bold" TextWrapping="Wrap" />
 	                                    <TextBlock Text="{Binding CoreDiagnosticsStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 	                                </StackPanel>
 	                                <ItemsControl
@@ -3664,7 +3681,7 @@
                                         ItemTemplate="{StaticResource SettingsTabItemTemplate}"
                                         SelectedItem="{Binding SelectedSettingsTab, Mode=TwoWay}"
                                         SelectionMode="Single"
-                                        Width="200" HorizontalAlignment="Left"
+                                        Width="200" HorizontalAlignment="Left" Margin="0,35,0,0"
                                         MinHeight="256"
                                         VerticalAlignment="Top"
                                         ItemContainerStyle="{StaticResource SettingsCategoryRow}"
@@ -3680,7 +3697,7 @@
                                      SessionViewModel exposes as `Settings`). DataContext is the
                                      SessionViewModel inherited from RootShell, so every binding
                                      inside the tab views resolves. -->
-                                <StackPanel Grid.Column="1" Spacing="8">
+                                <StackPanel Grid.Column="1" Spacing="8" Margin="27,15,82,0">
                                     <!-- Visually hidden (Mac SettingsView right pane has no sub-heading).
                                          Kept in the tree as the structural anchor the parity gate asserts. -->
                                     <TextBlock Text="Settings Details" Visibility="Collapsed" FontWeight="SemiBold" />

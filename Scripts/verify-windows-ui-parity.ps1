@@ -1202,7 +1202,6 @@ foreach ($actionBinding in @(
     "CrossNetworkCodeConnectActions",
     "UsbManagementHeaderActions",
     "FileTransferHeaderActions",
-    "FileTransferActions",
     "RemoteDesktopHeaderActions",
     "RemoteDesktopActions",
     "QuantumDiagnosticsHeaderActions",
@@ -1215,6 +1214,7 @@ foreach ($actionBinding in @(
     Assert-ActionItemsControlResources -Text $mainWindow -Binding $actionBinding -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 }
 
+Assert-ActionItemsControlResources -Text $mainWindow -Binding "FileTransferActions" -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "SessionControlActions" -ItemsPanel "SessionWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 
 foreach ($automationSignal in @(
