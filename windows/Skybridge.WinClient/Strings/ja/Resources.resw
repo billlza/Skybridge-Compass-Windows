@@ -129,7 +129,7 @@
     <comment>Left-sidebar card header. Mac fileTransfer.quickActions.</comment>
   </data>
   <data name="FileTransferQuickActionsHint.Text" xml:space="preserve">
-    <value>ファイルまたはフォルダーを選んで送信します。接続後、受信を承認できます。フォルダーはZIPで転送されます。</value>
+    <value>ここでデバイスを接続し、受信するファイルを個別に承認できます。</value>
     <comment>Quick Actions explanatory subtitle (Windows-specific honesty note).</comment>
   </data>
   <data name="FileTransferRecentTransfersHeader.Text" xml:space="preserve">
@@ -157,7 +157,7 @@
     <comment>Right-pane section header. Mac activeTransfersSection / fileTransfer.activeTransfers.</comment>
   </data>
   <data name="FileTransferQueueEmpty.Text" xml:space="preserve">
-    <value>キューは空です。「クイックアクション」からファイルまたはフォルダを準備して追加してください。</value>
+    <value>キューは空です。上のドロップ領域でファイルまたはフォルダを選択してください。</value>
     <comment>Transfer Queue empty hint.</comment>
   </data>
   <data name="FileTransferHistoryHeader.Text" xml:space="preserve">

@@ -129,7 +129,7 @@
     <comment>Left-sidebar card header. Mac fileTransfer.quickActions.</comment>
   </data>
   <data name="FileTransferQuickActionsHint.Text" xml:space="preserve">
-    <value>选择文件或文件夹发送。连接设备后，可以批准接收文件；文件夹按 ZIP 传输。</value>
+    <value>在此连接设备，逐个批准接收的文件。</value>
     <comment>Quick Actions explanatory subtitle (Windows-specific honesty note).</comment>
   </data>
   <data name="FileTransferRecentTransfersHeader.Text" xml:space="preserve">
@@ -157,7 +157,7 @@
     <comment>Right-pane section header. Mac activeTransfersSection / fileTransfer.activeTransfers.</comment>
   </data>
   <data name="FileTransferQueueEmpty.Text" xml:space="preserve">
-    <value>队列为空。请从“快速操作”准备文件或文件夹以填充队列。</value>
+    <value>队列为空。请在上方拖放区选择文件或文件夹。</value>
     <comment>Transfer Queue empty hint.</comment>
   </data>
   <data name="FileTransferHistoryHeader.Text" xml:space="preserve">

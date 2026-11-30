@@ -137,7 +137,7 @@
     <comment>Left-sidebar card header. Mac fileTransfer.quickActions.</comment>
   </data>
   <data name="FileTransferQuickActionsHint.Text" xml:space="preserve">
-    <value>Select files or a folder to send. Connect a device to approve incoming files. Folders transfer as ZIP files.</value>
+    <value>Connect a device here to approve incoming files.</value>
     <comment>Quick Actions explanatory subtitle (Windows-specific honesty note).</comment>
   </data>
   <data name="FileTransferRecentTransfersHeader.Text" xml:space="preserve">
@@ -165,7 +165,7 @@
     <comment>Right-pane section header. Mac activeTransfersSection / fileTransfer.activeTransfers.</comment>
   </data>
   <data name="FileTransferQueueEmpty.Text" xml:space="preserve">
-    <value>Queue is empty. Stage files or a folder from Quick Actions to populate it.</value>
+    <value>No files queued. Choose files or a folder in the drop area above.</value>
     <comment>Transfer Queue empty hint.</comment>
   </data>
   <data name="FileTransferHistoryHeader.Text" xml:space="preserve">

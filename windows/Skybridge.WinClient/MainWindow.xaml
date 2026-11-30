@@ -2788,7 +2788,7 @@
                             <ItemsControl
                                 ItemsSource="{Binding UsbDeviceStats}"
                                 ItemsPanel="{StaticResource WorkspaceMetricCardItemsPanel}"
-                                Margin="19,32,19,0" ItemTemplate="{StaticResource UsbMetricCardTemplate}" AutomationProperties.AutomationId="Skybridge.Usb.Metrics" />
+                                Margin="19,22,19,0" ItemTemplate="{StaticResource UsbMetricCardTemplate}" AutomationProperties.AutomationId="Skybridge.Usb.Metrics" />
 
                             <!-- Connected-devices group — element-matches the Mac
                                  deviceListView + emptyStateView: a section header
@@ -2913,7 +2913,7 @@
 
                                             <TextBlock
                                                 x:Uid="FileTransferQuickActionsHint"
-                                                Text="Select files or a folder to send. Connect a device to receive files after approval."
+                                                Text="Connect a device here to approve incoming files."
                                                 FontSize="11"
                                                 TextWrapping="Wrap"
                                                 Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
@@ -2983,64 +2983,66 @@
                                             </Button>
                                         </Grid>
                                     </Border>
-                                    <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.FileTransfer.DropZone"
-                                                         AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
-                                                         AllowDrop="True" DragOver="OnFileTransferDragOver" Drop="OnFileTransferDrop"
-                                                         Margin="16,24,16,0">
-                                        <Border Style="{StaticResource GlassCard}" Padding="24,48,24,40" MinHeight="240">
-                                            <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock AutomationProperties.AutomationId="Skybridge.FileTransfer.DropSymbol"
-                                                       AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
-                                                       Text="&#xEA3C;" FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="60"
-                                                       Width="64" Height="64" TextAlignment="Center" HorizontalAlignment="Center"
-                                                       Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                                            <TextBlock x:Name="DropTargetTitle" x:Uid="FileTransferDropZoneTitle" Text="Drop files to transfer" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                            <TextBlock
-                                                x:Uid="FileTransferDropZoneSubtitle"
-                                                Text="Drop up to 64 files or one folder, then choose a device. Folders transfer as ZIP files."
-                                                FontSize="12"
-                                                TextWrapping="Wrap"
-                                                TextAlignment="Center"
-                                                MaxWidth="420"
-                                                Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
-                                                HorizontalAlignment="Center" />
-                                            <ItemsControl HorizontalAlignment="Center"
-                                                ItemsSource="{Binding FileTransferActions}"
-                                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
-                                        </StackPanel>
-                                        </Border>
-                                    </local:DesktopRegion>
-
-                                    <TextBlock x:Uid="FileTransferQrUnavailableHint" Text="QR sharing is unavailable for this LAN session. Select files or a folder to send to a device."
-                                        AutomationProperties.AutomationId="FileTransfer.QrUnavailableReason" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-
-                                    <!-- QR preview (gated by IsFileTransferShareQrCodeVisible) -->
-                                    <Border
-                                        AutomationProperties.AutomationId="FileTransferShareQrPreview"
-                                        Style="{StaticResource GlassCard}"
-                                        Visibility="{Binding IsFileTransferShareQrCodeVisible, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <Grid ColumnSpacing="12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="132" Height="132" Padding="8" Background="White" CornerRadius="4">
-                                                <Image
-                                                    AutomationProperties.AutomationId="FileTransferShareQrImage"
-                                                    Source="{Binding FileTransferShareQrCodeImage}"
-                                                    Stretch="Uniform" />
-                                            </Border>
-                                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                                                <TextBlock x:Uid="FileTransferQrPreviewTitle" Text="File Transfer QR" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding FileTransferStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                    <StackPanel Spacing="14" Visibility="{Binding IsFileTransferTransferTabSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.FileTransfer.DropZone"
+                                                             AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
+                                                             AllowDrop="True" DragOver="OnFileTransferDragOver" Drop="OnFileTransferDrop"
+                                                             Margin="16,24,16,0">
+                                            <Border Style="{StaticResource GlassCard}" Padding="24,48,24,40" MinHeight="240">
+                                                <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock AutomationProperties.AutomationId="Skybridge.FileTransfer.DropSymbol"
+                                                           AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
+                                                           Text="&#xEA3C;" FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="60"
+                                                           Width="64" Height="64" TextAlignment="Center" HorizontalAlignment="Center"
+                                                           Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
+                                                <TextBlock x:Name="DropTargetTitle" x:Uid="FileTransferDropZoneTitle" Text="Drop files to transfer" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                                <TextBlock
+                                                    x:Uid="FileTransferDropZoneSubtitle"
+                                                    Text="Drop up to 64 files or one folder, then choose a device. Folders transfer as ZIP files."
+                                                    FontSize="12"
+                                                    TextWrapping="Wrap"
+                                                    TextAlignment="Center"
+                                                    MaxWidth="420"
+                                                    Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
+                                                    HorizontalAlignment="Center" />
+                                                <ItemsControl HorizontalAlignment="Center"
+                                                    ItemsSource="{Binding FileTransferActions}"
+                                                    ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                    ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
                                             </StackPanel>
-                                        </Grid>
-                                    </Border>
+                                            </Border>
+                                        </local:DesktopRegion>
 
-                                    <!-- ===================================================================
-                                         Transfer and History share one glass surface. Each full-width button
-                                         uses the same selected-tab state as its content and underline. -->
+                                        <TextBlock x:Uid="FileTransferQrUnavailableHint" Text="QR sharing is unavailable for this LAN session. Select files or a folder to send to a device."
+                                            AutomationProperties.AutomationId="FileTransfer.QrUnavailableReason" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+
+                                        <!-- QR preview (gated by IsFileTransferShareQrCodeVisible) -->
+                                        <Border
+                                            AutomationProperties.AutomationId="FileTransferShareQrPreview"
+                                            Style="{StaticResource GlassCard}"
+                                            Visibility="{Binding IsFileTransferShareQrCodeVisible, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="132" Height="132" Padding="8" Background="White" CornerRadius="4">
+                                                    <Image
+                                                        AutomationProperties.AutomationId="FileTransferShareQrImage"
+                                                        Source="{Binding FileTransferShareQrCodeImage}"
+                                                        Stretch="Uniform" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                                    <TextBlock x:Uid="FileTransferQrPreviewTitle" Text="File Transfer QR" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding FileTransferStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- ===================================================================
+                                             Transfer and History share one glass surface. Each full-width button
+                                             uses the same selected-tab state as its content and underline. -->
+                                    </StackPanel>
 
                                     <!-- Transfer Queue section (Mac activeTransfersSection) — revealed
                                          when the Transfer tab (index 0) is active. -->
@@ -3055,7 +3057,8 @@
                                                 IsEnabled="{Binding IsFileTransferSelected}" />
                                             <TextBlock
                                                 x:Uid="FileTransferQueueEmpty"
-                                                Text="Queue is empty. Stage files or a folder from Quick Actions to populate it."
+                                                Text="No files queued. Choose files or a folder in the drop area above."
+                                                Visibility="{Binding FileTransferQueue.Count, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}"
                                                 FontSize="12"
                                                 TextWrapping="Wrap"
                                                 Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
@@ -3066,7 +3069,7 @@
                                          revealed when the History tab (index 1) is active. -->
                                     <Border Style="{StaticResource GlassCard}" Visibility="{Binding SelectedFileTransferTab, Converter={StaticResource IntEqualsToVisibilityConverter}, ConverterParameter=1}">
                                         <StackPanel Spacing="8">
-                                            <TextBlock x:Uid="FileTransferHistoryHeader" Text="Transfer History" FontWeight="SemiBold" />
+                                            <TextBlock x:Uid="FileTransferHistoryHeader" Text="Transfer History" AutomationProperties.AutomationId="Skybridge.FileTransfer.HistoryHeading" FontWeight="SemiBold" />
                                             <ListView
                                                 ItemsSource="{Binding FileTransferHistory}"
                                                 ItemTemplate="{StaticResource FileTransferHistoryItemTemplate}"
@@ -3258,7 +3261,7 @@
                                 </Border>
 
                                 <!-- ===== RIGHT PANE — workspace content (Mac remoteWorkspaceContent) ===== -->
-                                <StackPanel Grid.Column="1" Spacing="16" Margin="0,16,0,0">
+                                <StackPanel Grid.Column="1" Spacing="8" Margin="0,22,0,0">
                                     <!-- "Trusted Active Sessions" card (Mac trustedActiveSessionsPanel):
                                          header + count/"No active session" trailing + descriptive
                                          text + the two connect actions. -->
@@ -3534,7 +3537,7 @@
                             </Grid>
                             <StackPanel Spacing="8">
                                 <ItemsControl
-                                    AutomationProperties.AutomationId="Skybridge.SystemMonitor.MetricTiles"
+                                    Margin="0,12,0,0" AutomationProperties.AutomationId="Skybridge.SystemMonitor.MetricTiles"
                                     ItemsSource="{Binding SystemMonitorOverview}"
                                     ItemsPanel="{StaticResource SystemMonitorMetricTileItemsPanel}"
                                     ItemTemplate="{StaticResource SystemMonitorMetricTileTemplate}" />

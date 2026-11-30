@@ -100,7 +100,7 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
             } | Select-Object -Unique)
             $railStatus = $states -join ','
         }
-        $missing = @($controls.Keys | Where-Object { $bounds[$_].Count -ne 4 })
+        $missing = @($controls.Keys | Where-Object { $_ -ne 'diagnostics' -and $bounds[$_].Count -ne 4 })
         if (!$missing.Count -and (!$railKeys -or $railStatus -eq 'refracted')) { break }
         Start-Sleep -Milliseconds 120
     } while ([DateTime]::UtcNow -lt $deadline)
@@ -117,6 +117,80 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
     $observation | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Folder "$Scene.json")
     Write-Host "Captured $Scene; missing landmarks [$($missing -join ',')]; glass '$railStatus'."
 }
+function Get-OnscreenElement($Window, $Id) {
+    $element = Find-ByAutomationId -Root $Window -AutomationId $Id
+    if ($null -eq $element -or $element.Current.IsOffscreen) { return }
+    $r=$element.Current.BoundingRectangle; $f=$Window.Current.BoundingRectangle
+    if (!$r.IsEmpty -and $r.Width -gt 0 -and $r.Height -gt 0 -and $r.Top -ge $f.Top -and $r.Bottom -le $f.Bottom) { return $element }
+}
+
+function Test-MonitorScroll($Window, $ClientProcess, $Folder) {
+    $heroId='Skybridge.SystemMonitor.Heading'
+    $detailId='Skybridge.SystemMonitor.DiagnosticsHeading'
+    $actionId='WorkspaceAction.QuantumDiagnosticsHeader.RunDiagnostics'
+    $hero=Get-OnscreenElement $Window $heroId
+    Assert-True ($null -ne $hero) 'The live snapshot did not open at the top of the monitor.'
+    $initialY=$hero.Current.BoundingRectangle.Top
+    $initialDetail=Get-OnscreenElement $Window $detailId
+    $frame=$Window.Current.BoundingRectangle
+    $point=[DesktopCaptureWindow+Point]::new()
+    $point.X=[int]($frame.Left + $frame.Width*0.65); $point.Y=[int]($frame.Top + $frame.Height*0.60)
+    $owner=0u
+    [void][DesktopCaptureWindow]::GetWindowThreadProcessId([DesktopCaptureWindow]::WindowFromPoint($point),[ref]$owner)
+    Assert-True ($owner -eq $ClientProcess.Id) 'Monitor scroll input would land outside the product.'
+    Assert-True ([NativeMethods]::SetCursorPos($point.X,$point.Y)) 'Could not place the pointer over the monitor.'
+    $revealed=$false
+    $actionSeen=$false
+    $steps=0
+    for (; $steps -lt 48; ) {
+        [NativeMethods]::MouseEvent(0x0800,0,0,-120,[UIntPtr]::Zero)
+        $steps++
+        Start-Sleep -Milliseconds 110
+        $detail=Get-OnscreenElement $Window $detailId
+        $action=Get-OnscreenElement $Window $actionId
+        if ($null -ne $detail -and $null -ne $action) {
+            $revealed=$true; $actionSeen=$true
+            [void](Save-WindowScreenshot -Window $Window -Path (Join-Path $Folder 'monitor-diagnostics.png'))
+            break
+        }
+    }
+    # Return through the same user-visible scroll path. Verify the same heading and initial Y.
+    $restored=$false
+    for ($i=0; $i -lt ($steps+8); $i++) {
+        [NativeMethods]::MouseEvent(0x0800,0,0,120,[UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 90
+        $hero=Get-OnscreenElement $Window $heroId
+        if ($null -ne $hero -and [Math]::Abs($hero.Current.BoundingRectangle.Top-$initialY) -le 1) { $restored=$true; break }
+    }
+    @{initiallyVisible=($null -ne $initialDetail); revealed=$revealed; actionVisible=$actionSeen; wheelNotches=$steps; restored=$restored} |
+        ConvertTo-Json | Set-Content (Join-Path $Folder 'monitor-scroll.json')
+}
+
+function Test-TabPadding($Window, $ClientProcess, $Folder) {
+    $results = @()
+    foreach ($tab in @('History','Transfer')) {
+        $id = "Skybridge.FileTransfer.Tab.$tab"
+        $button = Assert-VisibleByAutomationId -Root $Window -AutomationId $id
+        $box = $button.Current.BoundingRectangle
+        $point = [DesktopCaptureWindow+Point]::new()
+        $point.X = [int][Math]::Round($box.Left + 9)
+        $point.Y = [int][Math]::Round($box.Top + $box.Height / 2)
+        $owner = 0u
+        [void][DesktopCaptureWindow]::GetWindowThreadProcessId([DesktopCaptureWindow]::WindowFromPoint($point),[ref]$owner)
+        Assert-True ($owner -eq $ClientProcess.Id) "The physical click did not target the client: $id."
+        Assert-True ([NativeMethods]::SetCursorPos($point.X,$point.Y)) "Could not position the pointer at $id."
+        [NativeMethods]::MouseEvent(2,0,0,0,[UIntPtr]::Zero)
+        [NativeMethods]::MouseEvent(4,0,0,0,[UIntPtr]::Zero)
+        $visible = if ($tab -eq 'History') { 'Skybridge.FileTransfer.HistoryHeading' } else { 'Skybridge.FileTransfer.DropSymbol' }
+        [void](Assert-VisibleByAutomationId -Root $Window -AutomationId $visible)
+        $other = if ($tab -eq 'History') { 'Skybridge.FileTransfer.DropSymbol' } else { 'Skybridge.FileTransfer.HistoryHeading' }
+        $inactive = Find-ByAutomationId -Root $Window -AutomationId $other
+        Assert-True ($null -eq $inactive -or $inactive.Current.IsOffscreen) "The inactive pane is still shown after selecting $tab."
+        $results += @{button=$id;firstClick=$true;visible=$visible;insetPixels=9}
+    }
+    ConvertTo-Json -InputObject $results | Set-Content (Join-Path $Folder 'tab-clicks.json')
+}
+
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'The native display capture uses a disposable GitHub Windows desktop.' }
 $client = (Resolve-Path -LiteralPath $ClientPath).Path
 $wallpaper = (Resolve-Path (Join-Path $PSScriptRoot 'background.png')).Path
@@ -197,6 +271,8 @@ try {
             [void](Assert-SelectedFeature -Window $window -FeatureId $page.Value)
             if ($page.Key -ne 'settings') {
                 Save-Scene $window $proc $folder $page.Value $page.Key ''
+                if ($page.Key -eq 'monitoring') { Test-MonitorScroll $window $proc $folder }
+                if ($page.Key -eq 'transfers' -and !$HistoryCounterexample) { Test-TabPadding $window $proc $folder }
                 continue
             }
             $navList=Wait-ForElementByAutomationId -Root $window -AutomationId 'Skybridge.Settings.TabNav' -TimeoutSeconds 8

@@ -95,10 +95,18 @@ def compare(folder, width, scene, reference):
             problems["drop.order"] = str(exc)
     if page == "monitoring":
         try:
+            # Offscreen WinUI text need not have a bounding rectangle. Prove the order
+            # through the visible live panel, a real wheel scroll to its named diagnostic
+            # action, and a return to the original heading in the same window.
             last = bounds(data, "metric5")
-            if bounds(data, "diagnostics")[1] <= last[1] + last[3]:
-                problems["diagnostics.order"] = "diagnostics cover the real-time overview"
-        except ValueError as exc:
+            if data["bounds"].get("diagnostics") and bounds(data, "diagnostics")[1] <= last[1] + last[3]:
+                problems["diagnostics.order"] = "diagnostics precede the real-time overview"
+            scroll = read(folder / "monitor-scroll.json")
+            if (scroll["initiallyVisible"] or not scroll["revealed"] or not scroll["actionVisible"]
+                    or not scroll["restored"] or scroll["wheelNotches"] <= 0
+                    or not (folder / "monitor-diagnostics.png").is_file()):
+                problems["diagnostics.scroll"] = scroll
+        except (OSError, ValueError, KeyError) as exc:
             problems["diagnostics.order"] = str(exc)
     return problems
 
@@ -178,6 +186,14 @@ def main():
                 errors = {"capture": str(exc)}
             if errors:
                 report["failures"][key] = errors
+        try:
+            clicks = read(folder / "tab-clicks.json")
+            if [(r["button"], r["visible"], r["insetPixels"], r["firstClick"]) for r in clicks] != [
+                    ("Skybridge.FileTransfer.Tab.History", "Skybridge.FileTransfer.HistoryHeading", 9, True),
+                    ("Skybridge.FileTransfer.Tab.Transfer", "Skybridge.FileTransfer.DropSymbol", 9, True)]:
+                raise ValueError("Unexpected physical tab selections")
+        except (OSError, ValueError, KeyError) as exc:
+            report["failures"][f"{width}/transfer-tab-clicks"] = str(exc)
         if all(f"{width}/settings-{cat}" in report["scenes"] for cat in CATEGORIES):
             duplicate = check_distinct_settings(folder, width)
             if duplicate:
