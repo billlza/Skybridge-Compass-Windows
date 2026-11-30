@@ -3712,9 +3712,9 @@ Assert-Ordered -Text $workspaceActionCatalog -Context "File Transfer action cata
 
 Assert-Ordered -Text $mainWindow -Context "Remote Desktop action order" -Needles @(
     'Visibility="{Binding IsRemoteDesktopSelected',
+    'x:Uid="RemoteDesktopActiveSessionsHeader" Text="Active Sessions"',
     'ItemsSource="{Binding RemoteDesktopHeaderActions}"',
-    'ItemsSource="{Binding RemoteDesktopActions}"',
-    'x:Uid="RemoteDesktopActiveSessionsHeader" Text="Active Sessions"'
+    'ItemsSource="{Binding RemoteDesktopActions}"'
 )
 
 Assert-Ordered -Text $workspaceActionCatalog -Context "Remote Desktop header action catalog order" -Needles @(

@@ -14,6 +14,21 @@ public static class WeatherGlassSurface
     private static readonly DependencyProperty RegistrationProperty = DependencyProperty.RegisterAttached(
         "Registration", typeof(WeatherBackdropDX), typeof(WeatherGlassSurface), new PropertyMetadata(null));
 
+    public static readonly DependencyProperty IsSegmentRailProperty = DependencyProperty.RegisterAttached(
+        "IsSegmentRail", typeof(bool), typeof(WeatherGlassSurface), new PropertyMetadata(false));
+    public static bool GetIsSegmentRail(DependencyObject target) => (bool)target.GetValue(IsSegmentRailProperty);
+    public static void SetIsSegmentRail(DependencyObject target, bool value) => target.SetValue(IsSegmentRailProperty, value);
+
+    // Expose the submitted presentation for the two interactive rails. Registering a visual
+    // or having a GPU device alone does not mean a refraction frame reached the swap chain.
+    internal static void SetRailPresentation(Border border, bool refracted)
+    {
+        if (!GetIsSegmentRail(border)) return;
+        string status = refracted ? "refracted" : "material";
+        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetItemStatus(border) != status)
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(border, status);
+    }
+
     public static bool GetIsEnabled(DependencyObject target) => (bool)target.GetValue(IsEnabledProperty);
     public static void SetIsEnabled(DependencyObject target, bool value) => target.SetValue(IsEnabledProperty, value);
     internal static void SetRenderer(DependencyObject root, WeatherBackdropDX renderer) => root.SetValue(RendererProperty, renderer);

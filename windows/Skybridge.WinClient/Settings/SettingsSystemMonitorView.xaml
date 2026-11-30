@@ -71,7 +71,7 @@
         <Border Style="{StaticResource GlassCard}">
             <StackPanel Spacing="14">
                 <StackPanel Spacing="2">
-                    <TextBlock x:Uid="SettingsSystemMonitorConfigHeader" Text="监控配置" Style="{StaticResource SettingsSectionTitle}" />
+                    <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.SystemMonitor" x:Uid="SettingsSystemMonitorConfigHeader" Text="监控配置" Style="{StaticResource SettingsSectionTitle}" />
                     <Border Height="1" Background="{StaticResource SkyBridgeHairlineBrush}" Margin="0,4,0,0" />
                 </StackPanel>
 

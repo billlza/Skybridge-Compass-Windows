@@ -50,7 +50,7 @@
 
         <!-- ===================== Wi‑Fi ===================== -->
         <StackPanel Spacing="8">
-            <TextBlock
+            <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.Network"
                 Text="Wi‑Fi"
                 FontSize="13"
                 FontWeight="SemiBold"

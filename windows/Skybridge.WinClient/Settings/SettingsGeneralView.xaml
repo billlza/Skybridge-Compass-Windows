@@ -53,7 +53,7 @@
              frozen), and it touches no Services action catalog / SessionViewModel command list.
              ===================================================================== -->
         <StackPanel Spacing="8">
-            <TextBlock
+            <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.General"
                 x:Uid="SettingsGeneralLanguageSectionHeader"
                 Text="语言"
                 FontSize="13"

@@ -58,7 +58,7 @@
         <!-- ============================ 传输配置 (config) ============================ -->
         <Border Style="{StaticResource GlassCard}">
             <StackPanel Spacing="14">
-                <TextBlock
+                <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.FileTransfer"
                     x:Uid="SettingsFileTransferConfigHeader"
                     Text="传输配置"
                     FontWeight="SemiBold"

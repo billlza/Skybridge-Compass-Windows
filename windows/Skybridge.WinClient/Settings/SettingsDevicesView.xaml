@@ -45,7 +45,7 @@
              ===================================================================== -->
         <Border Style="{StaticResource GlassCard}">
             <StackPanel Spacing="14">
-                <TextBlock
+                <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.Devices"
                     x:Uid="SettingsDevicesBluetoothHeader"
                     Text="蓝牙"
                     FontSize="13"

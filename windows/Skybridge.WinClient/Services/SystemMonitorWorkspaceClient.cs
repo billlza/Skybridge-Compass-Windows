@@ -227,6 +227,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
             var bandwidth = CaptureBandwidthSample();
             var overallHealth = CalculateHealth(memoryPercent, diskPercent, activeNetworkCount);
 
+            var gpu = new SystemMonitorMetric("GPU", "provider pending", "Windows GPU counters need a diagnostics adapter");
             var overview = new List<SystemMonitorMetric>
             {
                 new("CPU", $"{Environment.ProcessorCount} logical", "Usage sampling requires ETW/EventSource wiring"),
@@ -236,6 +237,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 // interval (Mbps), replacing the prior adapter-count placeholder. Mac parity:
                 // liveSnapshotMetrics "Bandwidth" tile. First sample shows "Sampling..." honestly.
                 new("Bandwidth", bandwidth.Value, bandwidth.Detail),
+                gpu,
                 // HONEST unavailable (C14): Windows ships no temperature/fan provider reachable
                 // from unprivileged UI code. Never fabricate a temperature — mirrors the Mac
                 // Thermal tile showing "不可用" when no helper is installed.
@@ -248,7 +250,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 new("GC heap", FormatBytes(memory.HeapSizeBytes), $"fragmented={FormatBytes(memory.FragmentedBytes)}"),
                 new("Advanced", advanced.IsEnabled ? "read-only enabled" : "off", BuildAdvancedMonitoringDetail(advanced)),
                 new("Thermal", "Windows provider pending", "mac helper parity requires ETW/WMI adapter, not UI code"),
-                new("GPU", "provider pending", "Windows GPU counters need a diagnostics adapter"),
+                gpu,
                 new("Helper", "not installed", "no elevation or background service is started by this workspace")
             };
             var indicators = new List<SystemMonitorIndicator>

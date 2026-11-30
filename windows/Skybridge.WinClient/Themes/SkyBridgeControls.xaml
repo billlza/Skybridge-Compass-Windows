@@ -36,6 +36,15 @@
     </Style>
 
     <!-- A slightly tighter glass surface for nested cards / chips. -->
+    <Style x:Key="DesktopSegmentRail" TargetType="Border">
+        <Setter Property="local:WeatherGlassSurface.IsEnabled" Value="True" />
+        <Setter Property="local:WeatherGlassSurface.IsSegmentRail" Value="True" />
+        <Setter Property="Background" Value="{StaticResource SkyBridgePanelFillBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SkyBridgePanelStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+    </Style>
+
     <Style x:Key="GlassCard" TargetType="Border">
         <Setter Property="local:WeatherGlassSurface.IsEnabled" Value="True" />
         <Setter Property="Background" Value="{StaticResource SkyBridgeCardFillBrush}" />
@@ -60,13 +69,12 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource SkyBridgeCardCornerRadius}" />
         <Setter Property="Padding" Value="16" />
-        <Setter Property="Width" Value="220" />
         <!-- MinHeight, not Height. 124 minus the 16px padding on each edge leaves 92px for a
              34px icon chip plus a label-over-value stack, which fits the Latin metrics it was
              measured against but not CJK glyphs. Because the stack is bottom-aligned, the
              overflow was cut off the TOP, shearing the label in half. -->
         <Setter Property="MinHeight" Value="124" />
-        <Setter Property="Margin" Value="0,0,12,12" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
     </Style>
 
     <!-- Rounded accent chip that hosts a metric / quick-action FontIcon. -->

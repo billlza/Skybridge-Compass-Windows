@@ -50,7 +50,7 @@
              Summary read + authorization warning. RefreshStatus is the preserved header action.
              ============================================================================ -->
         <StackPanel Spacing="8">
-            <TextBlock
+            <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.Permissions"
                 x:Uid="SettingsPermissionsStatusHeader"
                 Text="权限状态"
                 FontSize="13"

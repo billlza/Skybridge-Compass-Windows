@@ -60,7 +60,7 @@
         <!-- ===================================================================
              SECTION 1 — 画质与性能 (Quality & Performance)
              =================================================================== -->
-        <TextBlock
+        <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.RemoteDesktop"
             x:Uid="SettingsRemoteDesktopQualityHeader"
             Text="画质与性能"
             FontSize="13"

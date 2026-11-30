@@ -52,7 +52,7 @@
         <!-- ============================ 调试 Debug ============================ -->
         <Border Style="{StaticResource GlassCard}">
             <StackPanel Spacing="14">
-                <TextBlock
+                <TextBlock AutomationProperties.AutomationId="Skybridge.Settings.FirstGroup.Advanced"
                     x:Uid="SettingsAdvancedDebugHeader"
                     Text="调试"
                     FontSize="14"

@@ -21,6 +21,7 @@ public sealed partial class WeatherBackdropDX
     }
 
     private readonly HashSet<Border> _registeredGlassSurfaces = new();
+    private readonly HashSet<Border> _nextIndependentRails = new();
     private readonly HashSet<Border> _paintedGlassSurfaces = new();
     private readonly HashSet<Border> _nextPaintedGlassSurfaces = new();
     private readonly HashSet<ScrollViewer> _glassScrollViewers = new();
@@ -34,6 +35,7 @@ public sealed partial class WeatherBackdropDX
     internal void RegisterGlassSurface(Border border)
     {
         _registeredGlassSurfaces.Add(border);
+        WeatherGlassSurface.SetRailPresentation(border, false);
         RefreshGlassSurfaces();
     }
 
@@ -78,6 +80,7 @@ public sealed partial class WeatherBackdropDX
         GlassSurfaceConstants[] next = _nextGlassSurfaces;
         _nextPaintedGlassSurfaces.Clear();
         int count = 0;
+        _nextIndependentRails.Clear();
         foreach (var surface in _visibleGlassSurfaces)
         {
             bool sharesAncestor = false;
@@ -89,6 +92,7 @@ public sealed partial class WeatherBackdropDX
             {
                 if (count == WeatherGlassGeometry.MaximumSurfaceCount) continue;
                 next[count++] = surface.Data;
+                if (WeatherGlassSurface.GetIsSegmentRail(surface.Border)) _nextIndependentRails.Add(surface.Border);
             }
             _nextPaintedGlassSurfaces.Add(surface.Border);
         }
@@ -96,7 +100,10 @@ public sealed partial class WeatherBackdropDX
         foreach (Border previous in _paintedGlassSurfaces)
         {
             if (!_nextPaintedGlassSurfaces.Contains(previous) && ReferenceEquals(previous.ReadLocalValue(Border.BackgroundProperty), _transparentGlassSurface))
+            {
                 previous.ClearValue(Border.BackgroundProperty);
+                WeatherGlassSurface.SetRailPresentation(previous, false);
+            }
         }
         _paintedGlassSurfaces.IntersectWith(_nextPaintedGlassSurfaces);
         bool changed = count != _glassSurfaceCount;
@@ -159,6 +166,7 @@ public sealed partial class WeatherBackdropDX
 
     private void RestoreSurfaceBacking(Border border)
     {
+        WeatherGlassSurface.SetRailPresentation(border, false);
         if (_paintedGlassSurfaces.Remove(border) && ReferenceEquals(border.ReadLocalValue(Border.BackgroundProperty), _transparentGlassSurface))
             border.ClearValue(Border.BackgroundProperty);
     }
@@ -173,6 +181,7 @@ public sealed partial class WeatherBackdropDX
             object local = border.ReadLocalValue(Border.BackgroundProperty);
             if (local != DependencyProperty.UnsetValue && !ReferenceEquals(local, _transparentGlassSurface)) continue;
             _paintedGlassSurfaces.Add(border);
+            WeatherGlassSurface.SetRailPresentation(border, _nextIndependentRails.Contains(border));
             if (!ReferenceEquals(border.Background, _transparentGlassSurface)) border.Background = _transparentGlassSurface;
         }
     }
@@ -181,9 +190,11 @@ public sealed partial class WeatherBackdropDX
     {
         foreach (Border border in _paintedGlassSurfaces)
         {
+            WeatherGlassSurface.SetRailPresentation(border, false);
             if (ReferenceEquals(border.ReadLocalValue(Border.BackgroundProperty), _transparentGlassSurface)) border.ClearValue(Border.BackgroundProperty);
         }
         _paintedGlassSurfaces.Clear();
+        _nextIndependentRails.Clear();
         _nextPaintedGlassSurfaces.Clear();
         foreach (ScrollViewer viewer in _glassScrollViewers) viewer.ViewChanged -= OnGlassScrollChanged;
         _glassScrollViewers.Clear();

@@ -631,7 +631,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        ReserveCaptionButtonsWidth(RootShell.XamlRoot.RasterizationScale);
+        ReserveCaptionButtonsWidth(RootShell.XamlRoot.RasterizationScale * DesktopViewport.ContentScale);
         ApplyNonClientRegions();
     }
 
@@ -743,12 +743,11 @@ public sealed partial class MainWindow : Window
     // Window-relative physical pixels, which is what the non-client region API expects.
     private RectInt32 PhysicalRect(FrameworkElement element, double scale)
     {
-        Windows.Foundation.Point origin = element.TransformToVisual(RootShell).TransformPoint(new Windows.Foundation.Point(0, 0));
+        var bounds = element.TransformToVisual(DesktopViewport).TransformBounds(
+            new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
         return checked(new RectInt32(
-            (int)System.Math.Round(origin.X * scale),
-            (int)System.Math.Round(origin.Y * scale),
-            (int)System.Math.Round(element.ActualWidth * scale),
-            (int)System.Math.Round(element.ActualHeight * scale)));
+            (int)System.Math.Round(bounds.X * scale), (int)System.Math.Round(bounds.Y * scale),
+            (int)System.Math.Round(bounds.Width * scale), (int)System.Math.Round(bounds.Height * scale)));
     }
 
     private void ReserveCaptionButtonsWidth(double scale)
