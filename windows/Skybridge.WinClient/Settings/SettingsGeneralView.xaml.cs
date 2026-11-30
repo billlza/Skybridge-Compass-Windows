@@ -28,6 +28,8 @@ namespace Skybridge.WinClient.Settings;
 // =====================================================================================
 public sealed partial class SettingsGeneralView : UserControl
 {
+    internal AccountDevicesEntry AccountEntry => GeneralAccountDevices;
+
     // Suppresses the restart-note + override re-apply for the FIRST SelectionChanged, which fires when
     // the two-way SelectedValue binding seeds the ComboBox from the persisted Settings.Language on
     // load (that is not a user edit). Flips true after the first SelectionChanged so every subsequent

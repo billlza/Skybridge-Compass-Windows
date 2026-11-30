@@ -1175,7 +1175,7 @@ Assert-ActionItemsControlResources -Text $mainWindow -Binding "DeviceDiscoveryMa
 Assert-NavigationViewMenuTemplate -Text $mainWindow -Binding "NavigationItems" -ItemTemplate "NavigationItemTemplate" -SelectedBinding "SelectedFeature, Mode=TwoWay"
 Assert-ItemsControlResources -Text $mainWindow -Binding "DashboardMetrics" -ItemsPanel "WorkspaceMetricCardItemsPanel" -ItemTemplate "WorkspaceMetricCardTemplate"
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "DashboardQuickActions" -ItemsPanel "DashboardQuickActionItemsPanel" -ItemTemplate "DashboardQuickActionTemplate"
-Assert-ItemsControlResources -Text $mainWindow -Binding "UsbDeviceStats" -ItemsPanel "WorkspaceMetricCardItemsPanel" -ItemTemplate "WorkspaceMetricCardTemplate"
+Assert-ItemsControlResources -Text $mainWindow -Binding "UsbDeviceStats" -ItemsPanel "WorkspaceMetricCardItemsPanel" -ItemTemplate "UsbMetricCardTemplate"
 Assert-ItemsControlTemplate -Text $mainWindow -Binding "DiscoveredPeers" -ItemTemplate "DiscoveredPeerItemTemplate"
 Assert-ItemsControlTemplate -Text $mainWindow -Binding "UsbDevices" -ItemTemplate "UsbDeviceItemTemplate"
 Assert-ItemsControlTemplate -Text $mainWindow -Binding "FileTransferQueue" -ItemTemplate "FileTransferQueueItemTemplate"

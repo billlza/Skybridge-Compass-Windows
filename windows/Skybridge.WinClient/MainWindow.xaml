@@ -124,7 +124,7 @@
              (CPU/Memory/Disk/Network) flow up to 4-across then wrap. ItemWidth tuned
              to 244 = 232 tile + 12 gutter so tiles sit flush inside the page panel. -->
         <ItemsPanelTemplate x:Key="SystemMonitorMetricTileItemsPanel">
-            <local:MetricColumnsPanel Columns="3" />
+            <local:MetricColumnsPanel MinimumColumnWidth="230" />
         </ItemsPanelTemplate>
         <!-- System Monitor indicator status-pill strip: horizontally wrapping pills
              (Mac PerformanceMonitoringPanelView Health/Thermal/Load indicators). -->
@@ -215,6 +215,20 @@
                     <TextBlock Text="{Binding TimeText}" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                 </StackPanel>
             </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="UsbMetricCardTemplate">
+            <Border Style="{StaticResource GlassCard}" Padding="16">
+                <StackPanel Spacing="8">
+                    <Grid>
+                        <FontIcon Glyph="{Binding Title, Converter={StaticResource MetricGlyphConverter}}"
+                                  Foreground="{Binding Title, Converter={StaticResource MetricAccentBrushConverter}}"
+                                  FontSize="20" HorizontalAlignment="Left" />
+                        <TextBlock Text="{Binding Value}" FontSize="24" FontWeight="Bold" HorizontalAlignment="Right" />
+                    </Grid>
+                    <TextBlock AutomationProperties.AutomationId="{Binding Title}" Text="{Binding DisplayTitle}"
+                               FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                </StackPanel>
+            </Border>
         </DataTemplate>
         <DataTemplate x:Key="WorkspaceMetricCardTemplate">
             <!-- Element-matches the Mac StatCard.swift: colored icon top-left,
@@ -523,63 +537,18 @@
              Button — the tile is display-only. Uses the MetricCard glass chrome.
              =================================================================== -->
         <DataTemplate x:Key="SystemMonitorMetricTileTemplate">
-            <!-- Tile Visibility ← 系统监控 显示项: the MonitorTileVisibilityConverter maps this
-                 tile's Label to the matching ShowMonitor* flag on the MonitorDisplayPrefs resource;
-                 a metric turned off in Settings collapses its tile (the VM re-projects the
-                 collection on a flag change so this re-evaluates). -->
-            <!-- MinHeight, not Height: a local Height here would override the MetricCard style's
-                 MinHeight and re-pin this tile to a figure measured against Latin text, which is
-                 what sheared the label off the dashboard cards. This tile stacks a localized
-                 label over a localized caption, so it is the same exposure. -->
             <Border Style="{StaticResource MetricCard}" MinHeight="126"
                     Visibility="{Binding Label, Converter={StaticResource MonitorTileVisibilityConverter}}">
                 <StackPanel Spacing="8">
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Border
-                            Width="34"
-                            Height="34"
-                            CornerRadius="{StaticResource SkyBridgeButtonCornerRadius}"
-                            Background="{StaticResource SkyBridgeShellSurfaceFillBrush}"
-                            BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}"
-                            BorderThickness="1"
-                            VerticalAlignment="Center">
-                            <FontIcon
-                                Glyph="{Binding Label, Converter={StaticResource SystemMetricGlyphConverter}}"
-                                FontSize="16"
-                                Foreground="{Binding Label, Converter={StaticResource SystemMetricAccentBrushConverter}}"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
-                        </Border>
-                        <StackPanel VerticalAlignment="Center">
-                            <!-- Label localized at the binding layer (CPU/Memory/Disk/Network ->
-                                 zh/ja); the canonical English Label stays on the model. -->
-                            <TextBlock
-                                AutomationProperties.AutomationId="{Binding Label}" Text="{Binding Label, Converter={StaticResource LabelKeyToLocalizedConverter}}"
-                                FontSize="12"
-                                Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                            <!-- Caption: SystemMetricCaptionConverter derives the caption from
-                                 the Label (Processor/Working set/Storage/Adapters) and localizes
-                                 it for zh/ja via the shared LabelKeyToLocalizedConverter table;
-                                 the canonical English Label stays on the model. -->
-                            <TextBlock
-                                Text="{Binding Label, Converter={StaticResource SystemMetricCaptionConverter}}"
-                                FontSize="11"
-                                Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                        </StackPanel>
-                    </StackPanel>
-                    <TextBlock
-                        Text="{Binding Value}"
-                        FontSize="20"
-                        FontWeight="Bold"
-                        TextTrimming="CharacterEllipsis"
-                        Foreground="{Binding Label, Converter={StaticResource SystemMetricAccentBrushConverter}}" />
-                    <TextBlock
-                        Text="{Binding Detail}"
-                        FontSize="11"
-                        MaxLines="2"
-                        TextWrapping="Wrap"
-                        TextTrimming="CharacterEllipsis"
-                        Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
+                    <FontIcon Glyph="{Binding Label, Converter={StaticResource SystemMetricGlyphConverter}}"
+                              FontSize="20" HorizontalAlignment="Left"
+                              Foreground="{Binding Label, Converter={StaticResource SystemMetricAccentBrushConverter}}" />
+                    <TextBlock AutomationProperties.AutomationId="{Binding Label}"
+                               Text="{Binding Label, Converter={StaticResource LabelKeyToLocalizedConverter}}"
+                               FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                    <TextBlock Text="{Binding Value}" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Label, Converter={StaticResource SystemMetricCaptionConverter}}"
+                               FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -1311,6 +1280,11 @@
              selection visuals and no push-button (keeps the gated button count at 7).
              Bound to SettingsTabItemView (Title / Detail / Glyph).
              =================================================================== -->
+        <Style x:Key="SettingsCategoryRow" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
         <DataTemplate x:Key="SettingsTabItemTemplate">
             <!-- Element-matches the Mac SettingsView sidebar row: a plain accent icon +
                  the localized (zh) tab name on a SINGLE line, NO subtitle (the Mac uses
@@ -2790,7 +2764,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource GlassPanel}" Visibility="{Binding IsUsbManagementSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <Border Style="{StaticResource GlassPanel}" Visibility="{Binding IsUsbManagementSelected, Converter={StaticResource BoolToVisibilityConverter}}" Padding="15">
                         <StackPanel Spacing="14">
                             <Grid ColumnSpacing="16">
                                 <Grid.ColumnDefinitions>
@@ -2800,7 +2774,7 @@
                                 <StackPanel Spacing="4">
                                     <!-- Localized via Strings/<lang>/Resources.resw (key UsbManagementTitle.Text).
                                          The inline Text is the design-time/fallback value; x:Uid overrides it at runtime. -->
-                                    <TextBlock AutomationProperties.AutomationId="Skybridge.Usb.Title" x:Uid="UsbManagementTitle" Text="USB Management" FontSize="18" FontWeight="SemiBold" />
+                                    <TextBlock AutomationProperties.AutomationId="Skybridge.Usb.Title" x:Uid="UsbManagementTitle" Text="USB Management" FontSize="26" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding UsbManagementStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                                 <ItemsControl
@@ -2814,7 +2788,7 @@
                             <ItemsControl
                                 ItemsSource="{Binding UsbDeviceStats}"
                                 ItemsPanel="{StaticResource WorkspaceMetricCardItemsPanel}"
-                                ItemTemplate="{StaticResource WorkspaceMetricCardTemplate}" AutomationProperties.AutomationId="Skybridge.Usb.Metrics" />
+                                Margin="19,32,19,0" ItemTemplate="{StaticResource UsbMetricCardTemplate}" AutomationProperties.AutomationId="Skybridge.Usb.Metrics" />
 
                             <!-- Connected-devices group — element-matches the Mac
                                  deviceListView + emptyStateView: a section header
@@ -3122,12 +3096,6 @@
                          RIGHT pane = "Trusted Active Sessions" card + "Preview" card +
                          Quality + control facts.
 
-                         GATE-CRITICAL ordering (verify-windows-ui-parity.ps1 L3628):
-                         Text="Remote Desktop"  ->  RemoteDesktopHeaderActions  ->
-                         RemoteDesktopActions  ->  Text="Active Sessions". The header,
-                         the header-actions ItemsControl, and the FIRST RemoteDesktopActions
-                         ItemsControl stay above the two-pane grid in exactly that order.
-
                          BUTTON BUDGET (matrix L511 = 7): NO inline button element is added.
                          The segmented control is non-interactive Borders; every clickable
                          connect/refresh control routes through the shared
@@ -3137,282 +3105,282 @@
                          =================================================================== -->
                     <Border Visibility="{Binding IsRemoteDesktopSelected, Converter={StaticResource BoolToVisibilityConverter}}" Padding="0">
                         <StackPanel Spacing="14">
+                            <Grid ColumnSpacing="14" AutomationProperties.AutomationId="Skybridge.RemoteDesktop.Workspace">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="280" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- ===== LEFT PANE — session sidebar (Mac sessionSidebar) ===== -->
+                                <Border Grid.Column="0" Style="{StaticResource GlassCard}" VerticalAlignment="Stretch">
+                                    <StackPanel Spacing="12">
+                                        <!-- Search field (Mac searchBar): magnifier + plain
+                                             text field over a glass surface. Filters the
+                                             session rows by target name via RemoteDesktopSearchText. -->
+                                        <Border
+                                            Background="{StaticResource SkyBridgeShellSurfaceFillBrush}"
+                                            BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="10,2">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <FontIcon Glyph="&#xE721;" FontSize="14" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
+                                                <TextBox
+                                                    x:Uid="RemoteDesktopSearchBox"
+                                                    Grid.Column="1"
+                                                    Text="{Binding RemoteDesktopSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="Search sessions..."
+                                                    BorderThickness="0"
+                                                    Background="Transparent"
+                                                    IsEnabled="{Binding IsRemoteDesktopSelected}"
+                                                    VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Connection-mode segmented control (Mac
+                                             connectionModeSelector): a glass "track" holding 3
+                                             INTERACTIVE segments (Auto / Near / Far), each a tappable
+                                             Border (Tapped routes to the VM's SelectedRemoteDesktopMode
+                                             — NO raw Button element, so the gated inline-button count is
+                                             unchanged). Selected pill = soft-accent fill bound to
+                                             SelectedRemoteDesktopMode via ModeToAccentBrushConverter
+                                             (follows selection, not hardcoded). Routing: Auto navigates
+                                             to Device Discovery (real existing nav); Far raises the
+                                             advanced-connect status; Near surfaces an honest
+                                             "pending capture adapter" status (no fabricated transport). -->
+                                        <Border
+                                            Background="{StaticResource SkyBridgeShellSurfaceFillBrush}"
+                                            BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="4">
+                                            <Grid ColumnSpacing="4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <!-- Auto — E945 = Light(bulb), reads as "smart/auto"
+                                                     ~ Mac wand.and.stars. Valid Segoe Fluent Icons glyph. -->
+                                                <Border Grid.Column="0" Tag="Auto" Tapped="OnRemoteDesktopModeTabTapped" CornerRadius="6" Padding="0,8" Background="{Binding SelectedRemoteDesktopMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Auto}">
+                                                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                        <FontIcon Glyph="&#xE945;" FontSize="14" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
+                                                        <TextBlock x:Uid="RemoteDesktopModeAuto" Text="Auto" FontSize="11" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <!-- Near — E701 = Wifi ~ SF wifi.circle.fill -->
+                                                <Border Grid.Column="1" Tag="Near" Tapped="OnRemoteDesktopModeTabTapped" CornerRadius="6" Padding="0,8" Background="{Binding SelectedRemoteDesktopMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Near}">
+                                                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                        <FontIcon Glyph="&#xE701;" FontSize="14" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                        <TextBlock x:Uid="RemoteDesktopModeNear" Text="Near" FontSize="11" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <!-- Far — E774 = Globe ~ SF globe -->
+                                                <Border Grid.Column="2" Tag="Far" Tapped="OnRemoteDesktopModeTabTapped" CornerRadius="6" Padding="0,8" Background="{Binding SelectedRemoteDesktopMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Far}">
+                                                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                        <FontIcon Glyph="&#xE774;" FontSize="14" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                        <TextBlock x:Uid="RemoteDesktopModeFar" Text="Far" FontSize="11" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Active Sessions section (Mac sessionList "Active
+                                             Sessions" section). Bound to RemoteDesktopSessions
+                                             (gate L1119). The preview rows + their search-filtered
+                                             slice render here; the empty state shows when the
+                                             filtered count is 0. -->
+                                        <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.SessionsHeading" x:Uid="RemoteDesktopActiveSessionsHeader" Text="Active Sessions" FontWeight="SemiBold" />
+                                        <ListView
+                                            ItemsSource="{Binding RemoteDesktopSessions}"
+                                            ItemTemplate="{StaticResource RemoteDesktopSessionItemTemplate}"
+                                            MinHeight="118"
+                                            SelectionMode="None"
+                                            IsEnabled="{Binding IsRemoteDesktopSelected}"
+                                            Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
+                                        <StackPanel
+                                            Spacing="6"
+                                            Padding="0,18"
+                                            HorizontalAlignment="Center"
+                                            Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}">
+                                            <FontIcon Glyph="&#xE7F4;" FontSize="26" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
+                                            <TextBlock x:Uid="RemoteDesktopEmptyTitle" Text="No active sessions" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
+                                            <TextBlock x:Uid="RemoteDesktopEmptySubtitle" Text="Trusted sessions appear here once verified" FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextAlignment="Center" HorizontalAlignment="Center" />
+                                        </StackPanel>
+
+                                        <!-- Recent Connections section (Mac sessionList "Recent
+                                             Connections"). A7 — read-only partition of the REAL
+                                             snapshot: RemoteDesktopRecentSessions holds the rows
+                                             whose State == "Recent", rendered with the SAME gate-
+                                             locked RemoteDesktopSessionItemTemplate. NO reconnect
+                                             button and NO fabricated "last connected X ago" timestamp
+                                             (no store exists on Windows). The honest note below states
+                                             that recents reconnect only once a verified peer key is
+                                             provided; the list shows zero rows honestly when empty. -->
+                                        <TextBlock x:Uid="RemoteDesktopRecentConnectionsHeader" Text="Recent Connections" FontWeight="SemiBold" />
+                                        <ListView
+                                            AutomationProperties.AutomationId="Skybridge.RemoteDesktop.RecentSessions"
+                                            ItemsSource="{Binding RemoteDesktopRecentSessions}"
+                                            ItemTemplate="{StaticResource RemoteDesktopSessionItemTemplate}"
+                                            SelectionMode="None"
+                                            IsEnabled="{Binding IsRemoteDesktopSelected}"
+                                            Visibility="{Binding RemoteDesktopRecentSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
+                                        <TextBlock
+                                            x:Uid="RemoteDesktopRecentConnectionsNote"
+                                            Text="Recent peers reconnect only after a verified peer key is provided."
+                                            FontSize="12"
+                                            TextWrapping="Wrap"
+                                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
+
+                                        <!-- Bottom New Connection action (Mac bottomActionBar).
+                                             Reuses the data-driven RemoteDesktopActions row so no
+                                             inline button element is added; the Recommended/Advanced
+                                             connect actions live here for the sidebar footer. -->
+                                        <ItemsControl
+                                            ItemsSource="{Binding RemoteDesktopActions}"
+                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- ===== RIGHT PANE — workspace content (Mac remoteWorkspaceContent) ===== -->
+                                <StackPanel Grid.Column="1" Spacing="16" Margin="0,16,0,0">
+                                    <!-- "Trusted Active Sessions" card (Mac trustedActiveSessionsPanel):
+                                         header + count/"No active session" trailing + descriptive
+                                         text + the two connect actions. -->
+                                    <Border Style="{StaticResource GlassCard}">
+                                        <StackPanel Spacing="12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.PrimaryHeading" x:Uid="RemoteDesktopTrustedSessionsCardTitle" Text="Trusted Active Sessions" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <!-- Trailing badge: shows "No active session" when
+                                                     empty (Mac trailing), session count otherwise. -->
+                                                <TextBlock
+                                                    x:Uid="RemoteDesktopTrustedSessionsTrailingEmpty"
+                                                    Grid.Column="1"
+                                                    Text="No active session"
+                                                    FontSize="12"
+                                                    FontWeight="SemiBold"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
+                                                    Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}" />
+                                                <Border
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource BadgeSuccess}"
+                                                    Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}">
+                                                    <TextBlock Text="{Binding RemoteDesktopSessionCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                </Border>
+                                            </Grid>
+                                            <!-- Honest empty-state body — shown ONLY when no
+                                                 session exists; the real session summary cards take
+                                                 over once the snapshot has sessions. -->
+                                            <TextBlock
+                                                x:Uid="RemoteDesktopTrustedSessionsBody"
+                                                Text="Trusted peers will appear here once a verified remote session is established."
+                                                FontSize="13"
+                                                TextWrapping="Wrap"
+                                                Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
+                                                Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}" />
+                                            <!-- B3 — per-session SUMMARY CARDS (Mac remoteSessionSummaryCard
+                                                 LazyVGrid). Bound to the REAL RemoteDesktopSessions; each
+                                                 card carries the Transport + Quality pills (both real, from
+                                                 the connection plan + profile catalog). Visible only when
+                                                 sessions exist. Uses the named RemoteDesktopSessionCardTemplate
+                                                 (locked-template gate). This does NOT disturb the recent
+                                                 partition, which keeps the simple RemoteDesktopSessionItemTemplate. -->
+                                            <ItemsControl
+                                                ItemsSource="{Binding RemoteDesktopSessions}"
+                                                ItemTemplate="{StaticResource RemoteDesktopSessionCardTemplate}"
+                                                Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
+                                            <!-- The two connect actions (Recommended / Advanced) —
+                                                 reuses RemoteDesktopActions, no inline button element. -->
+                                            <ItemsControl
+                                                ItemsSource="{Binding RemoteDesktopActions}"
+                                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- "Preview" card (Mac previewPanel): header + Idle trailing +
+                                         big monitor glyph + "Select a session to start Remote
+                                         Desktop" + subtitle + the two actions. Honest idle state —
+                                         no live frame source until transport is wired. -->
+                                    <Border Style="{StaticResource GlassCard}">
+                                        <StackPanel Spacing="14">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.PreviewHeading" x:Uid="RemoteDesktopPreviewCardTitle" Text="Preview" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBlock x:Uid="RemoteDesktopPreviewTrailingIdle" Grid.Column="1" Text="Idle" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                            </Grid>
+                                            <!-- Idle empty-state surface (Mac emptyStateView over the
+                                                 black.opacity(0.22) backdrop). -->
+                                            <Border
+                                                Background="{StaticResource SkyBridgeIdleScreenBackdropBrush}"
+                                                CornerRadius="14"
+                                                MinHeight="320"
+                                                Padding="24">
+                                                <StackPanel Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="400">
+                                                    <FontIcon Glyph="&#xE7F4;" FontSize="56" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                    <TextBlock
+                                                        x:Uid="RemoteDesktopPreviewEmptyTitle"
+                                                        Text="Select a session to start Remote Desktop"
+                                                        FontSize="18"
+                                                        FontWeight="SemiBold"
+                                                        TextAlignment="Center"
+                                                        TextWrapping="Wrap"
+                                                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}"
+                                                        HorizontalAlignment="Center" />
+                                                    <TextBlock
+                                                        x:Uid="RemoteDesktopPreviewEmptySubtitle"
+                                                        Text="Connect from Device Discovery for a one-tap session. Manual RDP/VNC/SSH is an advanced path."
+                                                        FontSize="13"
+                                                        TextAlignment="Center"
+                                                        TextWrapping="Wrap"
+                                                        Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
+                                                        HorizontalAlignment="Center" />
+                                                    <!-- The same two actions, large, in the idle
+                                                         preview (Mac controlSize(.large)) — reuses
+                                                         RemoteDesktopActions, no inline button element. -->
+                                                    <ItemsControl
+                                                        ItemsSource="{Binding RemoteDesktopActions}"
+                                                        ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                        ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
+                                                        HorizontalAlignment="Center" />
+                                                </StackPanel>
+                                            </Border>
+
+                                            <!-- Quality (Mac video-quality controls): bitrate +
+                                                 framerate profile pickers, sourced from the
+                                                 RemoteDesktopProfileCatalogClient. -->
+                                            <TextBlock x:Uid="RemoteDesktopQualityHeader" Text="Quality" FontWeight="SemiBold" />
+                                            <Grid ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox Grid.Column="0" AutomationProperties.AutomationId="Skybridge.SessionControls.Bitrate" ItemsSource="{Binding BitrateProfiles}" SelectedItem="{Binding SelectedBitrate, Mode=TwoWay}" HorizontalAlignment="Stretch" IsEnabled="{Binding IsRemoteDesktopSelected}" />
+                                                <ComboBox Grid.Column="1" AutomationProperties.AutomationId="Skybridge.SessionControls.Framerate" ItemsSource="{Binding FramerateProfiles}" SelectedItem="{Binding SelectedFramerate, Mode=TwoWay}" HorizontalAlignment="Stretch" IsEnabled="{Binding IsRemoteDesktopSelected}" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Control facts (transport / channel-map / encode plan). -->
+                                    <ItemsControl ItemsSource="{Binding RemoteDesktopControlFacts}" ItemTemplate="{StaticResource WorkspaceFactRowTemplate}" />
+                                </StackPanel>
+                            </Grid>
                             <!-- Header: title + status (left) and the Refresh-Sessions
                                  header action (right). Mac toolbar new-connection menu +
                                  refresh + gear collapse onto these data-driven actions. -->
-                                                        <Grid ColumnSpacing="14" AutomationProperties.AutomationId="Skybridge.RemoteDesktop.Workspace">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="280" />
-                                                                <ColumnDefinition Width="*" />
-                                                            </Grid.ColumnDefinitions>
-
-                                                            <!-- ===== LEFT PANE — session sidebar (Mac sessionSidebar) ===== -->
-                                                            <Border Grid.Column="0" Style="{StaticResource GlassCard}" VerticalAlignment="Stretch">
-                                                                <StackPanel Spacing="12">
-                                                                    <!-- Search field (Mac searchBar): magnifier + plain
-                                                                         text field over a glass surface. Filters the
-                                                                         session rows by target name via RemoteDesktopSearchText. -->
-                                                                    <Border
-                                                                        Background="{StaticResource SkyBridgeShellSurfaceFillBrush}"
-                                                                        BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}"
-                                                                        BorderThickness="1"
-                                                                        CornerRadius="10"
-                                                                        Padding="10,2">
-                                                                        <Grid ColumnSpacing="8">
-                                                                            <Grid.ColumnDefinitions>
-                                                                                <ColumnDefinition Width="Auto" />
-                                                                                <ColumnDefinition Width="*" />
-                                                                            </Grid.ColumnDefinitions>
-                                                                            <FontIcon Glyph="&#xE721;" FontSize="14" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                                                            <TextBox
-                                                                                x:Uid="RemoteDesktopSearchBox"
-                                                                                Grid.Column="1"
-                                                                                Text="{Binding RemoteDesktopSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                                                PlaceholderText="Search sessions..."
-                                                                                BorderThickness="0"
-                                                                                Background="Transparent"
-                                                                                IsEnabled="{Binding IsRemoteDesktopSelected}"
-                                                                                VerticalAlignment="Center" />
-                                                                        </Grid>
-                                                                    </Border>
-
-                                                                    <!-- Connection-mode segmented control (Mac
-                                                                         connectionModeSelector): a glass "track" holding 3
-                                                                         INTERACTIVE segments (Auto / Near / Far), each a tappable
-                                                                         Border (Tapped routes to the VM's SelectedRemoteDesktopMode
-                                                                         — NO raw Button element, so the gated inline-button count is
-                                                                         unchanged). Selected pill = soft-accent fill bound to
-                                                                         SelectedRemoteDesktopMode via ModeToAccentBrushConverter
-                                                                         (follows selection, not hardcoded). Routing: Auto navigates
-                                                                         to Device Discovery (real existing nav); Far raises the
-                                                                         advanced-connect status; Near surfaces an honest
-                                                                         "pending capture adapter" status (no fabricated transport). -->
-                                                                    <Border
-                                                                        Background="{StaticResource SkyBridgeShellSurfaceFillBrush}"
-                                                                        BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}"
-                                                                        BorderThickness="1"
-                                                                        CornerRadius="10"
-                                                                        Padding="4">
-                                                                        <Grid ColumnSpacing="4">
-                                                                            <Grid.ColumnDefinitions>
-                                                                                <ColumnDefinition Width="*" />
-                                                                                <ColumnDefinition Width="*" />
-                                                                                <ColumnDefinition Width="*" />
-                                                                            </Grid.ColumnDefinitions>
-                                                                            <!-- Auto — E945 = Light(bulb), reads as "smart/auto"
-                                                                                 ~ Mac wand.and.stars. Valid Segoe Fluent Icons glyph. -->
-                                                                            <Border Grid.Column="0" Tag="Auto" Tapped="OnRemoteDesktopModeTabTapped" CornerRadius="6" Padding="0,8" Background="{Binding SelectedRemoteDesktopMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Auto}">
-                                                                                <StackPanel Spacing="4" HorizontalAlignment="Center">
-                                                                                    <FontIcon Glyph="&#xE945;" FontSize="14" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
-                                                                                    <TextBlock x:Uid="RemoteDesktopModeAuto" Text="Auto" FontSize="11" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
-                                                                                </StackPanel>
-                                                                            </Border>
-                                                                            <!-- Near — E701 = Wifi ~ SF wifi.circle.fill -->
-                                                                            <Border Grid.Column="1" Tag="Near" Tapped="OnRemoteDesktopModeTabTapped" CornerRadius="6" Padding="0,8" Background="{Binding SelectedRemoteDesktopMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Near}">
-                                                                                <StackPanel Spacing="4" HorizontalAlignment="Center">
-                                                                                    <FontIcon Glyph="&#xE701;" FontSize="14" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                                                    <TextBlock x:Uid="RemoteDesktopModeNear" Text="Near" FontSize="11" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                                                </StackPanel>
-                                                                            </Border>
-                                                                            <!-- Far — E774 = Globe ~ SF globe -->
-                                                                            <Border Grid.Column="2" Tag="Far" Tapped="OnRemoteDesktopModeTabTapped" CornerRadius="6" Padding="0,8" Background="{Binding SelectedRemoteDesktopMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Far}">
-                                                                                <StackPanel Spacing="4" HorizontalAlignment="Center">
-                                                                                    <FontIcon Glyph="&#xE774;" FontSize="14" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                                                    <TextBlock x:Uid="RemoteDesktopModeFar" Text="Far" FontSize="11" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                                                </StackPanel>
-                                                                            </Border>
-                                                                        </Grid>
-                                                                    </Border>
-
-                                                                    <!-- Active Sessions section (Mac sessionList "Active
-                                                                         Sessions" section). Bound to RemoteDesktopSessions
-                                                                         (gate L1119). The preview rows + their search-filtered
-                                                                         slice render here; the empty state shows when the
-                                                                         filtered count is 0. -->
-                                                                    <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.SessionsHeading" x:Uid="RemoteDesktopActiveSessionsHeader" Text="Active Sessions" FontWeight="SemiBold" />
-                                                                    <ListView
-                                                                        ItemsSource="{Binding RemoteDesktopSessions}"
-                                                                        ItemTemplate="{StaticResource RemoteDesktopSessionItemTemplate}"
-                                                                        MinHeight="118"
-                                                                        SelectionMode="None"
-                                                                        IsEnabled="{Binding IsRemoteDesktopSelected}"
-                                                                        Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
-                                                                    <StackPanel
-                                                                        Spacing="6"
-                                                                        Padding="0,18"
-                                                                        HorizontalAlignment="Center"
-                                                                        Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}">
-                                                                        <FontIcon Glyph="&#xE7F4;" FontSize="26" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                                                        <TextBlock x:Uid="RemoteDesktopEmptyTitle" Text="No active sessions" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                                        <TextBlock x:Uid="RemoteDesktopEmptySubtitle" Text="Trusted sessions appear here once verified" FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextAlignment="Center" HorizontalAlignment="Center" />
-                                                                    </StackPanel>
-
-                                                                    <!-- Recent Connections section (Mac sessionList "Recent
-                                                                         Connections"). A7 — read-only partition of the REAL
-                                                                         snapshot: RemoteDesktopRecentSessions holds the rows
-                                                                         whose State == "Recent", rendered with the SAME gate-
-                                                                         locked RemoteDesktopSessionItemTemplate. NO reconnect
-                                                                         button and NO fabricated "last connected X ago" timestamp
-                                                                         (no store exists on Windows). The honest note below states
-                                                                         that recents reconnect only once a verified peer key is
-                                                                         provided; the list shows zero rows honestly when empty. -->
-                                                                    <TextBlock x:Uid="RemoteDesktopRecentConnectionsHeader" Text="Recent Connections" FontWeight="SemiBold" />
-                                                                    <ListView
-                                                                        AutomationProperties.AutomationId="Skybridge.RemoteDesktop.RecentSessions"
-                                                                        ItemsSource="{Binding RemoteDesktopRecentSessions}"
-                                                                        ItemTemplate="{StaticResource RemoteDesktopSessionItemTemplate}"
-                                                                        SelectionMode="None"
-                                                                        IsEnabled="{Binding IsRemoteDesktopSelected}"
-                                                                        Visibility="{Binding RemoteDesktopRecentSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
-                                                                    <TextBlock
-                                                                        x:Uid="RemoteDesktopRecentConnectionsNote"
-                                                                        Text="Recent peers reconnect only after a verified peer key is provided."
-                                                                        FontSize="12"
-                                                                        TextWrapping="Wrap"
-                                                                        Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-
-                                                                    <!-- Bottom New Connection action (Mac bottomActionBar).
-                                                                         Reuses the data-driven RemoteDesktopActions row so no
-                                                                         inline button element is added; the Recommended/Advanced
-                                                                         connect actions live here for the sidebar footer. -->
-                                                                    <ItemsControl
-                                                                        ItemsSource="{Binding RemoteDesktopActions}"
-                                                                        ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                                        ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
-                                                                </StackPanel>
-                                                            </Border>
-
-                                                            <!-- ===== RIGHT PANE — workspace content (Mac remoteWorkspaceContent) ===== -->
-                                                            <StackPanel Grid.Column="1" Spacing="16" Margin="0,16,0,0">
-                                                                <!-- "Trusted Active Sessions" card (Mac trustedActiveSessionsPanel):
-                                                                     header + count/"No active session" trailing + descriptive
-                                                                     text + the two connect actions. -->
-                                                                <Border Style="{StaticResource GlassCard}">
-                                                                    <StackPanel Spacing="12">
-                                                                        <Grid>
-                                                                            <Grid.ColumnDefinitions>
-                                                                                <ColumnDefinition Width="*" />
-                                                                                <ColumnDefinition Width="Auto" />
-                                                                            </Grid.ColumnDefinitions>
-                                                                            <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.PrimaryHeading" x:Uid="RemoteDesktopTrustedSessionsCardTitle" Text="Trusted Active Sessions" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                                            <!-- Trailing badge: shows "No active session" when
-                                                                                 empty (Mac trailing), session count otherwise. -->
-                                                                            <TextBlock
-                                                                                x:Uid="RemoteDesktopTrustedSessionsTrailingEmpty"
-                                                                                Grid.Column="1"
-                                                                                Text="No active session"
-                                                                                FontSize="12"
-                                                                                FontWeight="SemiBold"
-                                                                                VerticalAlignment="Center"
-                                                                                Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
-                                                                                Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}" />
-                                                                            <Border
-                                                                                Grid.Column="1"
-                                                                                Style="{StaticResource BadgeSuccess}"
-                                                                                Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}">
-                                                                                <TextBlock Text="{Binding RemoteDesktopSessionCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                                                                            </Border>
-                                                                        </Grid>
-                                                                        <!-- Honest empty-state body — shown ONLY when no
-                                                                             session exists; the real session summary cards take
-                                                                             over once the snapshot has sessions. -->
-                                                                        <TextBlock
-                                                                            x:Uid="RemoteDesktopTrustedSessionsBody"
-                                                                            Text="Trusted peers will appear here once a verified remote session is established."
-                                                                            FontSize="13"
-                                                                            TextWrapping="Wrap"
-                                                                            Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
-                                                                            Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}" />
-                                                                        <!-- B3 — per-session SUMMARY CARDS (Mac remoteSessionSummaryCard
-                                                                             LazyVGrid). Bound to the REAL RemoteDesktopSessions; each
-                                                                             card carries the Transport + Quality pills (both real, from
-                                                                             the connection plan + profile catalog). Visible only when
-                                                                             sessions exist. Uses the named RemoteDesktopSessionCardTemplate
-                                                                             (locked-template gate). This does NOT disturb the recent
-                                                                             partition, which keeps the simple RemoteDesktopSessionItemTemplate. -->
-                                                                        <ItemsControl
-                                                                            ItemsSource="{Binding RemoteDesktopSessions}"
-                                                                            ItemTemplate="{StaticResource RemoteDesktopSessionCardTemplate}"
-                                                                            Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
-                                                                        <!-- The two connect actions (Recommended / Advanced) —
-                                                                             reuses RemoteDesktopActions, no inline button element. -->
-                                                                        <ItemsControl
-                                                                            ItemsSource="{Binding RemoteDesktopActions}"
-                                                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
-                                                                    </StackPanel>
-                                                                </Border>
-
-                                                                <!-- "Preview" card (Mac previewPanel): header + Idle trailing +
-                                                                     big monitor glyph + "Select a session to start Remote
-                                                                     Desktop" + subtitle + the two actions. Honest idle state —
-                                                                     no live frame source until transport is wired. -->
-                                                                <Border Style="{StaticResource GlassCard}">
-                                                                    <StackPanel Spacing="14">
-                                                                        <Grid>
-                                                                            <Grid.ColumnDefinitions>
-                                                                                <ColumnDefinition Width="*" />
-                                                                                <ColumnDefinition Width="Auto" />
-                                                                            </Grid.ColumnDefinitions>
-                                                                            <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.PreviewHeading" x:Uid="RemoteDesktopPreviewCardTitle" Text="Preview" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                                            <TextBlock x:Uid="RemoteDesktopPreviewTrailingIdle" Grid.Column="1" Text="Idle" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                                                                        </Grid>
-                                                                        <!-- Idle empty-state surface (Mac emptyStateView over the
-                                                                             black.opacity(0.22) backdrop). -->
-                                                                        <Border
-                                                                            Background="{StaticResource SkyBridgeIdleScreenBackdropBrush}"
-                                                                            CornerRadius="14"
-                                                                            MinHeight="320"
-                                                                            Padding="24">
-                                                                            <StackPanel Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="400">
-                                                                                <FontIcon Glyph="&#xE7F4;" FontSize="56" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                                                <TextBlock
-                                                                                    x:Uid="RemoteDesktopPreviewEmptyTitle"
-                                                                                    Text="Select a session to start Remote Desktop"
-                                                                                    FontSize="18"
-                                                                                    FontWeight="SemiBold"
-                                                                                    TextAlignment="Center"
-                                                                                    TextWrapping="Wrap"
-                                                                                    Foreground="{StaticResource SkyBridgeTextPrimaryBrush}"
-                                                                                    HorizontalAlignment="Center" />
-                                                                                <TextBlock
-                                                                                    x:Uid="RemoteDesktopPreviewEmptySubtitle"
-                                                                                    Text="Connect from Device Discovery for a one-tap session. Manual RDP/VNC/SSH is an advanced path."
-                                                                                    FontSize="13"
-                                                                                    TextAlignment="Center"
-                                                                                    TextWrapping="Wrap"
-                                                                                    Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
-                                                                                    HorizontalAlignment="Center" />
-                                                                                <!-- The same two actions, large, in the idle
-                                                                                     preview (Mac controlSize(.large)) — reuses
-                                                                                     RemoteDesktopActions, no inline button element. -->
-                                                                                <ItemsControl
-                                                                                    ItemsSource="{Binding RemoteDesktopActions}"
-                                                                                    ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                                                    ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
-                                                                                    HorizontalAlignment="Center" />
-                                                                            </StackPanel>
-                                                                        </Border>
-
-                                                                        <!-- Quality (Mac video-quality controls): bitrate +
-                                                                             framerate profile pickers, sourced from the
-                                                                             RemoteDesktopProfileCatalogClient. -->
-                                                                        <TextBlock x:Uid="RemoteDesktopQualityHeader" Text="Quality" FontWeight="SemiBold" />
-                                                                        <Grid ColumnSpacing="10">
-                                                                            <Grid.ColumnDefinitions>
-                                                                                <ColumnDefinition Width="*" />
-                                                                                <ColumnDefinition Width="*" />
-                                                                            </Grid.ColumnDefinitions>
-                                                                            <ComboBox Grid.Column="0" AutomationProperties.AutomationId="Skybridge.SessionControls.Bitrate" ItemsSource="{Binding BitrateProfiles}" SelectedItem="{Binding SelectedBitrate, Mode=TwoWay}" HorizontalAlignment="Stretch" IsEnabled="{Binding IsRemoteDesktopSelected}" />
-                                                                            <ComboBox Grid.Column="1" AutomationProperties.AutomationId="Skybridge.SessionControls.Framerate" ItemsSource="{Binding FramerateProfiles}" SelectedItem="{Binding SelectedFramerate, Mode=TwoWay}" HorizontalAlignment="Stretch" IsEnabled="{Binding IsRemoteDesktopSelected}" />
-                                                                        </Grid>
-                                                                    </StackPanel>
-                                                                </Border>
-
-                                                                <!-- Control facts (transport / channel-map / encode plan). -->
-                                                                <ItemsControl ItemsSource="{Binding RemoteDesktopControlFacts}" ItemTemplate="{StaticResource WorkspaceFactRowTemplate}" />
-                                                                </StackPanel>
-                                                            </Grid>
                             <Grid ColumnSpacing="16">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -3441,8 +3409,7 @@
                                 ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
 
 
-                            <!-- Two-pane body: ~300px session sidebar (left) + workspace
-                                 content (right). -->
+                            <!-- Windows host controls remain available below the session workspace. -->
                             <remoteControl:RemoteControlHostView x:Name="RemoteControlHostPanel" />
 	                        </StackPanel>
 	                    </Border>
@@ -3511,32 +3478,6 @@
                                 </StackPanel>
                             </Grid>
 
-                            <ItemsControl
-                                ItemsSource="{Binding SystemMonitorActions}"
-                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
-                            <StackPanel Spacing="8">
-                                <TextBlock x:Uid="SystemMonitorOverviewHeading" Text="Overview" FontWeight="SemiBold" />
-                                <ItemsControl
-                                    AutomationProperties.AutomationId="Skybridge.SystemMonitor.MetricTiles"
-                                    ItemsSource="{Binding SystemMonitorOverview}"
-                                    ItemsPanel="{StaticResource SystemMonitorMetricTileItemsPanel}"
-                                    ItemTemplate="{StaticResource SystemMonitorMetricTileTemplate}" />
-                                <ListView Visibility="Collapsed" ItemsSource="{Binding SystemMonitorOverview}" ItemTemplate="{StaticResource WorkspaceFactRowTemplate}" MinHeight="118" SelectionMode="None" IsEnabled="{Binding IsSystemMonitorSelected}" />
-                            </StackPanel>
-
-                            <!-- Status-pill strip (Mac PerformanceMonitoringPanelView
-                                 Health/Thermal/Load indicators rendered as tinted pills).
-                                 Bound to the live SystemMonitorIndicators collection; each
-                                 pill's dot/icon/value is tinted by State (green healthy,
-                                 orange caution/read-only, red offline, muted unknown/idle/
-                                 off — pending stays muted, never fake-healthy). -->
-                            <ItemsControl
-                                AutomationProperties.AutomationId="Skybridge.SystemMonitor.IndicatorPills"
-                                ItemsSource="{Binding SystemMonitorIndicators}"
-                                ItemsPanel="{StaticResource SystemMonitorIndicatorPillItemsPanel}"
-                                ItemTemplate="{StaticResource SystemMonitorIndicatorPillTemplate}" />
-
                             <!-- A13 — advanced-monitoring banner (Mac advancedMonitoringNotice).
                                  Shield glyph + honest suggest copy + a tappable enable affordance.
                                  The whole Border is Tapped-routed to the EXISTING, real
@@ -3568,6 +3509,32 @@
                                     <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" VerticalAlignment="Center" />
                                 </Grid>
                             </Border>
+
+                            <ItemsControl
+                                ItemsSource="{Binding SystemMonitorActions}"
+                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                            <StackPanel Spacing="8">
+                                <TextBlock x:Uid="SystemMonitorOverviewHeading" Text="Overview" FontWeight="SemiBold" />
+                                <ItemsControl
+                                    AutomationProperties.AutomationId="Skybridge.SystemMonitor.MetricTiles"
+                                    ItemsSource="{Binding SystemMonitorOverview}"
+                                    ItemsPanel="{StaticResource SystemMonitorMetricTileItemsPanel}"
+                                    ItemTemplate="{StaticResource SystemMonitorMetricTileTemplate}" />
+                                <ListView Visibility="Collapsed" ItemsSource="{Binding SystemMonitorOverview}" ItemTemplate="{StaticResource WorkspaceFactRowTemplate}" MinHeight="118" SelectionMode="None" IsEnabled="{Binding IsSystemMonitorSelected}" />
+                            </StackPanel>
+
+                            <!-- Status-pill strip (Mac PerformanceMonitoringPanelView
+                                 Health/Thermal/Load indicators rendered as tinted pills).
+                                 Bound to the live SystemMonitorIndicators collection; each
+                                 pill's dot/icon/value is tinted by State (green healthy,
+                                 orange caution/read-only, red offline, muted unknown/idle/
+                                 off — pending stays muted, never fake-healthy). -->
+                            <ItemsControl
+                                AutomationProperties.AutomationId="Skybridge.SystemMonitor.IndicatorPills"
+                                ItemsSource="{Binding SystemMonitorIndicators}"
+                                ItemsPanel="{StaticResource SystemMonitorIndicatorPillItemsPanel}"
+                                ItemTemplate="{StaticResource SystemMonitorIndicatorPillTemplate}" />
 
                             <!-- ============ Card 1 — System Metrics ============
                                  Mac SystemMetricsPanelView: colored metric tile grid.
@@ -3650,8 +3617,6 @@
                                     <TextBlock Text="{Binding SettingsStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <local:AccountDevicesEntry x:Name="AccountDevicesSettings" MaxWidth="170" />
-
                                     <ItemsControl
                                         HorizontalAlignment="Left"
                                         ItemsSource="{Binding SettingsHeaderActions}"
@@ -3699,8 +3664,10 @@
                                         ItemTemplate="{StaticResource SettingsTabItemTemplate}"
                                         SelectedItem="{Binding SelectedSettingsTab, Mode=TwoWay}"
                                         SelectionMode="Single"
-                                        MinHeight="220"
+                                        Width="200" HorizontalAlignment="Left"
+                                        MinHeight="256"
                                         VerticalAlignment="Top"
+                                        ItemContainerStyle="{StaticResource SettingsCategoryRow}"
                                         IsEnabled="{Binding IsSettingsSelected}" />
                                 </StackPanel>
 
@@ -3722,7 +3689,7 @@
                                         VerticalScrollMode="Auto"
                                         MaxHeight="520">
                                         <Grid>
-                                            <settings:SettingsGeneralView
+                                            <settings:SettingsGeneralView x:Name="GeneralSettingsPanel"
                                                 Visibility="{Binding SelectedSettingsTab, Converter={StaticResource SettingsTabKeyVisibilityConverter}, ConverterParameter=General}" AutomationProperties.AutomationId="Skybridge.Settings.Detail.General" />
                                             <settings:SettingsNetworkView
                                                 Visibility="{Binding SelectedSettingsTab, Converter={StaticResource SettingsTabKeyVisibilityConverter}, ConverterParameter=Network}" AutomationProperties.AutomationId="Skybridge.Settings.Detail.Network" />

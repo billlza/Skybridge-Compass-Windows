@@ -411,7 +411,16 @@ public sealed partial class WeatherBackdropDX : UserControl
             adapter.Dispose();
         }
 
-        _device = device ?? throw new PlatformNotSupportedException("No Direct3D 12 hardware adapter available.");
+        // Remote sessions and graphics-less Windows machines can expose only Microsoft's
+        // software adapter. It executes the same wallpaper and refraction shaders.
+        if (device is null && factory.EnumWarpAdapter(out IDXGIAdapter1? software).Success && software is not null)
+        {
+            using (software)
+            {
+                D3D12CreateDevice(software, FeatureLevel.Level_11_0, out device).CheckError();
+            }
+        }
+        _device = device ?? throw new PlatformNotSupportedException("No Direct3D 12 hardware or WARP adapter is available.");
 
         // 2. Direct command queue (DXGI presents through the direct queue for D3D12).
         _queue = _device.CreateCommandQueue(CommandListType.Direct);

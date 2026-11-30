@@ -22,12 +22,12 @@ public sealed partial class MainWindow
             _remoteControlWorkspace.AccountIdentityAsync,WindowsAccountDeviceMetadata.ReadAsync,RemoteControlText);
         AccountDevicesFooter.Configure(_accountDevices,"AccountDevices.OpenFooter");
         AccountDevicesDashboard.Configure(_accountDevices,"AccountDevices.OpenDashboard",glassSurface: true);
-        AccountDevicesSettings.Configure(_accountDevices,"AccountDevices.OpenSettings");
+        GeneralSettingsPanel.AccountEntry.Configure(_accountDevices,"AccountDevices.OpenSettings");
         AccountDevicesOverlay.Configure(_accountDevices);
         AccountDevicesDiscovery.Configure(_accountDevices, embedded: true);
         AccountDevicesFooter.OpenRequested+=OnOpenAccountDevices;
         AccountDevicesDashboard.OpenRequested+=OnOpenAccountDevices;
-        AccountDevicesSettings.OpenRequested+=OnOpenAccountDevices;
+        GeneralSettingsPanel.AccountEntry.OpenRequested+=OnOpenAccountDevices;
         AccountDevicesOverlay.CloseRequested+=OnCloseAccountDevices;
         account.IdentityChanged+=OnAccountDevicesIdentityChanged;
         _accountDevices.SetAccount(account.AccountDeviceScope);
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
         ViewModel.AccountSession.IdentityChanged-=OnAccountDevicesIdentityChanged;
         AccountDevicesFooter.OpenRequested-=OnOpenAccountDevices;
         AccountDevicesDashboard.OpenRequested-=OnOpenAccountDevices;
-        AccountDevicesSettings.OpenRequested-=OnOpenAccountDevices;
+        GeneralSettingsPanel.AccountEntry.OpenRequested-=OnOpenAccountDevices;
         AccountDevicesOverlay.CloseRequested-=OnCloseAccountDevices;
         // Revoke audio immediately and drain the existing device loop and UI credential callback
         // before releasing the shared HTTP transport. Hiding the overlay does not stop these owners.

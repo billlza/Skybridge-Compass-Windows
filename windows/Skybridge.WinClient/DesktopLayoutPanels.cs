@@ -43,6 +43,10 @@ public sealed class MetricColumnsPanel : Panel
         nameof(Columns), typeof(int), typeof(MetricColumnsPanel),
         new PropertyMetadata(4, (o, _) => ((MetricColumnsPanel)o).InvalidateMeasure()));
     public int Columns { get => (int)GetValue(ColumnsProperty); set => SetValue(ColumnsProperty, value); }
+    public static readonly DependencyProperty MinimumColumnWidthProperty = DependencyProperty.Register(
+        nameof(MinimumColumnWidth), typeof(double), typeof(MetricColumnsPanel),
+        new PropertyMetadata(0d, (o, _) => ((MetricColumnsPanel)o).InvalidateMeasure()));
+    public double MinimumColumnWidth { get => (double)GetValue(MinimumColumnWidthProperty); set => SetValue(MinimumColumnWidthProperty, value); }
     private const double Gap = 12;
 
     protected override Size MeasureOverride(Size availableSize) => Layout(availableSize.Width, true);
@@ -66,6 +70,8 @@ public sealed class MetricColumnsPanel : Panel
             }
             width = naturalWidth * columns + Gap * (columns - 1);
         }
+        if (MinimumColumnWidth > 0)
+            columns = Math.Clamp((int)((width + Gap) / (MinimumColumnWidth + Gap)), 1, Children.Count);
         double cellWidth = Math.Max(0, (width - Gap * (columns - 1)) / columns);
         double y = 0;
         for (int first = 0; first < Children.Count; first += columns)
