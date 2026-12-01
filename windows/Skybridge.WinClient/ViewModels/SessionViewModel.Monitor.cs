@@ -10,8 +10,14 @@ public sealed partial class SessionViewModel
     private bool? _manualMonitor;
     private long _monitorSampleNumber;
 
+    public string MonitorModeText => _monitorPoll.IsSampling ? "Monitoring active" : "Paused";
+    public string MonitorCadence => "Sampling interval " + MonitorInterval.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture) + " ms";
     public string MonitorSignal => (_monitorPoll.IsSampling ? "running/" : "stopped/") +
         _monitorSampleNumber.ToString(CultureInfo.InvariantCulture);
+
+    public string MonitorControlsStatus =>
+        $"visible={_monitorVisible} selected={IsSystemMonitorSelected} busy={IsBusy} " +
+        $"canStart={StartSystemMonitoringCommand.CanExecute(null)} canStop={StopSystemMonitoringCommand.CanExecute(null)}";
 
     private TimeSpan MonitorInterval => TimeSpan.FromSeconds(Math.Clamp(Settings.SystemMonitorRefreshInterval, 0.5, 60));
     private bool WantsMonitor => !_disposed && _monitorVisible && IsSystemMonitorSelected && (_manualMonitor ?? Settings.EnableAutoRefresh);
@@ -20,11 +26,13 @@ public sealed partial class SessionViewModel
     {
         if (_monitorVisible == visible) return;
         _monitorVisible = visible;
+        OnPropertyChanged(nameof(MonitorControlsStatus));
         UpdateMonitorPresentation();
     }
 
     internal void MonitorPreferencesChanged(bool autoChanged)
     {
+        OnPropertyChanged(nameof(MonitorCadence));
         if (autoChanged) _manualMonitor = null;
         UpdateMonitorPresentation();
     }
@@ -67,6 +75,8 @@ public sealed partial class SessionViewModel
     {
         if (_disposed) return;
         OnPropertyChanged(nameof(IsSystemMonitoring));
+        OnPropertyChanged(nameof(MonitorControlsStatus));
+        OnPropertyChanged(nameof(MonitorModeText));
         OnPropertyChanged(nameof(MonitorSignal));
         _workspaceShellRefreshCoordinator.RefreshCommandStates();
         if (!_monitorPoll.IsSampling)

@@ -1983,7 +1983,6 @@
   <data name="MonitorReadWindowsReturnedInvalidCounterData" xml:space="preserve"><value>カウンター値が無効です</value></data>
   <data name="MonitorReadWindowsCouldNotReadThisPerformanceCounter" xml:space="preserve"><value>カウンターを読み取れません</value></data>
   <data name="MonitorReadWindowsReturnedIncompleteGpuEngineCounters" xml:space="preserve"><value>GPU エンジンカウンターが不完全です</value></data>
-  <data name="MonitorReadNoUsableHardwareGpuEngineCounterWasReported" xml:space="preserve"><value>使用可能な GPU エンジンカウンターがありません</value></data>
   <data name="MonitorReadTheFirmwareExposedNoValidThermalZoneReading" xml:space="preserve"><value>温度ゾーンの有効な値がありません</value></data>
   <data name="MonitorReadWindowsCouldNotEnumerateGraphicsAdapters" xml:space="preserve"><value>GPU を列挙できません</value></data>
   <data name="MonitorReadTheSelectedGpuIsNoLongerPresent" xml:space="preserve"><value>対象 GPU が切断されました</value></data>
@@ -1996,4 +1995,14 @@
   <data name="MonitorHardwarePausedReason" xml:space="preserve"><value>ハードウェアの測定は一時停止中です</value></data>
   <data name="MonitorHardwarePausedValue" xml:space="preserve"><value>一時停止</value></data>
   <data name="MonitorReadNoSensorData" xml:space="preserve"><value>センサーデータがありません</value></data>
+  <data name="MonitorHardwareRunning" xml:space="preserve"><value>監視中</value></data>
+  <data name="MonitorReadWindowsReportsNoGpuEngineInstances" xml:space="preserve"><value>GPU エンジンが報告されていません</value></data>
+  <data name="MonitorReadWindowsReportedUnrecognizedGpuEngineInstances" xml:space="preserve"><value>GPU エンジン識別子を確認できません</value></data>
+  <data name="MonitorReadNoEngineCountersBelongToTheHardwareAdaptersInThisSession" xml:space="preserve"><value>このハードウェア GPU のカウンターがありません</value></data>
+  <data name="MonitorReadWindowsHasNotValidatedThisSensorInstance" xml:space="preserve"><value>センサーのインスタンスが未検証です</value></data>
+  <data name="MonitorReadSystemPhysicalMemory" xml:space="preserve"><value>システム物理メモリ</value></data>
+  <data name="MonitorReadWindowsCouldNotReadPhysicalMemory" xml:space="preserve"><value>物理メモリを読み取れません</value></data>
+  <data name="MonitorReadWindowsReportedNoUsableVolumeCapacity" xml:space="preserve"><value>ボリューム容量を取得できません</value></data>
+  <data name="MonitorReadWindowsCouldNotOpenTheSelectedDisplayAdapter" xml:space="preserve"><value>対象 GPU を開けません</value></data>
+  <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>ドライバーが物理 GPU を列挙できません</value></data>
 </root>

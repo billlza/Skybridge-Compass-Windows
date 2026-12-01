@@ -1983,7 +1983,6 @@
   <data name="MonitorReadWindowsReturnedInvalidCounterData" xml:space="preserve"><value>Windows 返回了无效计数</value></data>
   <data name="MonitorReadWindowsCouldNotReadThisPerformanceCounter" xml:space="preserve"><value>系统读取性能计数器失败</value></data>
   <data name="MonitorReadWindowsReturnedIncompleteGpuEngineCounters" xml:space="preserve"><value>GPU 引擎计数不完整</value></data>
-  <data name="MonitorReadNoUsableHardwareGpuEngineCounterWasReported" xml:space="preserve"><value>没有可用的 GPU 引擎计数</value></data>
   <data name="MonitorReadTheFirmwareExposedNoValidThermalZoneReading" xml:space="preserve"><value>固件未提供有效热区温度</value></data>
   <data name="MonitorReadWindowsCouldNotEnumerateGraphicsAdapters" xml:space="preserve"><value>系统无法枚举显卡</value></data>
   <data name="MonitorReadTheSelectedGpuIsNoLongerPresent" xml:space="preserve"><value>原显卡已断开</value></data>
@@ -1996,4 +1995,14 @@
   <data name="MonitorHardwarePausedReason" xml:space="preserve"><value>实时硬件采样已暂停</value></data>
   <data name="MonitorHardwarePausedValue" xml:space="preserve"><value>已暂停</value></data>
   <data name="MonitorReadNoSensorData" xml:space="preserve"><value>系统未返回传感器数据</value></data>
+  <data name="MonitorHardwareRunning" xml:space="preserve"><value>监控中</value></data>
+  <data name="MonitorReadWindowsReportsNoGpuEngineInstances" xml:space="preserve"><value>系统未提供 GPU 引擎实例</value></data>
+  <data name="MonitorReadWindowsReportedUnrecognizedGpuEngineInstances" xml:space="preserve"><value>引擎标识无法识别</value></data>
+  <data name="MonitorReadNoEngineCountersBelongToTheHardwareAdaptersInThisSession" xml:space="preserve"><value>此会话的硬件显卡没有引擎计数</value></data>
+  <data name="MonitorReadWindowsHasNotValidatedThisSensorInstance" xml:space="preserve"><value>系统尚未确认此传感器实例</value></data>
+  <data name="MonitorReadSystemPhysicalMemory" xml:space="preserve"><value>系统物理内存</value></data>
+  <data name="MonitorReadWindowsCouldNotReadPhysicalMemory" xml:space="preserve"><value>系统未能读取物理内存</value></data>
+  <data name="MonitorReadWindowsReportedNoUsableVolumeCapacity" xml:space="preserve"><value>系统未返回可用卷容量</value></data>
+  <data name="MonitorReadWindowsCouldNotOpenTheSelectedDisplayAdapter" xml:space="preserve"><value>系统无法打开此显卡</value></data>
+  <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>驱动无法列出物理显卡</value></data>
 </root>

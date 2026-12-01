@@ -853,13 +853,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         // feature is selected. Read-only snapshot — no preference, file, permission, or runtime
         // setting is touched.
         _ = _readOnlyWorkspaceRefreshActions.RefreshSettingsActionSnapshotAsync();
-        // Kick the first Remote Desktop read-only snapshot on startup so the Remote Desktop
-        // two-pane shows its session preview rows + control facts immediately instead of an
-        // empty Active Sessions list and empty facts (the screen was previously empty until a
-        // manual "Refresh Sessions"). Mirrors the Weather/SystemMonitor/FileTransfer/Settings
-        // kicks above. Uses the EXISTING RefreshRemoteDesktopCommand (routed through the
-        // command bindings); fully read-only/fail-closed — no live transport is opened, no
-        // session is started. The rows it loads are honest previews, not live sessions.
+        // Prime the read-only channel and quality plan. Planning has no connected peers.
         RefreshRemoteDesktopCommand.Execute(null);
 
         // Apply the persisted Settings as LIVE effects on launch so the saved theme / accent /
@@ -1639,6 +1633,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             if (SetField(ref _selectedFeature, value))
             {
                 _workspaceShellRefreshCoordinator.RefreshSelectedFeatureState();
+                OnPropertyChanged(nameof(MonitorControlsStatus));
                 StartUsbScanOnFirstVisit();
                 UpdateMonitorPresentation();
             }
@@ -1884,6 +1879,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             if (SetField(ref _isBusy, value))
             {
                 _workspaceShellRefreshCoordinator.RefreshShellRuntimeState();
+                OnPropertyChanged(nameof(MonitorControlsStatus));
                 if (!value) StartUsbScanOnFirstVisit();
             }
         }

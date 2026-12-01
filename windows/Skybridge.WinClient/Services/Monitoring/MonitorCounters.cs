@@ -80,6 +80,14 @@ internal static class MonitorCounters
         return !part.IsEmpty;
     }
 
+    internal static bool Accumulate(GpuEngine engine, uint status, double percent, Dictionary<GpuEngine, double> totals)
+    {
+        if (status > 1 || !double.IsFinite(percent) || percent is < 0 or > 100) return false;
+        totals.TryGetValue(engine, out double sum);
+        totals[engine] = sum + percent;
+        return true;
+    }
+
     public static EngineLoad? Busiest(Dictionary<GpuEngine, double> totals)
     {
         EngineLoad? result = null;

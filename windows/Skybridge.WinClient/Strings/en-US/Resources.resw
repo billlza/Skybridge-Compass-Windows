@@ -2028,7 +2028,6 @@
   <data name="MonitorReadWindowsReturnedInvalidCounterData" xml:space="preserve"><value>Windows returned invalid counter data</value></data>
   <data name="MonitorReadWindowsCouldNotReadThisPerformanceCounter" xml:space="preserve"><value>Windows could not read this performance counter</value></data>
   <data name="MonitorReadWindowsReturnedIncompleteGpuEngineCounters" xml:space="preserve"><value>Windows returned incomplete GPU engine counters</value></data>
-  <data name="MonitorReadNoUsableHardwareGpuEngineCounterWasReported" xml:space="preserve"><value>No usable hardware GPU engine counter was reported</value></data>
   <data name="MonitorReadTheFirmwareExposedNoValidThermalZoneReading" xml:space="preserve"><value>The firmware exposed no valid thermal-zone reading</value></data>
   <data name="MonitorReadWindowsCouldNotEnumerateGraphicsAdapters" xml:space="preserve"><value>Windows could not enumerate graphics adapters</value></data>
   <data name="MonitorReadTheSelectedGpuIsNoLongerPresent" xml:space="preserve"><value>The selected GPU is no longer present</value></data>
@@ -2041,4 +2040,14 @@
   <data name="MonitorHardwarePausedReason" xml:space="preserve"><value>Live hardware monitoring is paused</value></data>
   <data name="MonitorHardwarePausedValue" xml:space="preserve"><value>Paused</value></data>
   <data name="MonitorReadNoSensorData" xml:space="preserve"><value>Windows returned no sensor data</value></data>
+  <data name="MonitorHardwareRunning" xml:space="preserve"><value>Monitoring</value></data>
+  <data name="MonitorReadWindowsReportsNoGpuEngineInstances" xml:space="preserve"><value>Windows reports no GPU engine instances</value></data>
+  <data name="MonitorReadWindowsReportedUnrecognizedGpuEngineInstances" xml:space="preserve"><value>Windows reported unrecognized GPU engine instances</value></data>
+  <data name="MonitorReadNoEngineCountersBelongToTheHardwareAdaptersInThisSession" xml:space="preserve"><value>No engine counters belong to the hardware adapters in this session</value></data>
+  <data name="MonitorReadWindowsHasNotValidatedThisSensorInstance" xml:space="preserve"><value>Windows has not validated this sensor instance</value></data>
+  <data name="MonitorReadSystemPhysicalMemory" xml:space="preserve"><value>System physical memory</value></data>
+  <data name="MonitorReadWindowsCouldNotReadPhysicalMemory" xml:space="preserve"><value>Windows could not read physical memory</value></data>
+  <data name="MonitorReadWindowsReportedNoUsableVolumeCapacity" xml:space="preserve"><value>Windows reported no usable volume capacity</value></data>
+  <data name="MonitorReadWindowsCouldNotOpenTheSelectedDisplayAdapter" xml:space="preserve"><value>Windows could not open the selected display adapter</value></data>
+  <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>The graphics driver could not enumerate physical adapters</value></data>
 </root>

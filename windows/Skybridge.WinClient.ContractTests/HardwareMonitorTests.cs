@@ -19,9 +19,23 @@ internal static class HardwareMonitorTests
         Require(MonitorCounters.TryEngine("pid_15_luid_0x00000001_0x00ABCDEF_phys_2_eng_3_engtype_3D", out var engine)
             && engine.Gpu == new PhysicalGpu(0x100abcdef, 2) && engine.Node == 3, "GPU engine identity extraction");
         Require(!MonitorCounters.TryEngine("pid_3_luid_0x0_wrong_phys_2_eng_3", out _), "Malformed LUID accepted");
-        var totals = new Dictionary<GpuEngine, double> { [engine] = 30 + 15, [new(engine.Gpu, 4)] = 68,
-            [new(new(2, 0), 0)] = 40 };
-        Require(MonitorCounters.Busiest(totals) == new EngineLoad(engine.Gpu, 68), "Independent engines or adapters were added together");
+        var adapters = new Dictionary<ulong, string> { [engine.Gpu.Luid] = "first", [2] = "second" };
+        var totals = new Dictionary<GpuEngine, double>();
+        bool Add(string instance, uint status, double percent)
+        {
+            if (!MonitorCounters.TryEngine(instance, out var id) || !adapters.ContainsKey(id.Gpu.Luid)) return true;
+            return MonitorCounters.Accumulate(id, status, percent, totals);
+        }
+        Require(Add("pid_15_luid_0x00000001_0x00ABCDEF_phys_2_eng_3_engtype_3D", 0, 30)
+            && Add("pid_24_luid_0x00000001_0x00ABCDEF_phys_2_eng_3_engtype_3D", 1, 28)
+            && Add("pid_24_luid_0x00000001_0x00ABCDEF_phys_2_eng_4_engtype_Copy", 0, 11)
+            && Add("pid_24_luid_0x00000000_0x00000002_phys_0_eng_3_engtype_3D", 0, 40)
+            && Add("pid_24_luid_0x00000000_0x00000003_phys_0_eng_3_engtype_3D", 0, 99)
+            && totals.Count == 3 && MonitorCounters.Busiest(totals) == new EngineLoad(engine.Gpu, 58),
+            "Processes must be summed on the same hardware engine before taking the busiest engine across GPUs");
+        Require(!Add("pid_15_luid_0x00000001_0x00ABCDEF_phys_2_eng_3_engtype_3D", 0xC0000BBA, 0)
+            && !Add("pid_15_luid_0x00000001_0x00ABCDEF_phys_2_eng_3_engtype_3D", 0, double.NaN),
+            "Missing or invalid per-process samples must invalidate a load reading");
         Require(MonitorCounters.Busiest(new()) == null, "Missing counters reported idle");
         Require(MonitorCounters.DriverTemperature(615, "GPU").Value == 61.5, "WDDM temperature units");
         Require(MonitorCounters.DriverTemperature(0, "GPU").Value == null && MonitorCounters.DriverTemperature(uint.MaxValue, "GPU").Value == null,
@@ -90,13 +104,19 @@ internal static class HardwareMonitorTests
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows native counters are required.");
         using var sampler = new WindowsMonitorSampler();
+        using var reference = new WindowsPerformanceCounters(groupCpu: true);
         var first = sampler.Read();
+        reference.Collect();
         Require(first.Cpu.State == MonitorReadState.Sampling && first.Cpu.Value == null, "A CPU rate was fabricated before its baseline.");
         var samples = new List<object>();
+        var differences = new List<double>();
         for (int i = 0; i < 3; i++)
         {
             await Task.Delay(1100);
             var row = sampler.Read();
+            var independent = reference.GroupCpu(reference.Collect());
+            if (independent.Value.HasValue && row.Cpu.Value.HasValue)
+                differences.Add(Math.Abs(independent.Value.Value - row.Cpu.Value.Value));
             Require(row.Cpu.State == MonitorReadState.Measured && row.Cpu.Value is >= 0 and <= 100, "No native CPU rate");
             foreach (var reading in new[] { row.Gpu, row.GpuTemperature, row.FirmwareTemperature })
             {
@@ -104,10 +124,12 @@ internal static class HardwareMonitorTests
                 Require(reading.State == MonitorReadState.Measured ? reading.Value.HasValue : reading.Value is null && !string.IsNullOrWhiteSpace(reading.Explanation),
                     "Unreadable hardware needs a specific reason and no number");
             }
-            samples.Add(new { utc = DateTimeOffset.UtcNow, cpu = row.Cpu, gpu = row.Gpu, gpuTemperature = row.GpuTemperature, firmwareZone = row.FirmwareTemperature });
+            samples.Add(new { utc = DateTimeOffset.UtcNow, cpu = row.Cpu, performanceCounterCpu = independent, gpu = row.Gpu, gpuTemperature = row.GpuTemperature, firmwareZone = row.FirmwareTemperature });
         }
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
-        await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { source = "native-windows", logicalProcessors = Environment.ProcessorCount, samples },
+        await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { source = "native-windows", logicalProcessors = Environment.ProcessorCount, topology = sampler.DescribeAdapters(), cpuDifferencePoints = differences, samples },
             new JsonSerializerOptions { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
+        Require(differences.Count >= 2 && differences.Order().ElementAt(differences.Count / 2) <= 8,
+            "System CPU busy time disagrees with an independent Windows Processor Information counter over the same intervals");
     }
 }

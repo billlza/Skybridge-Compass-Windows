@@ -2026,7 +2026,7 @@
                             </Border>
 
                             <!-- (2) Remote Sessions summary — top-right. Bound to
-                                 RemoteDesktopSessions (preview rows per recon); honest
+                                 RemoteDesktopSessions; honest
                                  "No active sessions" empty state when the collection is empty. -->
                             <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource GlassPanel}">
                                 <StackPanel Spacing="14">
@@ -3212,7 +3212,7 @@
                                             HorizontalAlignment="Center"
                                             Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}">
                                             <FontIcon Glyph="&#xE7F4;" FontSize="26" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                            <TextBlock x:Uid="RemoteDesktopEmptyTitle" Text="No active sessions" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
+                                            <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.NoActiveSessions" x:Uid="RemoteDesktopEmptyTitle" Text="No active sessions" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
                                             <TextBlock x:Uid="RemoteDesktopEmptySubtitle" Text="Trusted sessions appear here once verified" FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextAlignment="Center" HorizontalAlignment="Center" />
                                         </StackPanel>
 
@@ -3450,7 +3450,7 @@
 
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                    <TextBlock AutomationProperties.AutomationId="Skybridge.Monitor.Sample" AutomationProperties.ItemStatus="{Binding MonitorSignal}" VerticalAlignment="Center" FontSize="12" Text="{Binding SystemMonitorStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock AutomationProperties.AutomationId="Skybridge.Monitor.Sample" AutomationProperties.ItemStatus="{Binding MonitorSignal}" AutomationProperties.HelpText="{Binding MonitorCadence}" VerticalAlignment="Center" FontSize="12" Text="{Binding SystemMonitorStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <!-- Monitoring-status pill (Mac liveSnapshotHeader isMonitoring capsule):
                                          green dot + label when the live "Monitoring" indicator State is
                                          Active, muted otherwise. Fill + dot + label tint all follow the real
@@ -3467,8 +3467,8 @@
                                                 Fill="{Binding IsSystemMonitoring, Converter={StaticResource BoolToMonitoringBrushConverter}}"
                                                 VerticalAlignment="Center" />
                                             <TextBlock
-                                                x:Uid="SystemMonitorMonitoringPill"
-                                                Text="Monitoring"
+                                                AutomationProperties.AutomationId="Skybridge.Monitor.Mode"
+                                                Text="{Binding MonitorModeText, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                                                 FontSize="11"
                                                 FontWeight="SemiBold"
                                                 VerticalAlignment="Center"
@@ -3521,6 +3521,8 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <ItemsControl Grid.Column="1"
+                                    AutomationProperties.AutomationId="Skybridge.Monitor.Controls"
+                                    AutomationProperties.ItemStatus="{Binding MonitorControlsStatus}"
                                     ItemsSource="{Binding SystemMonitorActions}"
                                     ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
                                     ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />

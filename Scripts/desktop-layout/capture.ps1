@@ -67,6 +67,7 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
             $controls.drop='Skybridge.FileTransfer.DropZone'; $controls.dropSymbol='Skybridge.FileTransfer.DropSymbol'
         }
         'remote' {
+            [void](Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.RemoteDesktop.NoActiveSessions')
             $controls.active='Skybridge.RemoteDesktop.PrimaryHeading'; $controls.preview='Skybridge.RemoteDesktop.PreviewHeading'
         }
     }

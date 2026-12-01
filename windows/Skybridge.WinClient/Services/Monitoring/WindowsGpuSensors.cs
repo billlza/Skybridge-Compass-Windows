@@ -52,23 +52,30 @@ internal sealed class WindowsGpuSensors : IDisposable
             if (selected.HasValue && selected.Value.Luid != luid) continue;
             var open = new AdapterOpen { Luid = luid };
             uint code = D3DKMTOpenAdapterFromLuid(ref open);
-            if (code != 0) { firstFailure ??= DriverError(code); continue; }
+            if (code != 0) { firstFailure ??= DriverError(code, "D3DKMTOpenAdapterFromLuid"); continue; }
             try
             {
-                uint count = 0;
-                code = ReadInfo(open.Handle, PhysicalAdapterCount, ref count);
-                if (code != 0) { firstFailure ??= DriverError(code); continue; }
-                if (count is 0 or > 64 || selected is { } target && target.Index >= count)
+                uint first = selected?.Index ?? 0, count = 0;
+                if (selected.HasValue)
+                {
+                    if (first >= 64) { firstFailure ??= MonitorReading.Missing(MonitorCounters.GpuTemp, "The graphics driver returned an invalid adapter count"); continue; }
+                    count = first + 1; // PDH identified the physical index for the busiest hardware engine.
+                }
+                else
+                {
+                    code = ReadInfo(open.Handle, PhysicalAdapterCount, ref count);
+                    if (code != 0) { firstFailure ??= DriverError(code, "PhysicalAdapterCount"); continue; }
+                }
+                if (count is 0 or > 64)
                 {
                     firstFailure ??= MonitorReading.Missing(MonitorCounters.GpuTemp, "The graphics driver returned an invalid adapter count");
                     continue;
                 }
-                for (uint index = 0; index < count; index++)
+                for (uint index = first; index < count; index++)
                 {
-                    if (selected.HasValue && selected.Value.Index != index) continue;
                     var data = new AdapterPerformance { PhysicalIndex = index };
                     code = ReadInfo(open.Handle, AdapterPerfData, ref data);
-                    var value = code == 0 ? MonitorCounters.DriverTemperature(data.Temperature, $"{name} · GPU {index}") : DriverError(code);
+                    var value = code == 0 ? MonitorCounters.DriverTemperature(data.Temperature, $"{name} · GPU {index}") : DriverError(code, "AdapterPerfData");
                     if (value.State != MonitorReadState.Measured) firstFailure ??= value;
                     else if (best is null || value.Value > best.Value.Value) best = value;
                 }
@@ -84,12 +91,17 @@ internal sealed class WindowsGpuSensors : IDisposable
         return best ?? firstFailure ?? MonitorReading.Missing(MonitorCounters.GpuTemp, "The selected GPU is no longer present");
     }
 
-    private static MonitorReading DriverError(uint status) => MonitorReading.Missing(MonitorCounters.GpuTemp, status switch
+    private static MonitorReading DriverError(uint status, string stage)
     {
-        0xC0000022 => "Windows denied sensor access",
-        0xC0000002 or 0xC000000D or 0xC00000BB => "The graphics driver does not expose a temperature sensor",
-        _ => "The graphics driver rejected the temperature query"
-    }, status);
+        string reason = status == 0xC0000022 ? "Windows denied sensor access" : stage switch
+        {
+            "D3DKMTOpenAdapterFromLuid" => "Windows could not open the selected display adapter",
+            "PhysicalAdapterCount" => "The graphics driver could not enumerate physical adapters",
+            _ when status is 0xC0000002 or 0xC000000D or 0xC00000BB => "The graphics driver does not expose a temperature sensor",
+            _ => "The graphics driver rejected the temperature query"
+        };
+        return MonitorReading.Missing("WDDM / " + stage, reason, status);
+    }
 
     private static uint ReadInfo<T>(uint handle, uint type, ref T data) where T : unmanaged
     {
@@ -114,7 +126,7 @@ internal sealed class WindowsGpuSensors : IDisposable
     }
 
     // Windows SDK d3dkmthk.h. Temperature is ULONG in tenths of degrees Celsius.
-    [StructLayout(LayoutKind.Sequential)] private struct AdapterOpen { public ulong Luid; public uint Handle; }
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] private struct AdapterOpen { public ulong Luid; public uint Handle; }
     [StructLayout(LayoutKind.Sequential)] private struct AdapterClose { public uint Handle; }
     [StructLayout(LayoutKind.Sequential)] private struct AdapterQuery { public uint Handle, Type; public IntPtr Buffer; public uint Size; }
     [StructLayout(LayoutKind.Sequential)] internal struct AdapterPerformance

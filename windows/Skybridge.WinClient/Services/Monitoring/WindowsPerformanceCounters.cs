@@ -16,6 +16,7 @@ internal sealed class WindowsPerformanceCounters : IDisposable
     private uint _capacity;
     private uint _samples;
     private readonly Dictionary<GpuEngine, double> _engines = new();
+    internal (uint All, int Named, int Hardware) GpuInstances { get; private set; }
 
     public WindowsPerformanceCounters(bool groupCpu)
     {
@@ -55,34 +56,42 @@ internal sealed class WindowsPerformanceCounters : IDisposable
     public (MonitorReading Reading, PhysicalGpu? Adapter) Gpu(uint collected, IReadOnlyDictionary<ulong, string> adapters)
     {
         string source = MonitorCounters.Gpu;
+        GpuInstances = default;
         uint error = _gpu.Error != 0 ? _gpu.Error : collected;
         if (error != 0) return (Failure(source, error), null);
         if (_samples < 2) return (MonitorReading.Sampling(source), null);
         error = ReadArray(_gpu, out uint count);
         if (error != 0) return (Failure(source, error), null);
         _engines.Clear();
+        int named = 0, matched = 0;
         bool incomplete = false;
         uint invalid = 0;
         for (int i = 0; i < count; i++)
         {
             var item = Item(i);
-            if (!MonitorCounters.TryEngine(Marshal.PtrToStringUni(item.Name), out var engine) || !adapters.ContainsKey(engine.Gpu.Luid))
-                continue;
-            if (item.Value.Status > 1 || !double.IsFinite(item.Value.Number) || item.Value.Number is < 0 or > 100)
+            if (!MonitorCounters.TryEngine(Marshal.PtrToStringUni(item.Name), out var engine)) continue;
+            named++;
+            if (!adapters.ContainsKey(engine.Gpu.Luid)) continue;
+            matched++;
+            if (!MonitorCounters.Accumulate(engine, item.Value.Status, item.Value.Number, _engines))
             {
                 incomplete = true;
-                invalid = item.Value.Status;
-                continue;
+                if (item.Value.Status > 1) invalid = item.Value.Status;
             }
-            _engines.TryGetValue(engine, out double sum);
-            _engines[engine] = sum + item.Value.Number;
         }
+        GpuInstances = (count, named, matched);
         // An invalid process counter makes its whole engine incomplete. Do not turn
         // a partially observed adapter into a lower device-wide utilization.
         if (incomplete)
             return (MonitorReading.Missing(source, "Windows returned incomplete GPU engine counters", invalid == 0 ? null : invalid), null);
         if (MonitorCounters.Busiest(_engines) is not { } busy)
-            return (MonitorReading.Missing(source, "No usable hardware GPU engine counter was reported"), null);
+        {
+            string reason = count == 0 ? "Windows reports no GPU engine instances"
+                : named == 0 ? "Windows reported unrecognized GPU engine instances"
+                : matched == 0 ? "No engine counters belong to the hardware adapters in this session"
+                : "Windows returned invalid counter data";
+            return (MonitorReading.Missing(source, reason), null);
+        }
         return (MonitorReading.Measured(source, busy.Percent, $"{adapters[busy.Gpu.Luid]} · GPU {busy.Gpu.Index}"), busy.Gpu);
     }
 
@@ -136,6 +145,7 @@ internal sealed class WindowsPerformanceCounters : IDisposable
         0xC0000BB8 or 0xC0000BB9 => "The Windows performance counter is not installed",
         0x800007D1 => "Windows reports no instances for this sensor",
         0x800007D5 => "Windows returned no sensor data",
+        0x800007D3 => "Windows has not validated this sensor instance",
         0xC0000BC6 or 0xC0000BBA => "Windows returned invalid counter data",
         _ => "Windows could not read this performance counter"
     }, code);

@@ -387,25 +387,10 @@ public sealed class RemoteDesktopWorkspaceClient : IRemoteDesktopWorkspaceClient
         var metadata = await _coreBridge.DecodeFrameMetadataAsync(frame);
         var controlPanel = _controlPanelClient.BuildSnapshot();
 
-        var sessions = new List<RemoteDesktopSessionItem>
-        {
-            new(
-                "Desk Mac Preview",
-                "Preview only",
-                plan.Transport.Kind.ToString(),
-                $"quality={bitrateProfile}; fps={framerateProfile}",
-                "Input, display capture, and disconnect remain disabled until live transport is wired."),
-            new(
-                "Recent iPad",
-                "Recent",
-                "Recommended via Device Discovery",
-                "Reconnect source only",
-                "Pairing must provide a verified peer key before a real session starts.")
-        };
-
         var facts = new List<RemoteDesktopControlFact>
         {
             new("Connection mode", "Auto", plan.Transport.AuditCode.ToString()),
+            new("Planned transport", plan.Transport.Kind.ToString(), "Read-only capability plan; a verified peer is required to start a session."),
             new("Core channel map", $"{channelMappings.Count} channels", "control/file/clipboard/telemetry/realtime from the connection plan"),
             new("Realtime channel", realtime.BindingKind.ToString(), $"reliability={realtime.Reliability}; HOL isolated={realtime.HeadOfLineIsolated}"),
             new("Telemetry channel", telemetry.BindingKind.ToString(), $"reliability={telemetry.Reliability}; HOL isolated={telemetry.HeadOfLineIsolated}"),
@@ -416,7 +401,8 @@ public sealed class RemoteDesktopWorkspaceClient : IRemoteDesktopWorkspaceClient
             new("Settings panel", controlPanel.IsSettingsPanelOpen ? "open" : "closed", "in-memory control state only; no runtime preferences are changed")
         };
 
-        return new RemoteDesktopWorkspaceSnapshot(DateTimeOffset.UtcNow, sessions, facts);
+        // Planning negotiates capabilities only. No peer has connected or supplied a session history here.
+        return new RemoteDesktopWorkspaceSnapshot(DateTimeOffset.UtcNow, Array.Empty<RemoteDesktopSessionItem>(), facts);
     }
 
     public Task<RemoteDesktopWorkspaceActionResult> BuildRecommendedConnectActionAsync() =>

@@ -10,18 +10,37 @@ function Read-Signal {
     if ($null -eq $node -or $node.Current.ItemStatus -notmatch '^(running|stopped)/([0-9]+)$') { throw 'The Release monitor did not expose its sampling state.' }
     [pscustomobject]@{Running=($Matches[1] -eq 'running'); Count=[long]$Matches[2]}
 }
+function Read-ControlState {
+    $result=[ordered]@{}
+    foreach ($key in @('Monitoring','StopMonitoring','EnableAdvancedMonitoring')) {
+        $node=Find-ByAutomationId -Root $window -AutomationId "WorkspaceAction.SystemMonitorControls.$key"
+        $result[$key]=if ($null -eq $node) { 'missing' } else { "enabled=$($node.Current.IsEnabled) offscreen=$($node.Current.IsOffscreen)" }
+    }
+    $header=Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Sample'
+    $controls=Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Controls'
+    $result['commands']=$controls.Current.ItemStatus
+    $result['sample']="$($header.Current.ItemStatus) / $($header.Current.Name) / $($header.Current.HelpText)"
+    return ($result | ConvertTo-Json -Compress)
+}
 function Set-Sampling([bool]$Running) {
-    if ((Read-Signal).Running -eq $Running) { return }
+    $observed=Read-Signal
+    if ($observed.Running -eq $Running) { return }
     $action = if ($Running) { 'Monitoring' } else { 'StopMonitoring' }
-    $button = Wait-ForElementByAutomationId -Root $window -AutomationId "WorkspaceAction.SystemMonitorControls.$action" -TimeoutSeconds 8
-    if (!$button.Current.IsEnabled) { throw "The monitor action is disabled: $action" }
+    Write-Host "Monitor $phase requests $action at tick $($observed.Count)."
+    $deadline=[DateTime]::UtcNow.AddSeconds(8)
+    do {
+        $button=Find-ByAutomationId -Root $window -AutomationId "WorkspaceAction.SystemMonitorControls.$action"
+        if ($null -ne $button -and $button.Current.IsEnabled) { break }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$button -or !$button.Current.IsEnabled) { throw "Monitor action unavailable during $phase. $(Read-ControlState)" }
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $deadline=[DateTime]::UtcNow.AddSeconds(14)
     do {
         Start-Sleep -Milliseconds 150
         if ((Read-Signal).Running -eq $Running) { return }
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw "The native monitor did not change state after $action."
+    throw "The native monitor did not change state after $action during $phase. $(Read-ControlState)"
 }
 function Median([double[]]$Values) {
     if (!$Values.Count) { throw 'Cannot summarize an empty window.' }
@@ -58,16 +77,23 @@ $navigation=Get-NavigationItemByFeatureId -Window $window -FeatureId 'SystemMoni
 $navigation.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
 [void](Assert-SelectedFeature -Window $window -FeatureId 'SystemMonitor')
 Set-WorkspaceScrollPercent -Window $window -VerticalPercent 0
+$cadence=Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Sample'
+if ($cadence.Current.HelpText -ne 'Sampling interval 1000 ms') { throw 'The comparison requires the one-second product sampling setting.' }
 $initial=(Read-Signal).Running
+$phase="initial baseline"
+$rows=@()
+$failure=$null
 try {
     Set-Sampling $false
     Start-Sleep -Seconds 3
     $before=Observe-Process $false 5
+    $phase="first activation"
     Set-Sampling $true
     $num=(Read-Signal).Count; $deadline=[DateTime]::UtcNow.AddSeconds(24)
     while ((Read-Signal).Count -lt $num+4 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 300 }
     if ((Read-Signal).Count -lt $num+4) { throw 'Warm-up saw fewer than four published samples.' }
     $first=Observe-Process $true 5
+    Write-Host "Monitor first activation and independent tick check passed."
     $metrics=[ordered]@{}
     foreach ($key in @('CPU','GPU','Thermal')) {
         $value=Assert-VisibleByAutomationId -Root $window -AutomationId "Skybridge.Monitor.Value.$key"
@@ -79,9 +105,11 @@ try {
     $rows=@()
     # ABBA followed by BAAB balances a linear drift, with one process and one foreground page.
     foreach ($on in @($false,$true,$true,$false,$true,$false,$false,$true)) {
+        $phase="measurement window $($rows.Count+1)"
         Set-Sampling $on
         Start-Sleep -Seconds 2
         $rows+=Observe-Process $on 8
+        Write-Host "$phase $($rows[-1] | ConvertTo-Json -Compress)"
     }
     $off=Summary @($rows | Where-Object {!$_.running}); $on=Summary @($rows | Where-Object {$_.running})
     $delta=[ordered]@{}
@@ -96,4 +124,15 @@ try {
         ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 -LiteralPath $path
     Write-Output ("Monitor increment {0:N3}% of one core, private {1:N2} MiB, working set {2:N2} MiB" -f $delta.cpuOneCorePercent,$delta.privateMiB,$delta.workingSetMiB)
     if ($over.Count) { throw "Monitor overhead exceeded the regression budget: $($over -join ', ')." }
-} finally { Set-Sampling $initial; $client.Dispose() }
+} catch {
+    $failure=$_
+    $progress=[ordered]@{phase=$phase;completedWindows=$rows;controls=(Read-ControlState);error=$_.Exception.Message}
+    $progress | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 -LiteralPath ([IO.Path]::ChangeExtension($OutputPath,'failure.json'))
+    throw
+} finally {
+    $phase="restoring initial state"
+    try { Set-Sampling $initial } catch {
+        if ($null -eq $failure) { throw }
+        Write-Warning "Restoration also failed: $($_.Exception.Message)"
+    } finally { $client.Dispose() }
+}

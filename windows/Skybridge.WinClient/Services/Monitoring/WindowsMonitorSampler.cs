@@ -23,6 +23,13 @@ internal sealed class WindowsMonitorSampler : IDisposable
     private readonly WindowsGpuSensors _adapters = new();
     private CpuTicks? _previous;
 
+    internal object DescribeAdapters()
+    {
+        var counts = _counters?.GpuInstances ?? default;
+        return new { adapters = _adapters.Adapters.Values.ToArray(), engineInstances = counts.All,
+            recognizedInstances = counts.Named, hardwareInstances = counts.Hardware };
+    }
+
     public MonitorHardwareSnapshot Read()
     {
         _counters ??= new WindowsPerformanceCounters(_multipleGroups);

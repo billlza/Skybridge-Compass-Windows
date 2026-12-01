@@ -99,24 +99,45 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
     private int _monitoringSampleCount;
     private readonly object _hardwareLock = new();
     private WindowsMonitorSampler? _hardware;
+    private long _sessionGeneration;
+    private long _hardwareGeneration;
     private bool _disposed;
 
-    private MonitorHardwareSnapshot ReadHardware()
+    private readonly CancellationTokenSource _lifetime = new();
+
+    private async Task<MonitorHardwareSnapshot> ReadHardwareAsync()
     {
+        CancellationToken token;
         lock (_hardwareLock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (GetMonitoringSession().IsActive) return (_hardware ??= new WindowsMonitorSampler()).Read();
-            // A manual snapshot while paused owns its handles only for the duration of the read.
-            using var once = new WindowsMonitorSampler();
-            return once.Read();
+            token = _lifetime.Token;
+            long? generation;
+            lock (_monitoringLock) generation = _monitoringStartedAt.HasValue ? _sessionGeneration : null;
+            if (generation.HasValue)
+            {
+                if (_hardwareGeneration != generation.Value)
+                {
+                    _hardware?.Dispose();
+                    _hardware = null;
+                    _hardwareGeneration = generation.Value;
+                }
+                return (_hardware ??= new WindowsMonitorSampler()).Read();
+            }
         }
+        // Refresh while paused takes an actual rate interval. Each ad-hoc read owns
+        // its disposable query and cannot alter a concurrently started session's baseline.
+        using var once = new WindowsMonitorSampler();
+        _ = once.Read();
+        await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
+        return once.Read();
     }
 
-    private void ReleaseCounters()
+    private void ReleaseCounters(long? generation = null)
     {
         lock (_hardwareLock)
         {
+            if (generation.HasValue && generation.Value != _hardwareGeneration) return;
             _hardware?.Dispose();
             _hardware = null;
         }
@@ -126,7 +147,10 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
     {
         lock (_hardwareLock)
         {
+            if (_disposed) return;
             _disposed = true;
+            _lifetime.Cancel();
+            _lifetime.Dispose();
             ReleaseCounters();
         }
     }
@@ -237,35 +261,20 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
 
     private Task<SystemMonitorWorkspaceSnapshot> BuildSnapshotAsync(bool readHardware)
     {
-        return Task.Run(() =>
+        return Task.Run(async () =>
         {
             var monitoring = CaptureMonitoringSample();
             var advanced = _advancedModeClient.CaptureSnapshot();
             using var process = Process.GetCurrentProcess();
             var memory = GC.GetGCMemoryInfo();
             var processMemoryBytes = process.WorkingSet64;
-            var totalMemoryBytes = memory.TotalAvailableMemoryBytes > 0
-                ? memory.TotalAvailableMemoryBytes
-                : 0;
-            var memoryPercent = totalMemoryBytes == 0
-                ? 0
-                : ClampPercent((double)processMemoryBytes / totalMemoryBytes * 100);
-            var drive = DriveInfo.GetDrives()
-                .Where(candidate => candidate.IsReady)
-                .OrderByDescending(candidate => candidate.TotalSize)
-                .FirstOrDefault();
-            var diskPercent = drive is null || drive.TotalSize == 0
-                ? 0
-                : ClampPercent((double)(drive.TotalSize - drive.AvailableFreeSpace) / drive.TotalSize * 100);
-            var adapters = NetworkInterface.GetAllNetworkInterfaces();
-            var activeNetworkCount = adapters
-                .Count(adapter =>
-                    adapter.OperationalStatus == OperationalStatus.Up
-                    && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback);
-            var bandwidth = CaptureBandwidthSample(adapters);
-            var overallHealth = CalculateHealth(memoryPercent, diskPercent, activeNetworkCount);
+            var physicalMemory = WindowsPhysicalMemory.Read();
+            var (disk, diskPercent) = ReadDisk();
+            var (bandwidth, activeNetworkCount) = ReadNetwork();
+            var overallHealth = physicalMemory.Value is double usedMemory && diskPercent is double usedDisk && activeNetworkCount is int adapterCount
+                ? CalculateHealth(usedMemory, usedDisk, adapterCount) : "Unknown";
 
-            var readings = readHardware ? ReadHardware() : MonitorHardwareSnapshot.Paused;
+            var readings = readHardware ? await ReadHardwareAsync().ConfigureAwait(false) : MonitorHardwareSnapshot.Paused;
             var cpu = SystemMonitorMetric.Sensor("CPU", readings.Cpu, "%", "System CPU busy time");
             var gpu = SystemMonitorMetric.Sensor("GPU", readings.Gpu, "%", "Busiest hardware GPU engine");
             var gpuTemperature = SystemMonitorMetric.Sensor("GPU temperature", readings.GpuTemperature, " °C", "Graphics adapter sensor");
@@ -275,8 +284,8 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
             var overview = new List<SystemMonitorMetric>
             {
                 cpu,
-                new("Memory", $"{memoryPercent:0.0}%", $"{FormatBytes(processMemoryBytes)} process working set"),
-                new("Disk", $"{diskPercent:0.0}%", drive is null ? "no ready drive" : $"{drive.Name} {FormatBytes(drive.AvailableFreeSpace)} free"),
+                SystemMonitorMetric.Sensor("Memory", physicalMemory, "%", "System physical memory"),
+                disk,
                 // REAL throughput from NetworkInterface IPv4 byte-counter delta over the refresh
                 // interval (Mbps), replacing the prior adapter-count placeholder. Mac parity:
                 // liveSnapshotMetrics "Bandwidth" tile. First sample shows "Sampling..." honestly.
@@ -288,6 +297,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
             {
                 new("OS", RuntimeInformation.OSDescription, RuntimeInformation.OSArchitecture.ToString()),
                 new(".NET", RuntimeInformation.FrameworkDescription, RuntimeInformation.ProcessArchitecture.ToString()),
+                new("Process working set", FormatBytes(processMemoryBytes), "SkyBridge process resident memory"),
                 new("GC heap", FormatBytes(memory.HeapSizeBytes), $"fragmented={FormatBytes(memory.FragmentedBytes)}"),
                 new("Advanced", advanced.IsEnabled ? "read-only enabled" : "off", BuildAdvancedMonitoringDetail(advanced)),
                 cpu,
@@ -339,6 +349,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 return Task.FromResult(BuildDefaultStartMonitoringActionResult());
             }
 
+            _sessionGeneration++;
             _monitoringStartedAt = DateTimeOffset.UtcNow;
             _monitoringSampleCount = 0;
         }
@@ -350,6 +361,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
     {
         DateTimeOffset startedAt;
         int sampleCount;
+        long retiringGeneration;
 
         lock (_monitoringLock)
         {
@@ -358,6 +370,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 return Task.FromResult(BuildDefaultStopMonitoringActionResult());
             }
 
+            retiringGeneration = _sessionGeneration;
             startedAt = _monitoringStartedAt.Value;
             sampleCount = _monitoringSampleCount;
             _monitoringStartedAt = null;
@@ -366,7 +379,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
 
         return Task.Run(() =>
         {
-            ReleaseCounters();
+            ReleaseCounters(retiringGeneration);
             return BuildStopMonitoringStoppedActionResult(sampleCount, DateTimeOffset.UtcNow - startedAt);
         });
     }
@@ -389,7 +402,6 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
         return "Healthy";
     }
 
-    private static double ClampPercent(double value) => Math.Clamp(value, 0, 100);
 
     private MonitoringSessionSnapshot GetMonitoringSession()
     {
@@ -413,6 +425,61 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
 
             _monitoringSampleCount++;
             return new MonitoringSessionSnapshot(true, _monitoringStartedAt, _monitoringSampleCount);
+        }
+    }
+
+    private static (SystemMonitorMetric Metric, double? Percent) ReadDisk()
+    {
+        Exception? failure = null;
+        string? selected = null;
+        long largest = 0, free = 0;
+        try
+        {
+            foreach (var volume in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (!volume.IsReady) continue;
+                    long size = volume.TotalSize;
+                    if (size <= largest) continue;
+                    long available = volume.AvailableFreeSpace;
+                    if (available < 0 || available > size) continue;
+                    largest = size;
+                    free = available;
+                    selected = volume.Name;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    failure = error;
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            failure = error;
+        }
+        if (selected is not null)
+        {
+            double percent = (largest - free) * 100d / largest;
+            return (new("Disk", $"{percent:0.0}%", $"{selected} {FormatBytes(free)} free"), percent);
+        }
+        var missing = MonitorReading.Missing("Windows / DriveInfo", "Windows reported no usable volume capacity",
+            failure is null ? null : unchecked((uint)failure.HResult));
+        return (SystemMonitorMetric.Sensor("Disk", missing, "%", "Storage"), null);
+    }
+
+    private (BandwidthSample Bandwidth, int? Count) ReadNetwork()
+    {
+        try
+        {
+            var adapters = NetworkInterface.GetAllNetworkInterfaces();
+            int up = adapters.Count(a => a.OperationalStatus == OperationalStatus.Up && a.NetworkInterfaceType != NetworkInterfaceType.Loopback);
+            return (CaptureBandwidthSample(adapters), up);
+        }
+        catch (NetworkInformationException error)
+        {
+            lock (_bandwidthLock) _lastTotalBytes = null;
+            return (new("Unavailable", $"Windows network counters unavailable (0x{error.ErrorCode:X8})"), null);
         }
     }
 
