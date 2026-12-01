@@ -85,6 +85,8 @@ public sealed partial class MainWindow
 
     private void OnLifetimeSettingsChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(ViewModel.Settings.EnableAutoRefresh) or nameof(ViewModel.Settings.SystemMonitorRefreshInterval))
+            ViewModel.MonitorPreferencesChanged(args.PropertyName == nameof(ViewModel.Settings.EnableAutoRefresh));
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModel.Settings.CloseToTray))
             UpdateTrayPreference();
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModel.Settings.PerformanceMode))
@@ -102,6 +104,7 @@ public sealed partial class MainWindow
             AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
         int framesPerSecond = PowerManager.EnergySaverStatus == EnergySaverStatus.On || ViewModel.Settings.PerformanceMode == "powerSaving"
             ? 24 : ViewModel.Settings.PerformanceMode == "extreme" ? 60 : 30;
+        ViewModel.SetMonitorVisible(visible && !_hostShutdownInProgress);
         WeatherBackdrop.SetAnimationEnvironment(visible, _uiSettings.AnimationsEnabled, framesPerSecond);
     }
 

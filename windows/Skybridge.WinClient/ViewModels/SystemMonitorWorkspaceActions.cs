@@ -8,6 +8,7 @@ internal sealed class SystemMonitorWorkspaceActions
 {
     private readonly WorkspaceBusyCoordinator _busyCoordinator;
     private readonly ISystemMonitorWorkspaceClient _systemMonitorClient;
+    private readonly Func<bool, Task<SystemMonitorWorkspaceActionResult>> _requestMonitoring;
     private readonly Action<string> _setSystemMonitorStatus;
     private readonly Action<string> _setStatusMessage;
 
@@ -15,8 +16,10 @@ internal sealed class SystemMonitorWorkspaceActions
         WorkspaceBusyCoordinator busyCoordinator,
         ISystemMonitorWorkspaceClient systemMonitorClient,
         Action<string> setSystemMonitorStatus,
-        Action<string> setStatusMessage)
+        Action<string> setStatusMessage,
+        Func<bool, Task<SystemMonitorWorkspaceActionResult>> requestMonitoring)
     {
+        _requestMonitoring = requestMonitoring ?? throw new ArgumentNullException(nameof(requestMonitoring));
         _busyCoordinator = busyCoordinator ?? throw new ArgumentNullException(nameof(busyCoordinator));
         _systemMonitorClient = systemMonitorClient ?? throw new ArgumentNullException(nameof(systemMonitorClient));
         _setSystemMonitorStatus = setSystemMonitorStatus ?? throw new ArgumentNullException(nameof(setSystemMonitorStatus));
@@ -26,12 +29,12 @@ internal sealed class SystemMonitorWorkspaceActions
     public Task StartMonitoringAsync() =>
         RunAsync(
             _systemMonitorClient.BuildStartMonitoringPendingStatus,
-            _systemMonitorClient.BuildStartMonitoringActionAsync);
+            () => _requestMonitoring(true));
 
     public Task StopMonitoringAsync() =>
         RunAsync(
             _systemMonitorClient.BuildStopMonitoringPendingStatus,
-            _systemMonitorClient.BuildStopMonitoringActionAsync);
+            () => _requestMonitoring(false));
 
     public Task EnableAdvancedMonitoringAsync() =>
         RunAsync(

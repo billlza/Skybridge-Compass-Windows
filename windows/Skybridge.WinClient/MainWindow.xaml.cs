@@ -189,6 +189,7 @@ public sealed partial class MainWindow : Window
             await _fileTransferWorkspace.DisposeAsync();
             await _dialogs.DisposeAsync();
             await RemoteControlHost.DisposeAsync();
+            await ViewModel.StopMonitorAsync();
             await StopShellActionsAsync();
             _hostShutdownComplete = true;
             OnRemoteControlNoticeChanged(false);

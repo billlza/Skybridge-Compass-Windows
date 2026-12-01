@@ -90,12 +90,45 @@ public sealed class InMemorySystemMonitorAdvancedModeClient : ISystemMonitorAdva
     }
 }
 
-public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
+public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient, IDisposable
 {
     private readonly ISystemMonitorAdvancedModeClient _advancedModeClient;
     private readonly object _monitoringLock = new();
     private DateTimeOffset? _monitoringStartedAt;
     private int _monitoringSampleCount;
+    private readonly object _hardwareLock = new();
+    private WindowsMonitorSampler? _hardware;
+    private bool _disposed;
+
+    private MonitorHardwareSnapshot ReadHardware()
+    {
+        lock (_hardwareLock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (GetMonitoringSession().IsActive) return (_hardware ??= new WindowsMonitorSampler()).Read();
+            // A manual snapshot while paused owns its handles only for the duration of the read.
+            using var once = new WindowsMonitorSampler();
+            return once.Read();
+        }
+    }
+
+    private void ReleaseCounters()
+    {
+        lock (_hardwareLock)
+        {
+            _hardware?.Dispose();
+            _hardware = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_hardwareLock)
+        {
+            _disposed = true;
+            ReleaseCounters();
+        }
+    }
 
     // Bandwidth sampler state (real, in-process). Each snapshot reads the cumulative IPv4
     // byte counters off NetworkInterface; the throughput is the delta over the wall-clock
@@ -227,10 +260,16 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
             var bandwidth = CaptureBandwidthSample();
             var overallHealth = CalculateHealth(memoryPercent, diskPercent, activeNetworkCount);
 
-            var gpu = new SystemMonitorMetric("GPU", "provider pending", "Windows GPU counters need a diagnostics adapter");
+            var readings = ReadHardware();
+            var cpu = SystemMonitorMetric.Sensor("CPU", readings.Cpu, "%", "System CPU busy time");
+            var gpu = SystemMonitorMetric.Sensor("GPU", readings.Gpu, "%", "Busiest hardware GPU engine");
+            var gpuTemperature = SystemMonitorMetric.Sensor("GPU temperature", readings.GpuTemperature, " °C", "Graphics adapter sensor");
+            var zone = SystemMonitorMetric.Sensor("Firmware thermal zone", readings.FirmwareTemperature, " °C", "Firmware thermal zone");
+            var thermal = SystemMonitorMetric.Sensor("Thermal", readings.Temperature, " °C",
+                readings.Temperature.Source == MonitorCounters.Zone ? "Firmware thermal zone" : "Graphics adapter sensor");
             var overview = new List<SystemMonitorMetric>
             {
-                new("CPU", $"{Environment.ProcessorCount} logical", "Usage sampling requires ETW/EventSource wiring"),
+                cpu,
                 new("Memory", $"{memoryPercent:0.0}%", $"{FormatBytes(processMemoryBytes)} process working set"),
                 new("Disk", $"{diskPercent:0.0}%", drive is null ? "no ready drive" : $"{drive.Name} {FormatBytes(drive.AvailableFreeSpace)} free"),
                 // REAL throughput from NetworkInterface IPv4 byte-counter delta over the refresh
@@ -238,10 +277,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 // liveSnapshotMetrics "Bandwidth" tile. First sample shows "Sampling..." honestly.
                 new("Bandwidth", bandwidth.Value, bandwidth.Detail),
                 gpu,
-                // HONEST unavailable (C14): Windows ships no temperature/fan provider reachable
-                // from unprivileged UI code. Never fabricate a temperature — mirrors the Mac
-                // Thermal tile showing "不可用" when no helper is installed.
-                new("Thermal", "Unavailable", "No Windows temperature provider; an ETW/WMI/LibreHardwareMonitor adapter would be required")
+                thermal
             };
             var details = new List<SystemMonitorMetric>
             {
@@ -249,7 +285,9 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 new(".NET", RuntimeInformation.FrameworkDescription, RuntimeInformation.ProcessArchitecture.ToString()),
                 new("GC heap", FormatBytes(memory.HeapSizeBytes), $"fragmented={FormatBytes(memory.FragmentedBytes)}"),
                 new("Advanced", advanced.IsEnabled ? "read-only enabled" : "off", BuildAdvancedMonitoringDetail(advanced)),
-                new("Thermal", "Windows provider pending", "mac helper parity requires ETW/WMI adapter, not UI code"),
+                cpu,
+                gpuTemperature,
+                zone,
                 gpu,
                 new("Helper", "not installed", "no elevation or background service is started by this workspace")
             };
@@ -258,15 +296,10 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 new("Health", overallHealth, "derived from memory, disk, and network adapter availability"),
                 new("Monitoring", monitoring.IsActive ? "Active" : "Idle", BuildMonitoringDetail(monitoring)),
                 new("Advanced", advanced.IsEnabled ? "Read-only" : "Off", BuildAdvancedMonitoringDetail(advanced)),
-                new("Thermal", "Unknown", "read-only shell avoids unsupported temperature claims"),
-                new("Load", "Nominal", "process/runtime snapshot only until ETW sampling is wired")
+                new("Thermal", thermal.Value, thermal.Detail),
+                new("Load", cpu.Value, cpu.Detail)
             };
 
-            // Insight rows (Mac liveSnapshotHighlights). Partial-honest by design:
-            //  - Overall Health  = REAL (CalculateHealth over memory/disk/network).
-            //  - Thermal Envelope = HONEST Unknown (no Windows temperature provider; never a temp).
-            //  - Cooling + Transport = fan RPM is HONEST Unknown (no fan provider); the transport
-            //    portion is the REAL bandwidth sample from the NetworkInterface byte-rate delta.
             var insights = new List<SystemMonitorInsight>
             {
                 new(
@@ -275,8 +308,8 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                     "Aggregated from memory pressure, disk usage, and network adapter availability."),
                 new(
                     "Thermal Envelope",
-                    "Unknown",
-                    "No Windows temperature provider; CPU/GPU temps require an ETW/WMI/LibreHardwareMonitor adapter."),
+                    thermal.Value,
+                    thermal.Detail),
                 new(
                     "Cooling + Transport",
                     bandwidth.Value,
@@ -288,7 +321,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 overview,
                 details,
                 indicators,
-                insights);
+                insights) { Hardware = readings };
         });
     }
 
@@ -326,7 +359,11 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
             _monitoringSampleCount = 0;
         }
 
-        return Task.FromResult(BuildStopMonitoringStoppedActionResult(sampleCount, DateTimeOffset.UtcNow - startedAt));
+        return Task.Run(() =>
+        {
+            ReleaseCounters();
+            return BuildStopMonitoringStoppedActionResult(sampleCount, DateTimeOffset.UtcNow - startedAt);
+        });
     }
 
     public Task<SystemMonitorWorkspaceActionResult> BuildAdvancedMonitoringActionAsync() =>
@@ -511,12 +548,17 @@ public sealed record SystemMonitorWorkspaceSnapshot(
     IReadOnlyList<SystemMonitorMetric> Overview,
     IReadOnlyList<SystemMonitorMetric> Details,
     IReadOnlyList<SystemMonitorIndicator> Indicators,
-    IReadOnlyList<SystemMonitorInsight> Insights);
+    IReadOnlyList<SystemMonitorInsight> Insights)
+{
+    internal MonitorHardwareSnapshot? Hardware { get; init; }
+}
 
-public sealed record SystemMonitorMetric(
-    string Label,
-    string Value,
-    string Detail);
+public sealed record SystemMonitorMetric(string Label, string Value, string Detail, string? Caption = null)
+{
+    internal static SystemMonitorMetric Sensor(string label, MonitorReading reading, string unit, string measuredCaption) =>
+        new(label, reading.Display(unit), reading.Detail,
+            reading.State == MonitorReadState.Measured ? measuredCaption : reading.Explanation);
+}
 
 public sealed record SystemMonitorIndicator(
     string Label,

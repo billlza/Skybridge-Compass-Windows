@@ -2013,4 +2013,29 @@
   <data name="AudioReceiveOriginalFile" xml:space="preserve"><value>Original audio file</value></data>
   <data name="AudioReceiveBytes" xml:space="preserve"><value>bytes</value></data>
   <data name="AudioReceiveOriginalFileDetail" xml:space="preserve"><value>The original file is held temporarily for this playback and released afterward. Playback starts only if its actual format is supported by the selected strict output. File transfer completion does not mean playback has finished.</value></data>
+  <data name="MonitorReadSystemCpuBusyTime" xml:space="preserve"><value>System CPU busy time</value></data>
+  <data name="MonitorReadBusiestHardwareGpuEngine" xml:space="preserve"><value>Busiest hardware GPU engine</value></data>
+  <data name="MonitorReadGraphicsAdapterSensor" xml:space="preserve"><value>Graphics adapter sensor</value></data>
+  <data name="MonitorReadFirmwareThermalZone" xml:space="preserve"><value>Firmware thermal zone</value></data>
+  <data name="MonitorReadWaitingForTwoCounterSamples" xml:space="preserve"><value>Waiting for two counter samples</value></data>
+  <data name="MonitorReadNoHardwareGpuIsExposedToThisWindowsSession" xml:space="preserve"><value>No hardware GPU is exposed to this Windows session</value></data>
+  <data name="MonitorReadTheGraphicsDriverReturnedNoTemperatureReading" xml:space="preserve"><value>The graphics driver returned no temperature reading</value></data>
+  <data name="MonitorReadTheGraphicsDriverDoesNotExposeATemperatureSensor" xml:space="preserve"><value>The graphics driver does not expose a temperature sensor</value></data>
+  <data name="MonitorReadWindowsDeniedSensorAccess" xml:space="preserve"><value>Windows denied sensor access</value></data>
+  <data name="MonitorReadTheWindowsPerformanceCounterIsNotInstalled" xml:space="preserve"><value>The Windows performance counter is not installed</value></data>
+  <data name="MonitorReadWindowsReportsNoInstancesForThisSensor" xml:space="preserve"><value>Windows reports no instances for this sensor</value></data>
+  <data name="MonitorReadTheDriverReturnedAnInvalidReading" xml:space="preserve"><value>The driver returned an invalid reading</value></data>
+  <data name="MonitorReadWindowsReturnedInvalidCounterData" xml:space="preserve"><value>Windows returned invalid counter data</value></data>
+  <data name="MonitorReadWindowsCouldNotReadThisPerformanceCounter" xml:space="preserve"><value>Windows could not read this performance counter</value></data>
+  <data name="MonitorReadWindowsReturnedIncompleteGpuEngineCounters" xml:space="preserve"><value>Windows returned incomplete GPU engine counters</value></data>
+  <data name="MonitorReadNoUsableHardwareGpuEngineCounterWasReported" xml:space="preserve"><value>No usable hardware GPU engine counter was reported</value></data>
+  <data name="MonitorReadTheFirmwareExposedNoValidThermalZoneReading" xml:space="preserve"><value>The firmware exposed no valid thermal-zone reading</value></data>
+  <data name="MonitorReadWindowsCouldNotEnumerateGraphicsAdapters" xml:space="preserve"><value>Windows could not enumerate graphics adapters</value></data>
+  <data name="MonitorReadTheSelectedGpuIsNoLongerPresent" xml:space="preserve"><value>The selected GPU is no longer present</value></data>
+  <data name="MonitorReadTheGraphicsDriverRejectedTheTemperatureQuery" xml:space="preserve"><value>The graphics driver rejected the temperature query</value></data>
+  <data name="MonitorReadTheGraphicsDriverReturnedAnInvalidAdapterCount" xml:space="preserve"><value>The graphics driver returned an invalid adapter count</value></data>
+  <data name="MonitorReadWindowsCouldNotReadTheGraphicsTemperatureSensor" xml:space="preserve"><value>Windows could not read the graphics temperature sensor</value></data>
+  <data name="MonitorReadWindowsCouldNotReadSystemCpuTimes" xml:space="preserve"><value>Windows could not read system CPU times</value></data>
+  <data name="MonitorReadSampling" xml:space="preserve"><value>Sampling...</value></data>
+  <data name="MonitorReadUnavailable" xml:space="preserve"><value>Unavailable</value></data>
 </root>

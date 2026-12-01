@@ -87,6 +87,9 @@
     <Compile Include="..\Skybridge.WinClient\Services\Audio\ExclusivePcmOutput.cs" Link="Services\Audio\ExclusivePcmOutput.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\Audio\WindowsExclusivePcmDevice.cs" Link="Services\Audio\WindowsExclusivePcmDevice.cs" />
     <Compile Include="WindowLifetimeTests.cs" />
+    <Compile Include="HardwareMonitorTests.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\SystemMonitorWorkspaceClient.cs" Link="Services\SystemMonitorWorkspaceClient.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\Monitoring\*.cs" Link="Services\Monitoring\%(Filename)%(Extension)" />
     <Compile Include="..\Skybridge.WinClient\Services\WindowLifetimeController.cs" Link="Services\WindowLifetimeController.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WindowsTrayIcon.cs" Link="Services\WindowsTrayIcon.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WeatherPresentationPolicy.cs" Link="Services\WeatherPresentationPolicy.cs" />

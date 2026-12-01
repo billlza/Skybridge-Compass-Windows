@@ -546,8 +546,8 @@
                     <TextBlock AutomationProperties.AutomationId="{Binding Label}"
                                Text="{Binding Label, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                                FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                    <TextBlock Text="{Binding Value}" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Label, Converter={StaticResource SystemMetricCaptionConverter}}"
+                    <TextBlock AutomationProperties.AutomationId="{Binding ValueAutomationId}" Text="{Binding Value, Converter={StaticResource LabelKeyToLocalizedConverter}}" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock AutomationProperties.AutomationId="{Binding CaptionAutomationId}" ToolTipService.ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis" Text="{Binding Caption, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                                FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                 </StackPanel>
             </Border>
@@ -3450,7 +3450,7 @@
 
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                    <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding SystemMonitorStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock AutomationProperties.AutomationId="Skybridge.Monitor.Sample" AutomationProperties.ItemStatus="{Binding MonitorSignal}" VerticalAlignment="Center" FontSize="12" Text="{Binding SystemMonitorStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <!-- Monitoring-status pill (Mac liveSnapshotHeader isMonitoring capsule):
                                          green dot + label when the live "Monitoring" indicator State is
                                          Active, muted otherwise. Fill + dot + label tint all follow the real

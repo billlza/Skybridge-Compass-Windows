@@ -323,13 +323,15 @@ public sealed record UsbDeviceItemView(
             item.IsMfiCertified);
 }
 
-public sealed record SystemMonitorMetricView(
-    string Label,
-    string Value,
-    string Detail)
+public sealed record SystemMonitorMetricView(string Label, string Value, string Detail, string Caption)
 {
+    public string ValueAutomationId => "Skybridge.Monitor.Value." + Label;
+    public string CaptionAutomationId => "Skybridge.Monitor.Source." + Label;
     public static SystemMonitorMetricView FromMetric(SystemMonitorMetric metric) =>
-        new(metric.Label, metric.Value, metric.Detail);
+        new(metric.Label, metric.Value, metric.Detail, metric.Caption ?? metric.Label switch
+        {
+            "Memory" => "Working set", "Disk" => "Storage", "Bandwidth" => "Live traffic", _ => metric.Label
+        });
 }
 
 public sealed record SystemMonitorIndicatorView(

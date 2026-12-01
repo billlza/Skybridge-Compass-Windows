@@ -1968,4 +1968,29 @@
   <data name="AudioReceiveOriginalFile" xml:space="preserve"><value>原始音频文件</value></data>
   <data name="AudioReceiveBytes" xml:space="preserve"><value>字节</value></data>
   <data name="AudioReceiveOriginalFileDetail" xml:space="preserve"><value>原文件仅为本次播放临时保留，结束后释放。只有实际格式符合所选设备的严格输出要求才会播放。文件接收完成不等于播放完成。</value></data>
+  <data name="MonitorReadSystemCpuBusyTime" xml:space="preserve"><value>系统 CPU 使用率</value></data>
+  <data name="MonitorReadBusiestHardwareGpuEngine" xml:space="preserve"><value>最繁忙 GPU 引擎</value></data>
+  <data name="MonitorReadGraphicsAdapterSensor" xml:space="preserve"><value>显卡温度传感器</value></data>
+  <data name="MonitorReadFirmwareThermalZone" xml:space="preserve"><value>固件热区温度</value></data>
+  <data name="MonitorReadWaitingForTwoCounterSamples" xml:space="preserve"><value>等待两次计数器采样</value></data>
+  <data name="MonitorReadNoHardwareGpuIsExposedToThisWindowsSession" xml:space="preserve"><value>此会话未提供硬件 GPU</value></data>
+  <data name="MonitorReadTheGraphicsDriverReturnedNoTemperatureReading" xml:space="preserve"><value>显卡驱动未返回温度</value></data>
+  <data name="MonitorReadTheGraphicsDriverDoesNotExposeATemperatureSensor" xml:space="preserve"><value>显卡驱动未开放温度传感器</value></data>
+  <data name="MonitorReadWindowsDeniedSensorAccess" xml:space="preserve"><value>Windows 拒绝读取传感器</value></data>
+  <data name="MonitorReadTheWindowsPerformanceCounterIsNotInstalled" xml:space="preserve"><value>系统未提供此性能计数器</value></data>
+  <data name="MonitorReadWindowsReportsNoInstancesForThisSensor" xml:space="preserve"><value>系统未发现该传感器实例</value></data>
+  <data name="MonitorReadTheDriverReturnedAnInvalidReading" xml:space="preserve"><value>驱动返回了无效读数</value></data>
+  <data name="MonitorReadWindowsReturnedInvalidCounterData" xml:space="preserve"><value>Windows 返回了无效计数</value></data>
+  <data name="MonitorReadWindowsCouldNotReadThisPerformanceCounter" xml:space="preserve"><value>系统读取性能计数器失败</value></data>
+  <data name="MonitorReadWindowsReturnedIncompleteGpuEngineCounters" xml:space="preserve"><value>GPU 引擎计数不完整</value></data>
+  <data name="MonitorReadNoUsableHardwareGpuEngineCounterWasReported" xml:space="preserve"><value>没有可用的 GPU 引擎计数</value></data>
+  <data name="MonitorReadTheFirmwareExposedNoValidThermalZoneReading" xml:space="preserve"><value>固件未提供有效热区温度</value></data>
+  <data name="MonitorReadWindowsCouldNotEnumerateGraphicsAdapters" xml:space="preserve"><value>系统无法枚举显卡</value></data>
+  <data name="MonitorReadTheSelectedGpuIsNoLongerPresent" xml:space="preserve"><value>原显卡已断开</value></data>
+  <data name="MonitorReadTheGraphicsDriverRejectedTheTemperatureQuery" xml:space="preserve"><value>显卡驱动拒绝温度查询</value></data>
+  <data name="MonitorReadTheGraphicsDriverReturnedAnInvalidAdapterCount" xml:space="preserve"><value>驱动返回了无效显卡数量</value></data>
+  <data name="MonitorReadWindowsCouldNotReadTheGraphicsTemperatureSensor" xml:space="preserve"><value>系统未能读取显卡温度</value></data>
+  <data name="MonitorReadWindowsCouldNotReadSystemCpuTimes" xml:space="preserve"><value>系统未能读取 CPU 计数</value></data>
+  <data name="MonitorReadSampling" xml:space="preserve"><value>采样中…</value></data>
+  <data name="MonitorReadUnavailable" xml:space="preserve"><value>不可用</value></data>
 </root>

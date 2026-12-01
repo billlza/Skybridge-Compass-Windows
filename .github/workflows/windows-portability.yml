@@ -178,6 +178,8 @@ jobs:
           Write-Output "Packaged native core SHA256: $coreHash"
           dotnet $contractAssembly --native-qperiapt
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Q-Periapt runtime validation failed' }
+          dotnet $contractAssembly --monitor-native artifacts/desktop-layout/native-monitor.json
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows monitor validation failed' }
           $client = Start-Process -FilePath (Join-Path $bundle 'Skybridge.WinClient.exe') -WorkingDirectory $bundle -PassThru
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(90)

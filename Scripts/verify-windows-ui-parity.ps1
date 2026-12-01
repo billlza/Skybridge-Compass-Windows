@@ -2998,8 +2998,8 @@ foreach ($systemMonitorWorkspaceActionsSignal in @(
     "_systemMonitorClient.BuildStartMonitoringPendingStatus",
     "_systemMonitorClient.BuildStopMonitoringPendingStatus",
     "_systemMonitorClient.BuildAdvancedMonitoringPendingStatus",
-    "_systemMonitorClient.BuildStartMonitoringActionAsync",
-    "_systemMonitorClient.BuildStopMonitoringActionAsync",
+    "() => _requestMonitoring(true)",
+    "() => _requestMonitoring(false)",
     "_systemMonitorClient.BuildAdvancedMonitoringActionAsync",
     "Func<Task<SystemMonitorWorkspaceActionResult>>",
     "_setSystemMonitorStatus(result.Status)",
@@ -3007,6 +3007,11 @@ foreach ($systemMonitorWorkspaceActionsSignal in @(
 )) {
     Assert-Contains -Text $systemMonitorWorkspaceActions -Needle $systemMonitorWorkspaceActionsSignal -Message "SystemMonitorWorkspaceActions contract missing: $systemMonitorWorkspaceActionsSignal"
 }
+$monitorPollSource = Get-Content -Raw (Join-Path $RepoRoot "windows/Skybridge.WinClient/Services/Monitoring/MonitorPollingSession.cs")
+foreach ($signal in @("client.BuildStartMonitoringActionAsync()", "client.BuildReadOnlySnapshotAsync()", "client.BuildStopMonitoringActionAsync()", "source.IsCancellationRequested", "publish(snapshot)")) {
+    Assert-Contains -Text $monitorPollSource -Needle $signal -Message "Missing native monitor lifecycle contract: $signal"
+}
+
 foreach ($settingsWorkspaceActionsSignal in @(
     "internal sealed class SettingsWorkspaceActions",
     "WorkspaceBusyCoordinator busyCoordinator",

@@ -14,7 +14,7 @@ using Windows.Storage.Streams;
 
 namespace Skybridge.WinClient.ViewModels;
 
-public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
+public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly IEngineClient _engineClient;
     private readonly IDiscoveryClient _discoveryClient;
@@ -430,11 +430,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
             () => SelectedFramerate,
             value => RemoteDesktopStatus = value,
             value => StatusMessage = value);
+        _monitorPoll = new MonitorPollingSession(_systemMonitorClient, PublishMonitorSample, MonitorStateChanged, ReportMonitorFailure);
         _systemMonitorWorkspaceActions = new SystemMonitorWorkspaceActions(
             _workspaceBusyCoordinator,
             _systemMonitorClient,
             value => SystemMonitorStatus = value,
-            value => StatusMessage = value);
+            value => StatusMessage = value,
+            RequestMonitoringAsync);
         // NOTE: _settingsWorkspaceActions is constructed LATER (after _settingsCoordinator exists),
         // so its real Export/Import/Reset/Apply work can route through the coordinator. See the
         // `_settingsWorkspaceActions = new SettingsWorkspaceActions(...)` block just after the
@@ -1638,6 +1640,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
             {
                 _workspaceShellRefreshCoordinator.RefreshSelectedFeatureState();
                 StartUsbScanOnFirstVisit();
+                UpdateMonitorPresentation();
             }
         }
     }
@@ -1857,24 +1860,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
     // SystemMonitorWorkspaceClient — green when monitoring, muted otherwise. Never
     // fabricated: an absent/idle indicator reads as not-monitoring.
     // =====================================================================
-    public bool IsSystemMonitoring
-    {
-        get
-        {
-            foreach (var indicator in SystemMonitorIndicators)
-            {
-                if (string.Equals(indicator.Label, "Monitoring", StringComparison.OrdinalIgnoreCase))
-                {
-                    var state = (indicator.State ?? string.Empty).Trim();
-                    return string.Equals(state, "Active", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(state, "On", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(state, "Monitoring", StringComparison.OrdinalIgnoreCase);
-                }
-            }
-
-            return false;
-        }
-    }
+    public bool IsSystemMonitoring => _monitorPoll.IsSampling;
 
     public EngineConnectionState ConnectionState
     {
@@ -2570,6 +2556,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged, IDisposable
             }
         }
 
+        _ = _monitorPoll.StopAsync();
+        if (_systemMonitorClient is IDisposable monitor) DisposeOwner(monitor.Dispose);
         DisposeOwner(_topBarNetworkCoordinator.Dispose);
         DisposeOwner(_settingsCoordinator.Dispose);
         if (_engineClient is IDisposable disposableEngine)

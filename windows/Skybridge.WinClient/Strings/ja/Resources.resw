@@ -1968,4 +1968,29 @@
   <data name="AudioReceiveOriginalFile" xml:space="preserve"><value>元の音声ファイル</value></data>
   <data name="AudioReceiveBytes" xml:space="preserve"><value>バイト</value></data>
   <data name="AudioReceiveOriginalFileDetail" xml:space="preserve"><value>元ファイルは今回の再生中だけ一時保存し、終了後に解放します。実際の形式が選択した出力の厳密な要件を満たす場合のみ再生します。ファイル転送の完了は再生の完了ではありません。</value></data>
+  <data name="MonitorReadSystemCpuBusyTime" xml:space="preserve"><value>システム CPU 使用率</value></data>
+  <data name="MonitorReadBusiestHardwareGpuEngine" xml:space="preserve"><value>最も使用中の GPU エンジン</value></data>
+  <data name="MonitorReadGraphicsAdapterSensor" xml:space="preserve"><value>GPU 温度センサー</value></data>
+  <data name="MonitorReadFirmwareThermalZone" xml:space="preserve"><value>ファームウェア温度ゾーン</value></data>
+  <data name="MonitorReadWaitingForTwoCounterSamples" xml:space="preserve"><value>2 回のサンプルを待機中</value></data>
+  <data name="MonitorReadNoHardwareGpuIsExposedToThisWindowsSession" xml:space="preserve"><value>このセッションにハードウェア GPU がありません</value></data>
+  <data name="MonitorReadTheGraphicsDriverReturnedNoTemperatureReading" xml:space="preserve"><value>ドライバーが温度を報告していません</value></data>
+  <data name="MonitorReadTheGraphicsDriverDoesNotExposeATemperatureSensor" xml:space="preserve"><value>ドライバーが温度センサーを公開していません</value></data>
+  <data name="MonitorReadWindowsDeniedSensorAccess" xml:space="preserve"><value>センサーへのアクセスが拒否されました</value></data>
+  <data name="MonitorReadTheWindowsPerformanceCounterIsNotInstalled" xml:space="preserve"><value>パフォーマンスカウンターがありません</value></data>
+  <data name="MonitorReadWindowsReportsNoInstancesForThisSensor" xml:space="preserve"><value>センサーのインスタンスがありません</value></data>
+  <data name="MonitorReadTheDriverReturnedAnInvalidReading" xml:space="preserve"><value>ドライバーからの値が無効です</value></data>
+  <data name="MonitorReadWindowsReturnedInvalidCounterData" xml:space="preserve"><value>カウンター値が無効です</value></data>
+  <data name="MonitorReadWindowsCouldNotReadThisPerformanceCounter" xml:space="preserve"><value>カウンターを読み取れません</value></data>
+  <data name="MonitorReadWindowsReturnedIncompleteGpuEngineCounters" xml:space="preserve"><value>GPU エンジンカウンターが不完全です</value></data>
+  <data name="MonitorReadNoUsableHardwareGpuEngineCounterWasReported" xml:space="preserve"><value>使用可能な GPU エンジンカウンターがありません</value></data>
+  <data name="MonitorReadTheFirmwareExposedNoValidThermalZoneReading" xml:space="preserve"><value>温度ゾーンの有効な値がありません</value></data>
+  <data name="MonitorReadWindowsCouldNotEnumerateGraphicsAdapters" xml:space="preserve"><value>GPU を列挙できません</value></data>
+  <data name="MonitorReadTheSelectedGpuIsNoLongerPresent" xml:space="preserve"><value>対象 GPU が切断されました</value></data>
+  <data name="MonitorReadTheGraphicsDriverRejectedTheTemperatureQuery" xml:space="preserve"><value>温度照会が拒否されました</value></data>
+  <data name="MonitorReadTheGraphicsDriverReturnedAnInvalidAdapterCount" xml:space="preserve"><value>GPU 数が無効です</value></data>
+  <data name="MonitorReadWindowsCouldNotReadTheGraphicsTemperatureSensor" xml:space="preserve"><value>GPU の温度を読み取れません</value></data>
+  <data name="MonitorReadWindowsCouldNotReadSystemCpuTimes" xml:space="preserve"><value>CPU カウンターを読み取れません</value></data>
+  <data name="MonitorReadSampling" xml:space="preserve"><value>サンプリング中…</value></data>
+  <data name="MonitorReadUnavailable" xml:space="preserve"><value>取得不可</value></data>
 </root>

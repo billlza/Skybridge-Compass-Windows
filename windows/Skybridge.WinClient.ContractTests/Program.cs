@@ -295,6 +295,20 @@ if (args.SequenceEqual(["--native-desktop-power"]))
     Console.WriteLine("PASS native power requests survive async continuations and release only their own scope");
     return;
 }
+if (args is ["--monitor-native", var monitorOutput])
+{
+    await HardwareMonitorTests.Calculations();
+    await HardwareMonitorTests.NativeAsync(monitorOutput);
+    Console.WriteLine("Native Windows monitor sampling passed");
+    return;
+}
+if (args.SequenceEqual(["--monitor-contracts"]))
+{
+    await HardwareMonitorTests.Calculations();
+    Console.WriteLine("Monitor calculation contracts passed");
+    return;
+}
+
 if (args.SequenceEqual(["--native-qperiapt"]))
 {
     foreach (var test in QPeriaptNativeContractTests.Cases)
@@ -315,6 +329,7 @@ if (args.Length != 0 && !args.SequenceEqual(["--audio-account"]))
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("Windows hardware monitor counters and sensor identity", HardwareMonitorTests.Calculations),
     ("network telemetry HTTP and response boundaries", NetworkTelemetryTests.ProbeBoundariesAsync),
     ("network proxy display resolves DIRECT and explicit proxy routes", NetworkTelemetryTests.ProxyResolutionAsync),
     ("network telemetry independent sampling and cancellation", NetworkTelemetryTests.IndependentSamplingAsync),
