@@ -526,15 +526,8 @@
              chip, the metric Label as a .caption secondary sub-label (with a short
              human caption beneath via SystemMetricCaptionConverter), and the big
              tinted Value (Mac .title3.bold in the metric's accent color). The Detail
-             string sits beneath in muted text (e.g. "1.2 GB process working set",
-             "C:\ 240 GB free", or CPU's honest "Usage sampling requires ETW…").
-             Glyph + tint are keyed off Label (SystemMetricGlyphConverter /
-             SystemMetricAccentBrushConverter): CPU orange, Memory blue, Disk violet,
-             Network green — matching the Mac per-channel tinting. Bound to the REAL
-             SystemMonitorOverview sampler (SystemMonitorMetricView Label/Value/Detail):
-             Memory/Disk/Network are live; CPU's Value is the honest logical-core count
-             ("N logical"), not a fabricated %, because CPU% needs ETW wiring. No inline
-             Button — the tile is display-only. Uses the MetricCard glass chrome.
+             string gives the source or sensor status. The same native reading drives the
+             dashboard, monitoring page, and detailed view. The controls update in place.
              =================================================================== -->
         <DataTemplate x:Key="SystemMonitorMetricTileTemplate">
             <Border Style="{StaticResource MetricCard}" MinHeight="126"

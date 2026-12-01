@@ -98,7 +98,7 @@ public sealed partial class SessionViewModel
         {
             for (int i = 0; i < SystemMonitorIndicators.Count; i++)
                 if (SystemMonitorIndicators[i].Label == "Monitoring")
-                    SystemMonitorIndicators[i] = new("Monitoring", "Idle", "Periodic sampling is stopped");
+                    SystemMonitorIndicators[i].Update(new("Monitoring", "Idle", "Periodic sampling is stopped"));
         }
     }
 

@@ -323,38 +323,6 @@ public sealed record UsbDeviceItemView(
             item.IsMfiCertified);
 }
 
-public sealed record SystemMonitorMetricView(string Label, string Value, string Detail, string Caption)
-{
-    public string ValueAutomationId => "Skybridge.Monitor.Value." + Label;
-    public string CaptionAutomationId => "Skybridge.Monitor.Source." + Label;
-    public static SystemMonitorMetricView FromMetric(SystemMonitorMetric metric) =>
-        new(metric.Label, metric.Value, metric.Detail, metric.Caption ?? metric.Label switch
-        {
-            "Memory" => "Working set", "Disk" => "Storage", "Bandwidth" => "Live traffic", _ => metric.Label
-        });
-}
-
-public sealed record SystemMonitorIndicatorView(
-    string Label,
-    string State,
-    string Detail)
-{
-    public static SystemMonitorIndicatorView FromIndicator(SystemMonitorIndicator indicator) =>
-        new(indicator.Label, indicator.State, indicator.Detail);
-}
-
-// Insight row projection (Mac liveSnapshotHighlights). Carries the real backend insight as
-// Title / Value / Caption; the Value tint is derived in XAML from StateToStatusBrushConverter
-// so honest "Unknown" thermal/fan rows render muted rather than fabricated-healthy.
-public sealed record SystemMonitorInsightView(
-    string Title,
-    string Value,
-    string Caption)
-{
-    public static SystemMonitorInsightView FromInsight(SystemMonitorInsight insight) =>
-        new(insight.Title, insight.Value, insight.Caption);
-}
-
 public sealed record RemoteDesktopSessionItemView(
     string TargetName,
     string State,

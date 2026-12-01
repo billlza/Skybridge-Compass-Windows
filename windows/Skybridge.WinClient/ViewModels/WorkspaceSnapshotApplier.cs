@@ -65,11 +65,12 @@ internal sealed class WorkspaceSnapshotApplier
         ObservableCollection<SystemMonitorIndicatorView> indicators,
         ObservableCollection<SystemMonitorInsightView> insights)
     {
-        WorkspaceCollectionProjector.Replace(overview, snapshot.Overview, SystemMonitorMetricView.FromMetric);
-        WorkspaceCollectionProjector.Replace(details, snapshot.Details, SystemMonitorMetricView.FromMetric);
-        WorkspaceCollectionProjector.Replace(indicators, snapshot.Indicators, SystemMonitorIndicatorView.FromIndicator);
-        WorkspaceCollectionProjector.Replace(insights, snapshot.Insights, SystemMonitorInsightView.FromInsight);
-        _countNotifier.SystemMonitorMetricsChanged();
+        int oldCount = overview.Count;
+        MonitorSnapshotRows.Apply(overview, snapshot.Overview, static row => row.Label, SystemMonitorMetricView.FromMetric);
+        MonitorSnapshotRows.Apply(details, snapshot.Details, static row => row.Label, SystemMonitorMetricView.FromMetric);
+        MonitorSnapshotRows.Apply(indicators, snapshot.Indicators, static row => row.Label, SystemMonitorIndicatorView.FromIndicator);
+        MonitorSnapshotRows.Apply(insights, snapshot.Insights, static row => row.Title, SystemMonitorInsightView.FromInsight);
+        if (overview.Count != oldCount) _countNotifier.SystemMonitorMetricsChanged();
     }
 
     public void ApplySettings(

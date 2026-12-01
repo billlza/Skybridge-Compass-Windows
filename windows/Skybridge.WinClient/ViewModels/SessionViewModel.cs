@@ -1381,7 +1381,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
 
         if (changed)
         {
-            // Re-project the tile collection so the visibility converters re-evaluate live.
+            foreach (var metric in SystemMonitorOverview) metric.RefreshVisibility();
             RefreshSystemMonitorCommand.Execute(null);
         }
     }

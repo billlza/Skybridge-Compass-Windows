@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Skybridge.WinClient.Services;
+using Skybridge.WinClient.ViewModels;
 
 internal static class HardwareMonitorTests
 {
@@ -11,6 +12,21 @@ internal static class HardwareMonitorTests
 
     internal static Task Calculations()
     {
+        var rows = new System.Collections.ObjectModel.ObservableCollection<SystemMonitorMetricView>();
+        void Apply(params SystemMonitorMetric[] samples) => MonitorSnapshotRows.Apply(rows, samples, row => row.Label, SystemMonitorMetricView.FromMetric);
+        Apply(new SystemMonitorMetric("CPU", "7%", "source", "busy"));
+        var firstRow = rows.Single();
+        int replacements = 0;
+        var changes = new List<string?>();
+        rows.CollectionChanged += (_, _) => replacements++;
+        firstRow.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        Apply(new SystemMonitorMetric("CPU", "12%", "source", "busy"));
+        Apply(new SystemMonitorMetric("CPU", "12%", "source", "busy"));
+        Require(ReferenceEquals(firstRow, rows.Single()) && changes.SequenceEqual(["Value"]) && replacements == 0,
+            "A new reading must update the existing tile exactly once without rebuilding it");
+        Apply(new SystemMonitorMetric("GPU", "Unavailable", "driver"));
+        Apply();
+        Require(replacements == 2 && rows.Count == 0, "Changed and removed sensors must update their layout");
         var previous = new CpuTicks(20, 50, 30);
         Require(new CpuTicks(50, 90, 50).Since(previous).Value == 50, "Kernel ticks already include idle");
         Require(new CpuTicks(50, 80, 30).Since(previous).Value == 0, "A measured idle CPU must remain zero");

@@ -20,6 +20,8 @@ public sealed partial class WeatherBackdropDX
         public Vector4 Optics;
     }
 
+    private readonly Dictionary<DependencyObject, (bool Visible, Rect Clip)> _ancestorGeometry = new();
+    private Rect _glassViewport;
     private readonly HashSet<Border> _registeredGlassSurfaces = new();
     private readonly HashSet<Border> _nextIndependentRails = new();
     private readonly HashSet<Border> _paintedGlassSurfaces = new();
@@ -55,6 +57,8 @@ public sealed partial class WeatherBackdropDX
             RestoreGlassSurfaceBackings();
             return;
         }
+        _glassViewport = new(0, 0, Panel.ActualWidth, Panel.ActualHeight);
+        _ancestorGeometry.Clear();
         _visibleGlassSurfaces.Clear();
         _nextGlassScrollViewers.Clear();
         foreach (Border border in _registeredGlassSurfaces)
@@ -64,6 +68,8 @@ public sealed partial class WeatherBackdropDX
                 _visibleGlassSurfaces.Add((border, data));
             }
         }
+        // Each pass gets fresh transforms. Sibling cards share ancestor clips for this pass only.
+        _ancestorGeometry.Clear();
         _visibleGlassSurfaces.Sort(static (a, b) =>
         {
             int area = (b.Data.Bounds.Z * b.Data.Bounds.W).CompareTo(a.Data.Bounds.Z * a.Data.Bounds.W);
@@ -128,18 +134,9 @@ public sealed partial class WeatherBackdropDX
         CornerRadius radius = border.CornerRadius;
         if (radius.TopLeft != radius.TopRight || radius.TopLeft != radius.BottomLeft || radius.TopLeft != radius.BottomRight) return false;
 
+        var (shown, clip) = GlassAncestorGeometry(border);
+        if (!shown) return false;
         Rect bounds = border.TransformToVisual(this).TransformBounds(new Rect(0, 0, border.ActualWidth, border.ActualHeight));
-        Rect clip = new(0, 0, Panel.ActualWidth, Panel.ActualHeight);
-        for (DependencyObject? node = border; node is not null; node = VisualTreeHelper.GetParent(node))
-        {
-            if (node is UIElement element && (element.Visibility != Visibility.Visible || element.Opacity <= 0)) return false;
-            if (node is ScrollViewer scroll)
-            {
-                _nextGlassScrollViewers.Add(scroll);
-                Rect viewport = scroll.TransformToVisual(this).TransformBounds(new Rect(0, 0, scroll.ActualWidth, scroll.ActualHeight));
-                clip = IntersectGlassRects(clip, viewport);
-            }
-        }
         Rect visible = IntersectGlassRects(bounds, clip);
         if (visible.Width <= 0 || visible.Height <= 0) return false;
         float width = (float)Panel.ActualWidth, height = (float)Panel.ActualHeight;
@@ -149,6 +146,28 @@ public sealed partial class WeatherBackdropDX
         data.Clip = new((float)clip.X / width, (float)clip.Y / height, (float)clip.Width / width, (float)clip.Height / height);
         data.Optics = new((float)radius.TopLeft / height, (RuntimeHelpers.GetHashCode(border) & 0xFFFF) / 2048f, 0, 0);
         return true;
+    }
+
+    private (bool Visible, Rect Clip) GlassAncestorGeometry(DependencyObject node)
+    {
+        if (_ancestorGeometry.TryGetValue(node, out var cached)) return cached;
+        (bool Visible, Rect Clip) result = (true, _glassViewport);
+        if (node is UIElement element && (element.Visibility != Visibility.Visible || element.Opacity <= 0))
+        {
+            result.Visible = false;
+        }
+        else
+        {
+            if (VisualTreeHelper.GetParent(node) is { } parent) result = GlassAncestorGeometry(parent);
+            if (result.Visible && node is ScrollViewer scroll)
+            {
+                _nextGlassScrollViewers.Add(scroll);
+                var viewport = scroll.TransformToVisual(this).TransformBounds(new Rect(0, 0, scroll.ActualWidth, scroll.ActualHeight));
+                result.Clip = IntersectGlassRects(result.Clip, viewport);
+            }
+        }
+        _ancestorGeometry[node] = result;
+        return result;
     }
 
     private static Rect IntersectGlassRects(Rect a, Rect b)
