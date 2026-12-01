@@ -20,6 +20,15 @@ function Read-ControlState {
     $controls=Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Controls'
     $result['commands']=$controls.Current.ItemStatus
     $result['sample']="$($header.Current.ItemStatus) / $($header.Current.Name) / $($header.Current.HelpText)"
+    $first=Find-ByAutomationId -Root $window -AutomationId 'WorkspaceAction.SystemMonitorControls.Monitoring'
+    $raw=[System.Windows.Automation.TreeWalker]::RawViewWalker
+    $ancestor=$first; $parents=@()
+    for($level=0; $ancestor -and $level -lt 7; $level++) {
+        $state=$ancestor.Current
+        $parents += "$($state.ClassName)/$($state.AutomationId)/$($state.IsEnabled)/$($state.ItemStatus)"
+        $ancestor=$raw.GetParent($ancestor)
+    }
+    $result['ancestors']=$parents
     return ($result | ConvertTo-Json -Compress)
 }
 function Set-Sampling([bool]$Running) {
@@ -127,6 +136,12 @@ try {
 } catch {
     $failure=$_
     $progress=[ordered]@{phase=$phase;completedWindows=$rows;controls=(Read-ControlState);error=$_.Exception.Message}
+    $log=Join-Path $env:LOCALAPPDATA 'SkyBridge/logs/skybridge-win.log'
+    if(Test-Path -LiteralPath $log) {
+        $pattern='(?:0x[0-9A-Fa-f]{8}|(?:System|Microsoft|WinRT)\.[a-zA-Z.]+Exception|(?:Skybridge\.WinClient\.[\w.<>]+)\()'
+        $frames=@(Get-Content -LiteralPath $log -Tail 120 | ForEach-Object { [regex]::Matches($_,$pattern) | ForEach-Object { $_.Value } })
+        $progress['runtimeDiagnostics']=@($frames | Select-Object -Unique)
+    }
     $progress | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 -LiteralPath ([IO.Path]::ChangeExtension($OutputPath,'failure.json'))
     throw
 } finally {
