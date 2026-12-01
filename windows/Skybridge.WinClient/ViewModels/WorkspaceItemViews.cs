@@ -414,6 +414,11 @@ public sealed record WorkspaceActionItemView(
     string AutomationId,
     ICommand? Command = null)
 {
+    // The monitor's three real commands own their live CanExecute gates. The local
+    // Button.IsEnabled input must not latch their last disabled transition in WinUI.
+    public bool CommandControlsAvailability { get; init; }
+    public bool AllowsButtonInput => CommandControlsAvailability ? Command is not null : IsEnabled;
+
     public static WorkspaceActionItemView FromItem(
         WorkspaceActionSurface surface,
         WorkspaceActionItem item,
@@ -427,7 +432,7 @@ public sealed record WorkspaceActionItemView(
             isEnabled ?? item.IsEnabled,
             detail ?? item.Detail,
             BuildAutomationId(surface, item.Key),
-            command);
+            command) { CommandControlsAvailability = surface == WorkspaceActionSurface.SystemMonitorControls };
 
     private static string BuildAutomationId(
         WorkspaceActionSurface surface,

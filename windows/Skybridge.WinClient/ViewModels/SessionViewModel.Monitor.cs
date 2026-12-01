@@ -15,9 +15,16 @@ public sealed partial class SessionViewModel
     public string MonitorSignal => (_monitorPoll.IsSampling ? "running/" : "stopped/") +
         _monitorSampleNumber.ToString(CultureInfo.InvariantCulture);
 
-    public string MonitorControlsStatus =>
-        $"visible={_monitorVisible} selected={IsSystemMonitorSelected} busy={IsBusy} " +
-        $"canStart={StartSystemMonitoringCommand.CanExecute(null)} canStop={StopSystemMonitoringCommand.CanExecute(null)}";
+    private void TraceMonitorCommandState(string operation)
+    {
+        if (_disposed || !IsSystemMonitorSelected) return;
+        var start = SystemMonitorActions.FirstOrDefault(item => item.Key == "Monitoring");
+        var stop = SystemMonitorActions.FirstOrDefault(item => item.Key == "StopMonitoring");
+        WindowsRuntimeLog.Write(WindowsLogLevel.Info, "monitor-controls",
+            $"event={operation} visible={_monitorVisible} busy={IsBusy} active={_monitorPoll.IsSampling} " +
+            $"commandStart={StartSystemMonitoringCommand.CanExecute(null)} commandStop={StopSystemMonitoringCommand.CanExecute(null)} " +
+            $"catalogStart={start?.IsEnabled} catalogStop={stop?.IsEnabled}");
+    }
 
     private TimeSpan MonitorInterval => TimeSpan.FromSeconds(Math.Clamp(Settings.SystemMonitorRefreshInterval, 0.5, 60));
     private bool WantsMonitor => !_disposed && _monitorVisible && IsSystemMonitorSelected && (_manualMonitor ?? Settings.EnableAutoRefresh);
@@ -26,7 +33,6 @@ public sealed partial class SessionViewModel
     {
         if (_monitorVisible == visible) return;
         _monitorVisible = visible;
-        OnPropertyChanged(nameof(MonitorControlsStatus));
         UpdateMonitorPresentation();
     }
 
@@ -75,10 +81,10 @@ public sealed partial class SessionViewModel
     {
         if (_disposed) return;
         OnPropertyChanged(nameof(IsSystemMonitoring));
-        OnPropertyChanged(nameof(MonitorControlsStatus));
         OnPropertyChanged(nameof(MonitorModeText));
         OnPropertyChanged(nameof(MonitorSignal));
         _workspaceShellRefreshCoordinator.RefreshCommandStates();
+        TraceMonitorCommandState("sampler");
         if (!_monitorPoll.IsSampling)
         {
             for (int i = 0; i < SystemMonitorIndicators.Count; i++)

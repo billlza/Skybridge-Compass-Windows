@@ -181,7 +181,7 @@
                 AutomationProperties.AutomationId="{Binding AutomationId}"
                 AutomationProperties.Name="{Binding Title}"
                 Command="{Binding Command}"
-                IsEnabled="{Binding IsEnabled}"
+                IsEnabled="{Binding AllowsButtonInput}"
                 Width="44"
                 Height="36"
                 MinWidth="44"
@@ -3521,8 +3521,6 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <ItemsControl Grid.Column="1"
-                                    AutomationProperties.AutomationId="Skybridge.Monitor.Controls"
-                                    AutomationProperties.ItemStatus="{Binding MonitorControlsStatus}"
                                     ItemsSource="{Binding SystemMonitorActions}"
                                     ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
                                     ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />

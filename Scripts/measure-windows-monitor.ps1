@@ -17,8 +17,6 @@ function Read-ControlState {
         $result[$key]=if ($null -eq $node) { 'missing' } else { "enabled=$($node.Current.IsEnabled) offscreen=$($node.Current.IsOffscreen)" }
     }
     $header=Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Sample'
-    $controls=Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Controls'
-    $result['commands']=$controls.Current.ItemStatus
     $result['sample']="$($header.Current.ItemStatus) / $($header.Current.Name) / $($header.Current.HelpText)"
     $first=Find-ByAutomationId -Root $window -AutomationId 'WorkspaceAction.SystemMonitorControls.Monitoring'
     $raw=[System.Windows.Automation.TreeWalker]::RawViewWalker
@@ -51,6 +49,13 @@ function Set-Sampling([bool]$Running) {
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "The native monitor did not change state after $action during $phase. $(Read-ControlState)"
 }
+function Assert-SamplingActions([bool]$Running) {
+    $start=Find-ByAutomationId -Root $window -AutomationId 'WorkspaceAction.SystemMonitorControls.Monitoring'
+    $stop=Find-ByAutomationId -Root $window -AutomationId 'WorkspaceAction.SystemMonitorControls.StopMonitoring'
+    if (!$start -or !$stop -or $start.Current.IsEnabled -eq $Running -or $stop.Current.IsEnabled -ne $Running) {
+        throw "The visible Start and Stop commands disagree with active=$Running during $phase. $(Read-ControlState)"
+    }
+}
 function Median([double[]]$Values) {
     if (!$Values.Count) { throw 'Cannot summarize an empty window.' }
     $sorted=@($Values | Sort-Object); $mid=[int][Math]::Floor($sorted.Count/2)
@@ -58,6 +63,7 @@ function Median([double[]]$Values) {
     return ($sorted[$mid-1]+$sorted[$mid])/2.0
 }
 function Observe-Process([bool]$Running, [int]$Seconds) {
+    Assert-SamplingActions $Running
     $start=Read-Signal
     if ($start.Running -ne $Running) { throw 'Monitor state changed before a measurement.' }
     $privateSamples=@(); $workingSamples=@()
@@ -141,6 +147,9 @@ try {
         $pattern='(?:0x[0-9A-Fa-f]{8}|(?:System|Microsoft|WinRT)\.[a-zA-Z.]+Exception|(?:Skybridge\.WinClient\.[\w.<>]+)\()'
         $frames=@(Get-Content -LiteralPath $log -Tail 120 | ForEach-Object { [regex]::Matches($_,$pattern) | ForEach-Object { $_.Value } })
         $progress['runtimeDiagnostics']=@($frames | Select-Object -Unique)
+        $progress['monitorTransitions']=@(Get-Content -LiteralPath $log -Tail 140 | ForEach-Object {
+            if ($_ -match 'event=(?:sampler|workspace) visible=(?:True|False) busy=(?:True|False) active=(?:True|False) commandStart=(?:True|False) commandStop=(?:True|False) catalogStart=(?:True|False) catalogStop=(?:True|False)') { $Matches[0] }
+        })
     }
     $progress | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 -LiteralPath ([IO.Path]::ChangeExtension($OutputPath,'failure.json'))
     throw

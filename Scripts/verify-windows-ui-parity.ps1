@@ -1214,6 +1214,9 @@ foreach ($actionBinding in @(
     Assert-ActionItemsControlResources -Text $mainWindow -Binding $actionBinding -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 }
 
+$iconAction = [regex]::Match($mainWindow, '(?s)<DataTemplate x:Key="WorkspaceActionButtonTemplate">(.+?)</DataTemplate>').Groups[1].Value
+Assert-Contains -Text $iconAction -Needle 'Command="{Binding Command}"' -Message "Workspace buttons must execute their gated command."
+Assert-Contains -Text $iconAction -Needle 'IsEnabled="{Binding AllowsButtonInput}"' -Message "Workspace buttons must respect local availability and the live command."
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "FileTransferActions" -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "SessionControlActions" -ItemsPanel "SessionWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 

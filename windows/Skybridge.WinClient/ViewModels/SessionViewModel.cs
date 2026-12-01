@@ -1633,7 +1633,6 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             if (SetField(ref _selectedFeature, value))
             {
                 _workspaceShellRefreshCoordinator.RefreshSelectedFeatureState();
-                OnPropertyChanged(nameof(MonitorControlsStatus));
                 StartUsbScanOnFirstVisit();
                 UpdateMonitorPresentation();
             }
@@ -1879,7 +1878,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             if (SetField(ref _isBusy, value))
             {
                 _workspaceShellRefreshCoordinator.RefreshShellRuntimeState();
-                OnPropertyChanged(nameof(MonitorControlsStatus));
+                TraceMonitorCommandState("workspace");
                 if (!value) StartUsbScanOnFirstVisit();
             }
         }

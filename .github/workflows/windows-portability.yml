@@ -257,32 +257,3 @@ jobs:
           path: artifacts/desktop-layout/
           if-no-files-found: error
           retention-days: 14
-
-  monitor-control-diagnosis:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    permissions:
-      contents: read
-      actions: read
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Inspect the previously measured Release after its first stop
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $bundle=Join-Path $env:RUNNER_TEMP 'previous-monitor'
-          gh run download 46569601999 --name skybridge-windows-x64-qperiapt-0.2.0 --dir $bundle
-          if ($LASTEXITCODE) { throw 'Failed to download the previous Release.' }
-          $assembly=Join-Path $bundle 'Skybridge.WinClient.dll'
-          $hash=(Get-FileHash $assembly).Hash.ToLowerInvariant()
-          if ($hash -ne '1a0237d43fa800453485782ec5e9137a3b77f07c2782e17e1f1621bf0e6f0a86') { throw 'Prior Release has the wrong assembly digest.' }
-          New-Item -ItemType Directory -Force artifacts/monitor-diagnosis | Out-Null
-          .\Scripts\desktop-layout\capture.ps1 -ClientPath (Join-Path $bundle 'Skybridge.WinClient.exe') -Directory "$env:RUNNER_TEMP/monitor-capture" -MonitorReport artifacts/monitor-diagnosis/measurement.json
-      - if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: prior-monitor-controls
-          path: artifacts/monitor-diagnosis/
-          if-no-files-found: error
