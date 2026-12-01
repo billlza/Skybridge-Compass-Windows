@@ -36,6 +36,56 @@ internal static class HardwareMonitorTests
         return Task.CompletedTask;
     }
 
+
+    internal static async Task SessionBoundaries()
+    {
+        var client = new DelayedMonitor();
+        var publication = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int count = 0;
+        var session = new MonitorPollingSession(client, _ => { Interlocked.Increment(ref count); publication.TrySetResult(); },
+            () => { }, error => throw new InvalidOperationException("Unexpected polling error", error));
+        var interval = TimeSpan.FromHours(1);
+        await session.Configure(true, interval);
+        await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var stop = session.Configure(false, interval);
+        Require(!stop.IsCompleted, "Stop completed while a Windows read was still in flight");
+        client.Finish();
+        await stop.WaitAsync(TimeSpan.FromSeconds(5));
+        Require(count == 0 && !session.IsSampling && client.Stops == 1, "The stopped window published an old sample");
+        client.Arm();
+        await session.Configure(true, interval);
+        await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        client.Finish();
+        await publication.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await session.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Require(count == 1 && client.Starts == 2 && client.Stops == 2 && !session.IsSampling, "Restart did not own exactly one fresh sampling session");
+    }
+
+    // A controlled in-flight read exercises cancellation. NativeAsync and the GUI benchmark use Windows hardware APIs.
+    private sealed class DelayedMonitor : ISystemMonitorWorkspaceClient
+    {
+        private TaskCompletionSource<SystemMonitorWorkspaceSnapshot> _pending = NewPending();
+        public TaskCompletionSource Entered { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Starts, Stops;
+        private static TaskCompletionSource<SystemMonitorWorkspaceSnapshot> NewPending() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Arm() { Entered = new(TaskCreationOptions.RunContinuationsAsynchronously); _pending = NewPending(); }
+        public void Finish() => _pending.SetResult(new(DateTimeOffset.UtcNow, [], [], [], []));
+        public Task<SystemMonitorWorkspaceSnapshot> BuildReadOnlySnapshotAsync() { Entered.TrySetResult(); return _pending.Task; }
+        public bool CanStartMonitoring() => Starts == Stops;
+        public bool CanStopMonitoring() => Starts != Stops;
+        public Task<SystemMonitorWorkspaceActionResult> BuildStartMonitoringActionAsync() { Starts++; return Task.FromResult(new SystemMonitorWorkspaceActionResult("Started","Started")); }
+        public Task<SystemMonitorWorkspaceActionResult> BuildStopMonitoringActionAsync() { Stops++; return Task.FromResult(new SystemMonitorWorkspaceActionResult("Stopped","Stopped")); }
+        public string BuildInitialStatus() => throw new NotSupportedException();
+        public string BuildPendingStatus() => throw new NotSupportedException();
+        public string BuildCompletedStatus(SystemMonitorWorkspaceSnapshot snapshot) => throw new NotSupportedException();
+        public string BuildCompletedStatusMessage() => throw new NotSupportedException();
+        public bool CanEnableAdvancedMonitoring() => false;
+        public string BuildStartMonitoringPendingStatus() => throw new NotSupportedException();
+        public string BuildStopMonitoringPendingStatus() => throw new NotSupportedException();
+        public string BuildAdvancedMonitoringPendingStatus() => throw new NotSupportedException();
+        public Task<SystemMonitorWorkspaceActionResult> BuildAdvancedMonitoringActionAsync() => throw new NotSupportedException();
+    }
+
     internal static async Task NativeAsync(string output)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows native counters are required.");

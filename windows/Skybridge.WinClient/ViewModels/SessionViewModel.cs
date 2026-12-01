@@ -819,7 +819,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         // System-Performance panel AND the System Monitor screen show real Memory/Disk/
         // Network/Health telemetry immediately, instead of empty sections. This is a
         // one-shot sample (no "start monitoring" needed); honest values, never faked.
-        RefreshSystemMonitorCommand.Execute(null);
+        PrimeDashboardMonitor();
         // Kick the first File Transfer read-only snapshot on startup so the File Transfer
         // screen shows the real transport/channel plan, queue, history, and security
         // facts immediately instead of empty Queue/History/Security sections (the screen

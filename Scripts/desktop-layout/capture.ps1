@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$ClientPath,
     [Parameter(Mandatory)][string]$Directory,
+    [string]$MonitorReport,
     [switch]$HistoryCounterexample
 )
 $ErrorActionPreference = 'Stop'
@@ -210,7 +211,9 @@ try {
     if ($initialBounds.Width -lt 1500 -or $initialBounds.Height -lt 890) {
         Set-DisplayResolution -Width 1600 -Height 900 -Force -ErrorAction Stop | Out-Null
     }
-    @{SchemaVersion=1;BackgroundTheme='custom';CustomBackgroundPath=$wallpaper;AppearanceMode='dark';EnableRealTimeWeather=$false;Language='zh-Hans'} | ConvertTo-Json | Set-Content $settings
+    $captureSettings=@{SchemaVersion=1;BackgroundTheme='custom';CustomBackgroundPath=$wallpaper;AppearanceMode='dark';EnableRealTimeWeather=$false;Language='zh-Hans'}
+    if ($MonitorReport) { $captureSettings.EnableAutoRefresh=$false; $captureSettings.SystemMonitorRefreshInterval=1.0 }
+    $captureSettings | ConvertTo-Json | Set-Content $settings
     $initialForeground = [DesktopCaptureWindow]::Owner([DesktopCaptureWindow]::GetForegroundWindow())
     Assert-True ($initialForeground -ne 'PickerHost/Shell_SystemDialog') 'A system picker predated this capture.'
     $proc = Start-Process -FilePath $client -WorkingDirectory (Split-Path $client) -PassThru
@@ -251,6 +254,12 @@ try {
 
     Activate-TestWindow -Window $window
     [void](New-Item -ItemType Directory -Force $Directory)
+    if ($MonitorReport) {
+        Restore-TestWindow -Window $window
+        Set-TestWindowLogicalSize -Window $window -Width 1280 -Height 772
+        & (Join-Path $PSScriptRoot '../measure-windows-monitor.ps1') -ProcessId $proc.Id -OutputPath $MonitorReport
+        return
+    }
     $assembly=Join-Path (Split-Path $client) 'Skybridge.WinClient.dll'
     $bundle = Split-Path $client
     $assets = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Where-Object {

@@ -305,7 +305,8 @@ if (args is ["--monitor-native", var monitorOutput])
 if (args.SequenceEqual(["--monitor-contracts"]))
 {
     await HardwareMonitorTests.Calculations();
-    Console.WriteLine("Monitor calculation contracts passed");
+    await HardwareMonitorTests.SessionBoundaries();
+    Console.WriteLine("Monitor calculation and lifecycle contracts passed");
     return;
 }
 
@@ -330,6 +331,7 @@ if (args.Length != 0 && !args.SequenceEqual(["--audio-account"]))
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("Windows hardware monitor counters and sensor identity", HardwareMonitorTests.Calculations),
+    ("Windows monitor drains an in-flight read and resumes with a fresh session", HardwareMonitorTests.SessionBoundaries),
     ("network telemetry HTTP and response boundaries", NetworkTelemetryTests.ProbeBoundariesAsync),
     ("network proxy display resolves DIRECT and explicit proxy routes", NetworkTelemetryTests.ProxyResolutionAsync),
     ("network telemetry independent sampling and cancellation", NetworkTelemetryTests.IndependentSamplingAsync),

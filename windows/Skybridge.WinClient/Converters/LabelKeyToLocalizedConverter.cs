@@ -70,6 +70,7 @@ public sealed class LabelKeyToLocalizedConverter : IValueConverter
             ["Windows could not read system CPU times"] = "MonitorReadWindowsCouldNotReadSystemCpuTimes",
             ["Sampling..."] = "MonitorReadSampling",
             ["Unavailable"] = "MonitorReadUnavailable",
+            ["Windows returned no sensor data"] = "MonitorReadNoSensorData",
             ["Sending"] = "FileTransferLiveSendingState",
             ["Receiving"] = "FileTransferLiveReceivingState",
             ["Sent"] = "FileTransferLiveSent",
@@ -77,6 +78,8 @@ public sealed class LabelKeyToLocalizedConverter : IValueConverter
             ["Failed"] = "FileTransferLiveFailed",
             // Indicator labels (SystemMonitorIndicators).
             ["Health"] = "SysMonLabel.Health",
+            ["Live hardware monitoring is paused"] = "MonitorHardwarePausedReason",
+            ["Paused"] = "MonitorHardwarePausedValue",
             ["Monitoring"] = "SysMonLabel.Monitoring",
             ["Advanced"] = "SysMonLabel.Advanced",
             ["Thermal"] = "SysMonLabel.Thermal",

@@ -1993,4 +1993,7 @@
   <data name="MonitorReadWindowsCouldNotReadSystemCpuTimes" xml:space="preserve"><value>CPU カウンターを読み取れません</value></data>
   <data name="MonitorReadSampling" xml:space="preserve"><value>サンプリング中…</value></data>
   <data name="MonitorReadUnavailable" xml:space="preserve"><value>取得不可</value></data>
+  <data name="MonitorHardwarePausedReason" xml:space="preserve"><value>ハードウェアの測定は一時停止中です</value></data>
+  <data name="MonitorHardwarePausedValue" xml:space="preserve"><value>一時停止</value></data>
+  <data name="MonitorReadNoSensorData" xml:space="preserve"><value>センサーデータがありません</value></data>
 </root>

@@ -2038,4 +2038,7 @@
   <data name="MonitorReadWindowsCouldNotReadSystemCpuTimes" xml:space="preserve"><value>Windows could not read system CPU times</value></data>
   <data name="MonitorReadSampling" xml:space="preserve"><value>Sampling...</value></data>
   <data name="MonitorReadUnavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="MonitorHardwarePausedReason" xml:space="preserve"><value>Live hardware monitoring is paused</value></data>
+  <data name="MonitorHardwarePausedValue" xml:space="preserve"><value>Paused</value></data>
+  <data name="MonitorReadNoSensorData" xml:space="preserve"><value>Windows returned no sensor data</value></data>
 </root>

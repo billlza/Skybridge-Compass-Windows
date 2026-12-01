@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Skybridge.WinClient.Services;
 
-internal enum MonitorReadState { Measured, Sampling, Unavailable }
+internal enum MonitorReadState { Measured, Sampling, Unavailable, Paused }
 
 internal readonly record struct MonitorReading(
     string Source, MonitorReadState State, double? Value, string Explanation, uint? NativeError = null)
@@ -19,6 +19,7 @@ internal readonly record struct MonitorReading(
     {
         MonitorReadState.Measured => Value!.Value.ToString("0.0", CultureInfo.CurrentCulture) + unit,
         MonitorReadState.Sampling => "Sampling...",
+        MonitorReadState.Paused => "Paused",
         _ => "Unavailable"
     };
     public string Detail => $"{Source} · {Explanation}" + (NativeError is uint code ? $" (0x{code:X8})" : "");
@@ -30,6 +31,10 @@ internal readonly record struct EngineLoad(PhysicalGpu Gpu, double Percent);
 internal readonly record struct MonitorHardwareSnapshot(
     MonitorReading Cpu, MonitorReading Gpu, MonitorReading GpuTemperature, MonitorReading FirmwareTemperature)
 {
+    private static MonitorReading Idle(string source) => new(source, MonitorReadState.Paused, null, "Live hardware monitoring is paused");
+    internal static MonitorHardwareSnapshot Paused => new(Idle(CpuTicks.Source), Idle(MonitorCounters.Gpu),
+        Idle(MonitorCounters.GpuTemp), Idle(MonitorCounters.Zone));
+
     // A firmware zone is a distinct sensor. Keep the failed GPU temperature in the details.
     public MonitorReading Temperature => GpuTemperature.State == MonitorReadState.Measured
         || FirmwareTemperature.State != MonitorReadState.Measured ? GpuTemperature : FirmwareTemperature;
@@ -81,7 +86,7 @@ internal static class MonitorCounters
         foreach (var (engine, percent) in totals)
         {
             // Independent process counters may overlap slightly at the sampling boundary.
-            if (!double.IsFinite(percent) || percent < 0 || percent > 101) continue;
+            if (!double.IsFinite(percent) || percent < 0 || percent > 101) return null;
             double value = Math.Min(100, percent);
             if (!result.HasValue || value > result.Value.Percent ||
                 (value == result.Value.Percent && (engine.Gpu.Luid < result.Value.Gpu.Luid ||

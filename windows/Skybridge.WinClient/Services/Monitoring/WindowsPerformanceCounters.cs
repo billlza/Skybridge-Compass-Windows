@@ -16,7 +16,6 @@ internal sealed class WindowsPerformanceCounters : IDisposable
     private uint _capacity;
     private uint _samples;
     private readonly Dictionary<GpuEngine, double> _engines = new();
-    private readonly HashSet<GpuEngine> _incomplete = new();
 
     public WindowsPerformanceCounters(bool groupCpu)
     {
@@ -62,7 +61,7 @@ internal sealed class WindowsPerformanceCounters : IDisposable
         error = ReadArray(_gpu, out uint count);
         if (error != 0) return (Failure(source, error), null);
         _engines.Clear();
-        _incomplete.Clear();
+        bool incomplete = false;
         uint invalid = 0;
         for (int i = 0; i < count; i++)
         {
@@ -71,7 +70,7 @@ internal sealed class WindowsPerformanceCounters : IDisposable
                 continue;
             if (item.Value.Status > 1 || !double.IsFinite(item.Value.Number) || item.Value.Number is < 0 or > 100)
             {
-                _incomplete.Add(engine);
+                incomplete = true;
                 invalid = item.Value.Status;
                 continue;
             }
@@ -80,8 +79,8 @@ internal sealed class WindowsPerformanceCounters : IDisposable
         }
         // An invalid process counter makes its whole engine incomplete. Do not turn
         // a partially observed adapter into a lower device-wide utilization.
-        if (_incomplete.Count > 0)
-            return (MonitorReading.Missing(source, "Windows returned incomplete GPU engine counters", invalid), null);
+        if (incomplete)
+            return (MonitorReading.Missing(source, "Windows returned incomplete GPU engine counters", invalid == 0 ? null : invalid), null);
         if (MonitorCounters.Busiest(_engines) is not { } busy)
             return (MonitorReading.Missing(source, "No usable hardware GPU engine counter was reported"), null);
         return (MonitorReading.Measured(source, busy.Percent, $"{adapters[busy.Gpu.Luid]} · GPU {busy.Gpu.Index}"), busy.Gpu);
@@ -134,8 +133,9 @@ internal sealed class WindowsPerformanceCounters : IDisposable
     internal static MonitorReading Failure(string source, uint code) => MonitorReading.Missing(source, code switch
     {
         5 or 0x80070005 or 0xC0000BDB => "Windows denied sensor access",
-        0xC0000BB8 or 0xC0000BB9 or 0xC0000BBF => "The Windows performance counter is not installed",
-        0x800007D1 or 0x800007D5 => "Windows reports no instances for this sensor",
+        0xC0000BB8 or 0xC0000BB9 => "The Windows performance counter is not installed",
+        0x800007D1 => "Windows reports no instances for this sensor",
+        0x800007D5 => "Windows returned no sensor data",
         0xC0000BC6 or 0xC0000BBA => "Windows returned invalid counter data",
         _ => "Windows could not read this performance counter"
     }, code);

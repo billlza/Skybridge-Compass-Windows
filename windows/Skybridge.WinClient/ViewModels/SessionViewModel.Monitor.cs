@@ -43,6 +43,17 @@ public sealed partial class SessionViewModel
                                  : SystemMonitorWorkspaceClient.BuildDefaultStopMonitoringActionResult());
     }
 
+    private async void PrimeDashboardMonitor()
+    {
+        try
+        {
+            var snapshot = await _systemMonitorClient.BuildDashboardSnapshotAsync();
+            if (!_disposed && !_monitorPoll.IsSampling && _monitorSampleNumber == 0)
+                _readOnlyWorkspaceSnapshotHandlers.ApplySystemMonitor(snapshot);
+        }
+        catch (Exception error) { ReportMonitorFailure(error); }
+    }
+
     private void PublishMonitorSample(SystemMonitorWorkspaceSnapshot snapshot)
     {
         if (_disposed) return;

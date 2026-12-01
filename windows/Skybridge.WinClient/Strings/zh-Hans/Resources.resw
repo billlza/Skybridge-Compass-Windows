@@ -1993,4 +1993,7 @@
   <data name="MonitorReadWindowsCouldNotReadSystemCpuTimes" xml:space="preserve"><value>系统未能读取 CPU 计数</value></data>
   <data name="MonitorReadSampling" xml:space="preserve"><value>采样中…</value></data>
   <data name="MonitorReadUnavailable" xml:space="preserve"><value>不可用</value></data>
+  <data name="MonitorHardwarePausedReason" xml:space="preserve"><value>实时硬件采样已暂停</value></data>
+  <data name="MonitorHardwarePausedValue" xml:space="preserve"><value>已暂停</value></data>
+  <data name="MonitorReadNoSensorData" xml:space="preserve"><value>系统未返回传感器数据</value></data>
 </root>

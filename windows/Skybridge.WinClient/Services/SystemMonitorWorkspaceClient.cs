@@ -32,6 +32,7 @@ public interface ISystemMonitorWorkspaceClient
     string BuildAdvancedMonitoringPendingStatus();
 
     Task<SystemMonitorWorkspaceSnapshot> BuildReadOnlySnapshotAsync();
+    Task<SystemMonitorWorkspaceSnapshot> BuildDashboardSnapshotAsync() => BuildReadOnlySnapshotAsync();
 
     Task<SystemMonitorWorkspaceActionResult> BuildStartMonitoringActionAsync();
 
@@ -231,7 +232,10 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
     public static SystemMonitorWorkspaceActionResult BuildAdvancedMonitoringEnabledActionResult() =>
         new(DefaultAdvancedMonitoringEnabledStatus, DefaultAdvancedMonitoringEnabledMessage);
 
-    public Task<SystemMonitorWorkspaceSnapshot> BuildReadOnlySnapshotAsync()
+    public Task<SystemMonitorWorkspaceSnapshot> BuildDashboardSnapshotAsync() => BuildSnapshotAsync(readHardware: false);
+    public Task<SystemMonitorWorkspaceSnapshot> BuildReadOnlySnapshotAsync() => BuildSnapshotAsync(readHardware: true);
+
+    private Task<SystemMonitorWorkspaceSnapshot> BuildSnapshotAsync(bool readHardware)
     {
         return Task.Run(() =>
         {
@@ -253,14 +257,15 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
             var diskPercent = drive is null || drive.TotalSize == 0
                 ? 0
                 : ClampPercent((double)(drive.TotalSize - drive.AvailableFreeSpace) / drive.TotalSize * 100);
-            var activeNetworkCount = NetworkInterface.GetAllNetworkInterfaces()
+            var adapters = NetworkInterface.GetAllNetworkInterfaces();
+            var activeNetworkCount = adapters
                 .Count(adapter =>
                     adapter.OperationalStatus == OperationalStatus.Up
                     && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback);
-            var bandwidth = CaptureBandwidthSample();
+            var bandwidth = CaptureBandwidthSample(adapters);
             var overallHealth = CalculateHealth(memoryPercent, diskPercent, activeNetworkCount);
 
-            var readings = ReadHardware();
+            var readings = readHardware ? ReadHardware() : MonitorHardwareSnapshot.Paused;
             var cpu = SystemMonitorMetric.Sensor("CPU", readings.Cpu, "%", "System CPU busy time");
             var gpu = SystemMonitorMetric.Sensor("GPU", readings.Gpu, "%", "Busiest hardware GPU engine");
             var gpuTemperature = SystemMonitorMetric.Sensor("GPU temperature", readings.GpuTemperature, " °C", "Graphics adapter sensor");
@@ -416,11 +421,11 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
     // since the previous snapshot by the elapsed wall-clock seconds to get bits/s -> Mbps.
     // No helper, no elevation. The first call has no baseline, so it honestly reports a
     // "Sampling..." placeholder rather than fabricating a rate.
-    private BandwidthSample CaptureBandwidthSample()
+    private BandwidthSample CaptureBandwidthSample(NetworkInterface[] adapters)
     {
         long totalBytes = 0;
         var counterAvailable = false;
-        foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+        foreach (var adapter in adapters)
         {
             if (adapter.OperationalStatus != OperationalStatus.Up
                 || adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
