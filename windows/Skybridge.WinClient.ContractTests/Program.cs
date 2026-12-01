@@ -306,6 +306,7 @@ if (args.SequenceEqual(["--monitor-contracts"]))
 {
     await HardwareMonitorTests.Calculations();
     await HardwareMonitorTests.SessionBoundaries();
+    await VerifyMonitorDiscoveryOverlapAsync();
     Console.WriteLine("Monitor calculation and lifecycle contracts passed");
     return;
 }
@@ -330,6 +331,7 @@ if (args.Length != 0 && !args.SequenceEqual(["--audio-account"]))
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("Scheduled discovery preserves monitor input and exclusive foreground gates", VerifyMonitorDiscoveryOverlapAsync),
     ("Windows hardware monitor counters and sensor identity", HardwareMonitorTests.Calculations),
     ("Windows monitor drains an in-flight read and resumes with a fresh session", HardwareMonitorTests.SessionBoundaries),
     ("network telemetry HTTP and response boundaries", NetworkTelemetryTests.ProbeBoundariesAsync),
@@ -3807,6 +3809,37 @@ static string FindRepositoryRoot()
     }
 
     throw new DirectoryNotFoundException("Could not locate the Skybridge-Compass repository root.");
+}
+
+static async Task VerifyMonitorDiscoveryOverlapAsync()
+{
+    var coordinator = BuildBusyCoordinator(out _, out _);
+    var releaseScan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var releaseMonitor = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var scan = coordinator.RunScheduledDiscoveryAsync(() => releaseScan.Task);
+    if (!coordinator.ScheduledDiscoveryActive || coordinator.MonitorIsBusy) throw new Exception("Background discovery blocked monitoring");
+    var monitor = coordinator.RunAsync(WorkspaceErrorScope.SystemMonitor, () => releaseMonitor.Task);
+    int unwanted = 0;
+    Task Unexpected() { unwanted++; return Task.CompletedTask; }
+    await coordinator.RunAsync(WorkspaceErrorScope.SystemMonitor, Unexpected);
+    await coordinator.RunAsync(WorkspaceErrorScope.FileTransfer, Unexpected);
+    if (!coordinator.MonitorIsBusy || !coordinator.ScheduledDiscoveryActive || unwanted != 0)
+        throw new Exception("A duplicate monitor operation or a transfer entered during the scan");
+    releaseMonitor.SetResult();
+    await monitor;
+    int allowed = 0;
+    await coordinator.RunAsync(WorkspaceErrorScope.SystemMonitor, () => { allowed++; return Task.CompletedTask; });
+    if (allowed != 1 || !coordinator.ScheduledDiscoveryActive) throw new Exception("Restart interrupted the original scan");
+    releaseScan.SetResult();
+    await scan;
+    var releaseForeground = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var foreground = coordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery, () => releaseForeground.Task);
+    await coordinator.RunAsync(WorkspaceErrorScope.SystemMonitor, Unexpected);
+    if (!coordinator.MonitorIsBusy || coordinator.ScheduledDiscoveryActive || unwanted != 0)
+        throw new Exception("Foreground discovery lost its exclusive command gate");
+    releaseForeground.SetResult();
+    await foreground;
+    if (coordinator.MonitorIsBusy) throw new Exception("Monitor admission never reopened");
 }
 
 static WorkspaceBusyCoordinator BuildBusyCoordinator(

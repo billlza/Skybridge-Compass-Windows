@@ -668,6 +668,13 @@ AssertEqual(true, systemMonitorReadyAvailability.CanRefreshSystemMonitor(), "sys
 AssertEqual(true, systemMonitorReadyAvailability.CanStartSystemMonitoring(), "system monitor WorkspaceCommandAvailability.Monitoring");
 AssertEqual(true, systemMonitorReadyAvailability.CanStopSystemMonitoring(), "system monitor WorkspaceCommandAvailability.StopMonitoring");
 AssertEqual(true, systemMonitorReadyAvailability.CanEnableAdvancedSystemMonitoring(), "system monitor WorkspaceCommandAvailability.AdvancedMonitoring");
+var scanInBackground = systemMonitorReadyState with { IsBusy = true, MonitorBusy = false };
+var scanningGates = coordinator.BuildActionGateSnapshot(scanInBackground);
+AssertEqual(true, scanningGates.CanRefreshSystemMonitor, "background scan allows local refresh");
+AssertEqual(true, scanningGates.CanStartSystemMonitoring, "background scan allows local start");
+AssertEqual(false, scanningGates.CanRefreshFileTransfer, "background scan retains transfer admission");
+AssertEqual(false, coordinator.BuildActionGateSnapshot(scanInBackground with { MonitorBusy = true }).CanStartSystemMonitoring, "monitor transitions remain exclusive");
+AssertEqual(false, coordinator.BuildActionGateSnapshot(systemMonitorReadyState with { IsBusy = true }).CanStartSystemMonitoring, "exclusive foreground operation still blocks start");
 var systemMonitorReadyGates = coordinator.BuildActionGateSnapshot(systemMonitorReadyState);
 AssertEqual(true, systemMonitorReadyGates.CanRefreshSystemMonitor, "system monitor action gate Refresh");
 AssertEqual(true, systemMonitorReadyGates.CanStartSystemMonitoring, "system monitor action gate Monitoring");

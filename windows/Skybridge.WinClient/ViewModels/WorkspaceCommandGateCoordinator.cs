@@ -201,7 +201,8 @@ internal sealed class WorkspaceCommandGateCoordinator
                 && BuildRemoteDesktopProductActionGate(state).IsReady);
 
     public bool CanRefreshSystemMonitor(WorkspaceCommandGateState state) =>
-        CanUseSelectedWorkspaceFeature(state, FeatureEntryId.SystemMonitor);
+        _workspaceCommandStateClient.CanUseWorkspaceFeature(state.MonitorBusy ?? state.IsBusy,
+            IsFeatureSelected(state.SelectedFeature, FeatureEntryId.SystemMonitor));
 
     public bool CanStartSystemMonitoring(WorkspaceCommandGateState state) =>
         CanUseSystemMonitorAction(
@@ -314,7 +315,7 @@ internal sealed class WorkspaceCommandGateCoordinator
                 CanRestoreDefaults(state),
                 CanResetMonitorData(state),
                 CanRunCoreDiagnostics(state),
-                CanStopDiscoveryBrowser(state)));
+                CanStopDiscoveryBrowser(state))) with { CanRefreshSystemMonitor = CanRefreshSystemMonitor(state) };
     }
 
     private bool CanUseDeviceDiscoveryAction(
@@ -353,7 +354,7 @@ internal sealed class WorkspaceCommandGateCoordinator
         WorkspaceCommandGateState state,
         bool readiness) =>
         _workspaceCommandStateClient.CanUseSystemMonitorAction(
-            state.IsBusy,
+            state.MonitorBusy ?? state.IsBusy,
             IsFeatureSelected(state.SelectedFeature, FeatureEntryId.SystemMonitor),
             readiness);
 
@@ -391,4 +392,7 @@ internal sealed record WorkspaceCommandGateState(
     string DiscoveryService,
     string DiscoveryTxtRecord,
     string PairingConnectionCode,
-    ConnectionWorkspaceValidatedState ValidatedState);
+    ConnectionWorkspaceValidatedState ValidatedState)
+{
+    public bool? MonitorBusy { get; init; }
+}

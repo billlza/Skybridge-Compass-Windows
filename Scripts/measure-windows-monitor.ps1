@@ -132,10 +132,13 @@ try {
     $budget=@{cpuOneCorePercent=3.0;privateMiB=16.0;workingSetMiB=24.0}
     $over=@($budget.Keys | Where-Object { $delta[$_] -gt $budget[$_] })
     $path=[IO.Path]::GetFullPath($OutputPath); [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    $log=Join-Path $env:LOCALAPPDATA 'SkyBridge/logs/skybridge-win.log'
+    $overlap=@(Select-String -LiteralPath $log -Pattern 'event=local visible=True busy=True scheduled=True' | ForEach-Object { $_.LineNumber })
+    if (!$overlap.Count) { throw 'The native measurement did not exercise a monitor control during a real scheduled discovery.' }
     $assembly=Join-Path (Split-Path $client.MainModule.FileName) 'Skybridge.WinClient.dll'
     [ordered]@{schema=1;commit=$env:GITHUB_SHA;assemblySHA256=(Get-FileHash $assembly).Hash.ToLowerInvariant();
         unit='CPU percentage of one logical core; memory in MiB';intervalSeconds=1;logicalProcessors=[Environment]::ProcessorCount;
-        firstOff=$before;firstOn=$first;windows=$rows;wholeOff=$off;wholeOn=$on;increment=$delta;budget=$budget;outsideBudget=$over;ui=$metrics} |
+        firstOff=$before;firstOn=$first;overlappingDiscoveryTransitions=$overlap.Count;windows=$rows;wholeOff=$off;wholeOn=$on;increment=$delta;budget=$budget;outsideBudget=$over;ui=$metrics} |
         ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 -LiteralPath $path
     Write-Output ("Monitor increment {0:N3}% of one core, private {1:N2} MiB, working set {2:N2} MiB" -f $delta.cpuOneCorePercent,$delta.privateMiB,$delta.workingSetMiB)
     if ($over.Count) { throw "Monitor overhead exceeded the regression budget: $($over -join ', ')." }
@@ -148,7 +151,7 @@ try {
         $frames=@(Get-Content -LiteralPath $log -Tail 120 | ForEach-Object { [regex]::Matches($_,$pattern) | ForEach-Object { $_.Value } })
         $progress['runtimeDiagnostics']=@($frames | Select-Object -Unique)
         $progress['monitorTransitions']=@(Get-Content -LiteralPath $log -Tail 140 | ForEach-Object {
-            if ($_ -match 'event=(?:sampler|workspace) visible=(?:True|False) busy=(?:True|False) active=(?:True|False) commandStart=(?:True|False) commandStop=(?:True|False) catalogStart=(?:True|False) catalogStop=(?:True|False)') { $Matches[0] }
+            if ($_ -match 'event=(?:sampler|workspace|local) visible=(?:True|False) busy=(?:True|False) scheduled=(?:True|False) active=(?:True|False) commandStart=(?:True|False) commandStop=(?:True|False) catalogStart=(?:True|False) catalogStop=(?:True|False)') { $Matches[0] }
         })
     }
     $progress | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 -LiteralPath ([IO.Path]::ChangeExtension($OutputPath,'failure.json'))

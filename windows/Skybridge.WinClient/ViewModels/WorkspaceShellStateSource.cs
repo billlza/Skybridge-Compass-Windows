@@ -19,6 +19,7 @@ internal sealed class WorkspaceShellStateSource
     public int TransferTaskCount => _viewModel.FileTransferQueue.Count;
 
     public bool IsBusy => _viewModel.IsBusy;
+    public bool MonitorIsBusy => _viewModel.MonitorIsBusy;
 
     public FeatureEntry SelectedFeature => _viewModel.SelectedFeature;
 

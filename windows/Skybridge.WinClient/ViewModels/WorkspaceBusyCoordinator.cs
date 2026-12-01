@@ -23,9 +23,36 @@ internal sealed class WorkspaceBusyCoordinator
         _workspaceErrorStatusClient = workspaceErrorStatusClient;
     }
 
-    public async Task RunAsync(
-        WorkspaceErrorScope errorScope,
-        Func<Task> action)
+    private bool _monitorActionPending;
+    public bool ScheduledDiscoveryActive { get; private set; }
+    public bool MonitorIsBusy => _monitorActionPending || (_isBusy() && !ScheduledDiscoveryActive);
+    public event Action? MonitorAvailabilityChanged;
+
+    public Task RunAsync(WorkspaceErrorScope errorScope, Func<Task> action) =>
+        errorScope == WorkspaceErrorScope.SystemMonitor
+            ? RunMonitorAsync(action)
+            : RunExclusiveAsync(errorScope, action, scheduledDiscovery: false);
+
+    public Task RunScheduledDiscoveryAsync(Func<Task> action) =>
+        RunExclusiveAsync(WorkspaceErrorScope.DeviceDiscovery, action, scheduledDiscovery: true);
+
+    private async Task RunMonitorAsync(Func<Task> action)
+    {
+        if (MonitorIsBusy) return;
+        _monitorActionPending = true;
+        try
+        {
+            MonitorAvailabilityChanged?.Invoke();
+            await RunWithoutBusyGuardAsync(WorkspaceErrorScope.SystemMonitor, action);
+        }
+        finally
+        {
+            _monitorActionPending = false;
+            MonitorAvailabilityChanged?.Invoke();
+        }
+    }
+
+    private async Task RunExclusiveAsync(WorkspaceErrorScope errorScope, Func<Task> action, bool scheduledDiscovery)
     {
         if (_isBusy())
         {
@@ -34,6 +61,7 @@ internal sealed class WorkspaceBusyCoordinator
 
         try
         {
+            ScheduledDiscoveryActive = scheduledDiscovery;
             _setBusy(true);
             await action();
         }
@@ -44,6 +72,7 @@ internal sealed class WorkspaceBusyCoordinator
         }
         finally
         {
+            ScheduledDiscoveryActive = false;
             _setBusy(false);
         }
     }

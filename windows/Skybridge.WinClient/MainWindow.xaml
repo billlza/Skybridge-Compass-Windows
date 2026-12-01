@@ -181,7 +181,7 @@
                 AutomationProperties.AutomationId="{Binding AutomationId}"
                 AutomationProperties.Name="{Binding Title}"
                 Command="{Binding Command}"
-                IsEnabled="{Binding AllowsButtonInput}"
+                IsEnabled="{Binding IsEnabled}"
                 Width="44"
                 Height="36"
                 MinWidth="44"

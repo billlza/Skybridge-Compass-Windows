@@ -15,13 +15,22 @@ public sealed partial class SessionViewModel
     public string MonitorSignal => (_monitorPoll.IsSampling ? "running/" : "stopped/") +
         _monitorSampleNumber.ToString(CultureInfo.InvariantCulture);
 
+    internal bool MonitorIsBusy => _workspaceBusyCoordinator.MonitorIsBusy;
+
+    private void OnMonitorCommandAvailabilityChanged()
+    {
+        if (_disposed) return;
+        _workspaceShellRefreshCoordinator.RefreshCommandStates();
+        TraceMonitorCommandState("local");
+    }
+
     private void TraceMonitorCommandState(string operation)
     {
         if (_disposed || !IsSystemMonitorSelected) return;
         var start = SystemMonitorActions.FirstOrDefault(item => item.Key == "Monitoring");
         var stop = SystemMonitorActions.FirstOrDefault(item => item.Key == "StopMonitoring");
         WindowsRuntimeLog.Write(WindowsLogLevel.Info, "monitor-controls",
-            $"event={operation} visible={_monitorVisible} busy={IsBusy} active={_monitorPoll.IsSampling} " +
+            $"event={operation} visible={_monitorVisible} busy={IsBusy} scheduled={_workspaceBusyCoordinator.ScheduledDiscoveryActive} active={_monitorPoll.IsSampling} " +
             $"commandStart={StartSystemMonitoringCommand.CanExecute(null)} commandStop={StopSystemMonitoringCommand.CanExecute(null)} " +
             $"catalogStart={start?.IsEnabled} catalogStop={stop?.IsEnabled}");
     }

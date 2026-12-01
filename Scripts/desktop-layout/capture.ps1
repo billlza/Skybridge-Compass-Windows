@@ -213,7 +213,7 @@ try {
         Set-DisplayResolution -Width 1600 -Height 900 -Force -ErrorAction Stop | Out-Null
     }
     $captureSettings=@{SchemaVersion=1;BackgroundTheme='custom';CustomBackgroundPath=$wallpaper;AppearanceMode='dark';EnableRealTimeWeather=$false;Language='zh-Hans'}
-    if ($MonitorReport) { $captureSettings.EnableAutoRefresh=$false; $captureSettings.SystemMonitorRefreshInterval=1.0 }
+    if ($MonitorReport) { $captureSettings.EnableAutoRefresh=$false; $captureSettings.SystemMonitorRefreshInterval=1.0; $captureSettings.AutoScanOnStartup=$true; $captureSettings.ScanInterval=30 }
     $captureSettings | ConvertTo-Json | Set-Content $settings
     $initialForeground = [DesktopCaptureWindow]::Owner([DesktopCaptureWindow]::GetForegroundWindow())
     Assert-True ($initialForeground -ne 'PickerHost/Shell_SystemDialog') 'A system picker predated this capture.'

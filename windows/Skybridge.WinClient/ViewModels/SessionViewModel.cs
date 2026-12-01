@@ -359,6 +359,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             value => IsBusy = value,
             _workspaceStatusPatchApplier,
             dependencies.WorkspaceErrorStatusClient);
+        _workspaceBusyCoordinator.MonitorAvailabilityChanged += OnMonitorCommandAvailabilityChanged;
         _sessionEngineStateProjector = new SessionEngineStateProjector(
             _sessionStatusClient,
             value => ConnectionState = value,
@@ -588,9 +589,9 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
                 // actions (Start/Stop/Refresh), never new commands. Fire-and-forget (the actions
                 // run through the busy coordinator); the VM's discovery getters already carry the
                 // mDNS/timeout/custom-port/custom-service knobs into the request a Refresh rebuilds.
-                StartDiscovery = () => _discoveryBrowserActions.StartAsync(),
+                StartDiscovery = () => _discoveryBrowserActions.StartScheduledAsync(),
                 StopDiscovery = () => _discoveryBrowserActions.StopAsync(),
-                RefreshDiscovery = () => _discoveryBrowserActions.RefreshAsync(),
+                RefreshDiscovery = () => _discoveryBrowserActions.RefreshScheduledAsync(),
                 // 启用实时天气 — gate the existing weather loop (start re-fetch / stop).
                 SetWeatherEnabled = SetWeatherLoopEnabled,
                 // 剪贴板同步 — flip the clipboard-sync gate the session-start path consults.

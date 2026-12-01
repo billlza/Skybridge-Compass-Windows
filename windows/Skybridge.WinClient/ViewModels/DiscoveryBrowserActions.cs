@@ -59,6 +59,12 @@ internal sealed class DiscoveryBrowserActions
     public Task RefreshAsync() =>
         RunAsync(DiscoveryBrowserAction.Refresh);
 
+    public Task StartScheduledAsync() =>
+        RunAsync(DiscoveryBrowserAction.Start, allowWhileBusy: false, scheduled: true);
+
+    public Task RefreshScheduledAsync() =>
+        RunAsync(DiscoveryBrowserAction.Refresh, allowWhileBusy: false, scheduled: true);
+
     public Task RunExtendedSearchAsync()
     {
         _setExtendedSearchCountdown(_inputPolicy.ExtendedSearchSeconds);
@@ -68,7 +74,7 @@ internal sealed class DiscoveryBrowserActions
     private Task RunAsync(DiscoveryBrowserAction action) =>
         RunAsync(action, allowWhileBusy: action == DiscoveryBrowserAction.Stop);
 
-    private Task RunAsync(DiscoveryBrowserAction action, bool allowWhileBusy)
+    private Task RunAsync(DiscoveryBrowserAction action, bool allowWhileBusy, bool scheduled = false)
     {
         var execute = async () =>
         {
@@ -90,6 +96,7 @@ internal sealed class DiscoveryBrowserActions
                     _getPairingStatus()));
         };
 
+        if (scheduled) return _busyCoordinator.RunScheduledDiscoveryAsync(execute);
         return allowWhileBusy
             ? _busyCoordinator.RunWithoutBusyGuardAsync(WorkspaceErrorScope.DeviceDiscovery, execute)
             : _busyCoordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery, execute);
