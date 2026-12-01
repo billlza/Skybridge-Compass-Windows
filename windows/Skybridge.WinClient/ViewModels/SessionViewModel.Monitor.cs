@@ -30,7 +30,7 @@ public sealed partial class SessionViewModel
         var start = SystemMonitorActions.FirstOrDefault(item => item.Key == "Monitoring");
         var stop = SystemMonitorActions.FirstOrDefault(item => item.Key == "StopMonitoring");
         WindowsRuntimeLog.Write(WindowsLogLevel.Info, "monitor-controls",
-            $"event={operation} visible={_monitorVisible} busy={IsBusy} scheduled={_workspaceBusyCoordinator.ScheduledDiscoveryActive} active={_monitorPoll.IsSampling} " +
+            $"pid={Environment.ProcessId} event={operation} visible={_monitorVisible} busy={IsBusy} scheduled={_workspaceBusyCoordinator.ScheduledDiscoveryActive} active={_monitorPoll.IsSampling} " +
             $"commandStart={StartSystemMonitoringCommand.CanExecute(null)} commandStop={StopSystemMonitoringCommand.CanExecute(null)} " +
             $"catalogStart={start?.IsEnabled} catalogStop={stop?.IsEnabled}");
     }

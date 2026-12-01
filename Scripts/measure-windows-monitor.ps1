@@ -133,7 +133,7 @@ try {
     $over=@($budget.Keys | Where-Object { $delta[$_] -gt $budget[$_] })
     $path=[IO.Path]::GetFullPath($OutputPath); [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
     $log=Join-Path $env:LOCALAPPDATA 'SkyBridge/logs/skybridge-win.log'
-    $overlap=@(Select-String -LiteralPath $log -Pattern 'event=local visible=True busy=True scheduled=True' | ForEach-Object { $_.LineNumber })
+    $overlap=@(Select-String -LiteralPath $log -SimpleMatch "pid=$ProcessId event=local visible=True busy=True scheduled=True" | ForEach-Object { $_.LineNumber })
     if (!$overlap.Count) { throw 'The native measurement did not exercise a monitor control during a real scheduled discovery.' }
     $assembly=Join-Path (Split-Path $client.MainModule.FileName) 'Skybridge.WinClient.dll'
     [ordered]@{schema=1;commit=$env:GITHUB_SHA;assemblySHA256=(Get-FileHash $assembly).Hash.ToLowerInvariant();
@@ -151,7 +151,7 @@ try {
         $frames=@(Get-Content -LiteralPath $log -Tail 120 | ForEach-Object { [regex]::Matches($_,$pattern) | ForEach-Object { $_.Value } })
         $progress['runtimeDiagnostics']=@($frames | Select-Object -Unique)
         $progress['monitorTransitions']=@(Get-Content -LiteralPath $log -Tail 140 | ForEach-Object {
-            if ($_ -match 'event=(?:sampler|workspace|local) visible=(?:True|False) busy=(?:True|False) scheduled=(?:True|False) active=(?:True|False) commandStart=(?:True|False) commandStop=(?:True|False) catalogStart=(?:True|False) catalogStop=(?:True|False)') { $Matches[0] }
+            if ($_.Contains("pid=$ProcessId event=") -and $_ -match 'event=(?:sampler|workspace|local) visible=(?:True|False) busy=(?:True|False) scheduled=(?:True|False) active=(?:True|False) commandStart=(?:True|False) commandStop=(?:True|False) catalogStart=(?:True|False) catalogStop=(?:True|False)') { $Matches[0] }
         })
     }
     $progress | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 -LiteralPath ([IO.Path]::ChangeExtension($OutputPath,'failure.json'))
