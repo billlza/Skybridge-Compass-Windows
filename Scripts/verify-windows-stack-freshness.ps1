@@ -164,7 +164,7 @@ Assert-True -Condition ($targetFramework -eq "net10.0-windows10.0.22621.0") -Mes
 Assert-True -Condition ($targetPlatformMinVersion -eq "10.0.19041.0") -Message "Windows client must keep TargetPlatformMinVersion=10.0.19041.0, got $targetPlatformMinVersion"
 Assert-True -Condition ($windowsPackageTypes -contains "None") -Message "Windows client must keep a default WindowsPackageType=None path so unpackaged WinUI auto-initializes the Windows App SDK runtime. Actual=[$($windowsPackageTypes -join ', ')]"
 Assert-True -Condition ($windowsAppSdkVersion -eq "2.7.0") -Message "Windows App SDK must stay on latest stable 2.7.0, got $windowsAppSdkVersion"
-Assert-True -Condition ($buildToolsVersion -eq "10.0.28000.2957") -Message "Windows SDK BuildTools must stay on latest stable 10.0.28000.2957, got $buildToolsVersion"
+Assert-True -Condition ($buildToolsVersion -eq "10.0.28000.3231") -Message "Windows SDK BuildTools must stay on latest stable 10.0.28000.3231, got $buildToolsVersion"
 Assert-True -Condition ($qrCoderVersion -eq "1.9.0") -Message "QRCoder must stay on latest stable 1.9.0, got $qrCoderVersion"
 foreach ($vorticeVersion in @($vorticeDirect3D12Version, $vorticeDxgiVersion, $vorticeWinUiVersion, $vorticeD3DCompilerVersion)) {
     Assert-True -Condition ($vorticeVersion -eq "3.8.3") -Message "All Vortice packages must stay aligned on latest stable 3.8.3, got $vorticeVersion"
@@ -213,7 +213,7 @@ foreach ($architectureSignal in @(
     'net10.0-windows10.0.22621.0',
     'TargetPlatformMinVersion `10.0.19041.0`',
     'Windows App SDK `2.7.0`',
-    'Windows SDK BuildTools `10.0.28000.2957`',
+    'Windows SDK BuildTools `10.0.28000.3231`',
     '`WindowsPackageType=None`',
     'QRCoder `1.9.0`',
     '.NET 10',
@@ -239,7 +239,7 @@ foreach ($agentSignal in @(
     'net10.0-windows10.0.22621.0',
     'TargetPlatformMinVersion `10.0.19041.0`',
     'Windows App SDK `2.7.0`',
-    'Windows SDK BuildTools `10.0.28000.2957`',
+    'Windows SDK BuildTools `10.0.28000.3231`',
     'QRCoder `1.9.0`',
     '-EvidencePath <json>',
     'verify-windows-stack-freshness.ps1'

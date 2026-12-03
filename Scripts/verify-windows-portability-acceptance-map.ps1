@@ -188,7 +188,7 @@ foreach ($signal in @(
     "Microsoft.WindowsAppSDK",
     "2.7.0",
     "Microsoft.Windows.SDK.BuildTools",
-    "10.0.28000.2957",
+    "10.0.28000.3231",
     "QRCoder",
     "1.9.0",
     "MsQuic v2.6.4",

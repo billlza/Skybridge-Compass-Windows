@@ -1263,7 +1263,7 @@ foreach ($stackFreshnessSignal in @(
     "Microsoft.WindowsAppSDK",
     "2.7.0",
     "Microsoft.Windows.SDK.BuildTools",
-    "10.0.28000.2957",
+    "10.0.28000.3231",
     "edition = `"2021`"",
     "crate-type = [`"rlib`", `"cdylib`"]",
     "11.0.0",
