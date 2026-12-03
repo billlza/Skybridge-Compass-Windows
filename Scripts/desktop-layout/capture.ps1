@@ -187,7 +187,18 @@ function Test-ConnectionCodeInput($Window) {
             Assert-True ($focused.Current.ProcessId -eq $Window.Current.ProcessId -and $focused.Current.AutomationId -eq $editor.Current.AutomationId) 'Connection code editor did not acquire focus.'
             [System.Windows.Forms.SendKeys]::SendWait('^a')
             [System.Windows.Forms.SendKeys]::SendWait($sample)
-            Assert-True ($value.Current.Value -ceq $sample) "The native connection code editor changed a valid $($sample.Length)-character invitation."
+            # SendInput can return before the receiving WinUI process handles the last key.
+            # Observe that single input, requiring focus and the exact complete value.
+            $delivery = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+                Assert-True ($focused.Current.ProcessId -eq $Window.Current.ProcessId -and $focused.Current.AutomationId -eq $editor.Current.AutomationId) 'Connection code editor lost focus while accepting keyboard input.'
+                $observed = $value.Current.Value
+                if ($observed -ceq $sample) { break }
+                Start-Sleep -Milliseconds 20
+            } while ($delivery.ElapsedMilliseconds -lt 2000)
+            Assert-True ($observed -ceq $sample) "The native code editor received $($observed.Length) characters for the $($sample.Length)-character invitation and did not preserve its exact value."
+            Write-Host "Verified all $($sample.Length) characters after $($delivery.ElapsedMilliseconds) ms."
         }
     } finally {
         $value.SetValue($original)
