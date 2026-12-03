@@ -38,8 +38,10 @@
     <Compile Include="..\Skybridge.WinClient\Services\WindowsLanConnectionInfo.cs" Link="Services\WindowsLanConnectionInfo.cs" />
     <Compile Include="LanProtocolIdentityBindingTests.cs" />
     <Compile Include="LanPibResponderTests.cs" />
+    <Compile Include="LanFileFirstPairTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\LanPibResponder.cs" Link="Services\LanPibResponder.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlIdentityStore.Pib.cs" Link="Services\RemoteControl\RemoteControlIdentityStore.Pib.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlIdentityStore.FilePairing.cs" Link="Services\RemoteControl\RemoteControlIdentityStore.FilePairing.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\LanBootstrapWire.cs" Link="Services\LanBootstrapWire.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\LanProtocolIdentityBinding.cs" Link="Services\LanProtocolIdentityBinding.cs" />
     <Compile Include="ProtocolOnlyPairingMaterialTests.cs" />
@@ -130,6 +132,8 @@
     <Compile Include="NetworkTelemetryTests.cs" />
     <Compile Include="ClassicFileTransferWireTests.cs" />
     <Compile Include="LanProductControlSessionTests.cs" />
+    <Compile Include="NativeWebRtcFileSessionValidation.cs" />
+    <Compile Include="WindowsWebRtcFileSessionTests.cs" />
     <Compile Include="ClassicFileTransferOperationTests.cs" />
     <Compile Include="NativeLanFileTransferValidation.cs" />
     <None Update="Fixtures\classic-file-transfer-v2.json" CopyToOutputDirectory="PreserveNewest" />
@@ -138,6 +142,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferOperation.cs" Link="Services\FileTransfer\ClassicFileTransferOperation.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferSender.cs" Link="Services\FileTransfer\ClassicFileTransferSender.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferReceiver.cs" Link="Services\FileTransfer\ClassicFileTransferReceiver.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferListener.cs" Link="Services\FileTransfer\ClassicFileTransferListener.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\FileTransferFolderArchive.cs" Link="Services\FileTransfer\FileTransferFolderArchive.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\ProductForwardSecretContribution.cs" Link="Services\ProductForwardSecretContribution.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\TopBarNetworkStatusClient.cs" Link="Services\TopBarNetworkStatusClient.cs" />
@@ -189,6 +194,10 @@
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcProductHandshakeCodec.cs" Link="Services\WebRtcProductHandshakeCodec.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcFileTransferRuntimeProof.cs" Link="Services\WebRtcFileTransferRuntimeProof.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcProductControlMessageInbox.cs" Link="Services\WebRtcProductControlMessageInbox.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\WindowsWebRtcIncomingFiles.cs" Link="Services\WindowsWebRtcIncomingFiles.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\WebRtcProductHandshakeDriver.cs" Link="Services\WebRtcProductHandshakeDriver.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\WindowsWebRtcFileSession.cs" Link="Services\WindowsWebRtcFileSession.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\WindowsWebRtcPairing.cs" Link="Services\WindowsWebRtcPairing.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcProductControlPlaneClient.cs" Link="Services\WebRtcProductControlPlaneClient.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcProductSecureSessionRuntimeConsumer.cs" Link="Services\WebRtcProductSecureSessionRuntimeConsumer.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcProductSecureSessionStore.cs" Link="Services\WebRtcProductSecureSessionStore.cs" />

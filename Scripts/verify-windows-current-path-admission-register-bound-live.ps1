@@ -114,7 +114,7 @@ try {
     Assert-Equal -Expected $true -Actual $evidence.Steps.SignalingBound -Message "Signaling bind did not complete."
     Assert-Equal -Expected "ML-DSA-65" -Actual $evidence.ProtocolSigningAlgorithm -Message "Unexpected protocol signing algorithm."
     Assert-True -Condition (-not [string]::IsNullOrWhiteSpace($evidence.AdmissionState)) -Message "Admission state must be recorded."
-    Assert-True -Condition @("admitted", "active").Contains(([string]$evidence.AdmissionState).ToLowerInvariant()) -Message "Admission state must be admitted or active before registration."
+    Assert-True -Condition ($evidence.AdmissionState -ceq "issued") -Message "The admission endpoint must have issued the lease used for registration."
     Assert-True -Condition (-not [string]::IsNullOrWhiteSpace($evidence.AdmissionIssuedAt)) -Message "Admission issued time must be recorded."
     Assert-True -Condition (-not [string]::IsNullOrWhiteSpace($evidence.AdmissionExpiresAt)) -Message "Admission expiry must be recorded."
     Assert-True -Condition ($evidence.LeaseExpiresIn -gt 0) -Message "LeaseExpiresIn must be positive."

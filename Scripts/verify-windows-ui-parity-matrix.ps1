@@ -508,10 +508,11 @@ foreach ($templateSignal in @(
     Assert-Contains -Text $mainWindow -Needle $templateSignal -Message "MainWindow missing shared action-template signal: $templateSignal"
 }
 
-# The file workspace owns two explicit connection lifecycle controls. Check their
+# The file workspace owns explicit pairing, receive and connection lifecycle controls. Check their
 # location and handlers before excluding them from the shared-template inventory.
 [xml]$actionTemplateDocument = $mainWindow
 foreach ($lifecycle in @(
+    @{ Name = "FileReceiveButton"; Handler = "OnFileReceiveClicked"; AutomationId = "Skybridge.FileTransfer.Receive" },
     @{ Name = "FileTransferConnectButton"; Handler = "OnFileTransferConnectClicked"; AutomationId = "Skybridge.FileTransfer.Connect" },
     @{ Name = "FileTransferDisconnectButton"; Handler = "OnFileTransferDisconnectClicked"; AutomationId = "Skybridge.FileTransfer.Disconnect" }
 )) {
@@ -557,6 +558,12 @@ for ($i = 0; $i -lt 2; $i++) {
     Assert-True -Condition ($button.GetAttribute("Background") -eq "{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=$i}") -Message "File tab must follow the active page: $id"
     [void]$rail.RemoveChild($button)
 }
+
+$rowAction = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button']") | Where-Object { $_.GetAttribute("AutomationProperties.AutomationId") -eq "Skybridge.Discovery.PairForFiles" })
+Assert-True -Condition ($rowAction.Count -eq 1 -and $rowAction[0].GetAttribute("Click") -eq "OnDiscoveredFilePeerClicked" -and
+    $rowAction[0].GetAttribute("Visibility").Contains("HasFileService") -and
+    $rowAction[0].SelectSingleNode("ancestor::*[local-name()='DataTemplate']").GetAttribute("Key", "http://schemas.microsoft.com/winfx/2006/xaml") -eq "DiscoveredPeerItemTemplate") -Message "A discovered file row must connect its exact candidate through file pairing."
+[void]$rowAction[0].ParentNode.RemoveChild($rowAction[0])
 # Explicit shell and discovery buttons replaced the old top-bar item template.
 # Verify each owner, identity, and command before removing it from the template inventory.
 foreach ($entry in @(
@@ -591,6 +598,18 @@ foreach ($entry in @(
     }
     [void]$control.ParentNode.RemoveChild($control)
 }
+# An issued or redeemed room is a cancellable resource. Keep its explicit stop control
+# inside the connection-code panel, alongside both of the normal code actions.
+$endCode = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button']") | Where-Object {
+    $_.GetAttribute("AutomationProperties.AutomationId") -eq "Skybridge.CrossNetwork.EndCodeSession"
+})
+Assert-True -Condition ($endCode.Count -eq 1) -Message "The connection code panel must have exactly one stop control."
+$stop = $endCode[0]
+Assert-True -Condition ($stop.GetAttribute("Click") -eq "OnEndCodeSessionClicked" -and
+    $stop.GetAttribute("Uid", "http://schemas.microsoft.com/winfx/2006/xaml") -eq "EndCodeSession" -and
+    $stop.ParentNode.OuterXml.Contains('ItemsSource="{Binding CrossNetworkCodePrimaryActions}"') -and
+    $stop.ParentNode.OuterXml.Contains('ItemsSource="{Binding CrossNetworkCodeConnectActions}"')) -Message "The localized stop operation must belong to the live code panel."
+[void]$stop.ParentNode.RemoveChild($stop)
 Assert-Count -Text $actionTemplateDocument.OuterXml -Pattern '<Button\b' -ExpectedCount 5 -Message "MainWindow must retain three shared action templates and two weather refresh buttons without extra sidebar/session controls."
 
 Assert-Ordered -Text $mainWindow -Context "MainWindow shared action template usage" -Needles @(

@@ -307,7 +307,6 @@ static async Task RunAdmissionRegisterBoundProfileAsync(
                 signature,
                 timeoutCts.Token)
             .ConfigureAwait(false);
-        ValidateAdmissionLeaseReady(admissionLease);
         steps["AdmissionLease"] = true;
 
         Console.WriteLine("windows-current-path-admission-register-bound: register-code");
@@ -630,7 +629,6 @@ static async Task RunCurrentPathProductControlTransportProfileAsync(
                 signer.SignAdmissionChallenge(challenge, binding),
                 timeoutCts.Token)
             .ConfigureAwait(false);
-        ValidateAdmissionLeaseReady(admissionLease);
         steps["AdmissionLease"] = true;
 
         if (asAnswerer)
@@ -1339,19 +1337,6 @@ static void ValidateLookupMatchesExpectedPeer(
         throw new InvalidDataException("Current-path product-control lookup requires an ML-DSA-65 peer identity.");
     }
 }
-
-static void ValidateAdmissionLeaseReady(CurrentPathAdmissionLease lease)
-{
-    if (!IsAdmissionReadyState(lease.State))
-    {
-        throw new InvalidDataException(
-            $"Current-path admission lease state '{lease.State}' is not allowed for connection-code registration.");
-    }
-}
-
-static bool IsAdmissionReadyState(string state) =>
-    string.Equals(state, "admitted", StringComparison.OrdinalIgnoreCase) ||
-    string.Equals(state, "active", StringComparison.OrdinalIgnoreCase);
 
 static WindowsTransportAdapterRequest BuildAdapterRequest(string peerDeviceId, string peerFingerprint)
 {

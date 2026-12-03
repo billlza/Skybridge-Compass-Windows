@@ -46,6 +46,7 @@ $powershellAst = Get-Content -Raw -LiteralPath $powershellAstPath
 
 foreach ($signal in @(
     "name: Windows Portability",
+    'dotnet $contractAssembly --native-webrtc-file-transfer $releaseHelper',
     "windows-latest",
     "actions/checkout@v7.0.1",
     "actions/setup-dotnet@v6.1.0",

@@ -638,9 +638,7 @@
              off PublicKeyFingerprint presence (green when the peer advertises a
              verifiable identity, muted gray otherwise) — no fabricated state.
              Wrapped in GlassCard so the full-page peer list matches the carded
-             dashboard look (closes the asymmetry noted in recon). Contains NO
-             inline button element — connect actions live on the page's shared
-             action surfaces, so the gated button count is unaffected.
+             dashboard look. A resolved file service lets the operator start file pairing for that row.
              =================================================================== -->
         <DataTemplate x:Key="DiscoveredPeerItemTemplate">
             <!-- Padding binds to DeviceDisplayPrefs.CardPadding (紧凑模式 tightens it live). -->
@@ -702,6 +700,9 @@
                                 Fill="{Binding PublicKeyFingerprint, Converter={StaticResource PeerStatusBrushConverter}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
+                        <Button x:Uid="FilePairDiscoveredButton" Content="Connect for files" HorizontalAlignment="Left"
+                                Visibility="{Binding HasFileService, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Click="OnDiscoveredFilePeerClicked" AutomationProperties.AutomationId="Skybridge.Discovery.PairForFiles" />
                         <!-- Platform / ServiceKind secondary line -->
                         <TextBlock FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}">
                             <Run Text="{Binding Platform}" />
@@ -2565,8 +2566,9 @@
                                         <TextBox
                                             Grid.Column="1"
                                             Text="{Binding CrossNetworkCodeInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            PlaceholderText="ABC234"
-                                            MaxLength="6"
+                                            AutomationProperties.AutomationId="Skybridge.CrossNetwork.CodeInput"
+                                            PlaceholderText="ABCD2345"
+                                            MaxLength="{Binding CrossNetworkCodeMaximumLength, Mode=OneTime}"
                                             HorizontalContentAlignment="Center" />
                                         <ItemsControl
                                             Grid.Column="2"
@@ -2574,6 +2576,8 @@
                                             ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
                                             ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
                                     </Grid>
+                                    <Button x:Uid="EndCodeSession" Click="OnEndCodeSessionClicked"
+                                            HorizontalAlignment="Left" AutomationProperties.AutomationId="Skybridge.CrossNetwork.EndCodeSession" />
                                     <TextBlock Text="{Binding CrossNetworkGeneratedCode}" FontSize="28" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Grid>
@@ -2887,6 +2891,7 @@
                                     <Border Style="{StaticResource GlassCard}">
                                         <StackPanel Spacing="12">
                                             <TextBlock x:Uid="FileTransferQuickActionsHeader" Text="Quick Actions" FontWeight="SemiBold" />
+                                            <Button x:Name="FileReceiveButton" x:Uid="FileReceiveStartButton" Content="Receive files / pair a device" Click="OnFileReceiveClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Receive" />
                                             <Button x:Name="FileTransferConnectButton" x:Uid="FileTransferLiveConnectButton" Content="Connect device" Click="OnFileTransferConnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Connect" />
                                             <Button x:Name="FileTransferDisconnectButton" x:Uid="FileTransferLiveDisconnectButton" Content="Disconnect" Click="OnFileTransferDisconnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Disconnect" />
 

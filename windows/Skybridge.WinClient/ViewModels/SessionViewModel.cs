@@ -939,6 +939,12 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
 
     public ObservableCollection<FileTransferSecurityFactView> FileTransferSecurityFacts { get; }
 
+    internal void ApplyLiveConnectionCodeStatus(string status, bool clearCode)
+    {
+        CrossNetworkStatus = status;
+        if (clearCode) CrossNetworkGeneratedCode = string.Empty;
+    }
+
     internal void ApplyLiveFileTransfer(FileTransferWorkspaceSnapshot snapshot, string status)
     {
         _readOnlyWorkspaceSnapshotHandlers.ApplyFileTransfer(snapshot);
@@ -1962,6 +1968,8 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             }
         }
     }
+
+    public int CrossNetworkCodeMaximumLength => _crossNetworkConnectionClient.BuildCodeInputPolicy().MaximumCodeLength;
 
     public string CrossNetworkCodeInput
     {

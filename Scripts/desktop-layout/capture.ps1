@@ -170,6 +170,30 @@ function Test-MonitorScroll($Window, $ClientProcess, $Folder) {
         ConvertTo-Json | Set-Content (Join-Path $Folder 'monitor-scroll.json')
 }
 
+function Test-ConnectionCodeInput($Window) {
+    $nav = Get-NavigationItemByFeatureId -Window $Window -FeatureId 'DeviceDiscovery'
+    $nav.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    [void](Assert-SelectedFeature -Window $Window -FeatureId 'DeviceDiscovery')
+    $tab = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.DeviceDiscovery.Mode.Code'
+    $tab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $editor = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.CrossNetwork.CodeInput'
+    $value = $editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $original = $value.Current.Value
+    try {
+        Activate-TestWindow -Window $Window
+        $editor.SetFocus()
+        foreach ($sample in 'ABCD2345', 'ABCDEFGH23456789') {
+            $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+            Assert-True ($focused.Current.ProcessId -eq $Window.Current.ProcessId -and $focused.Current.AutomationId -eq $editor.Current.AutomationId) 'Connection code editor did not acquire focus.'
+            [System.Windows.Forms.SendKeys]::SendWait('^a')
+            [System.Windows.Forms.SendKeys]::SendWait($sample)
+            Assert-True ($value.Current.Value -ceq $sample) "The native connection code editor changed a valid $($sample.Length)-character invitation."
+        }
+    } finally {
+        $value.SetValue($original)
+    }
+}
+
 function Test-TabPadding($Window, $ClientProcess, $Folder) {
     $results = @()
     foreach ($tab in @('History','Transfer')) {
@@ -301,6 +325,7 @@ try {
             }
         }
     }
+    if (!$HistoryCounterexample) { Test-ConnectionCodeInput $window }
 } finally {
     if ($null -ne $proc) {
         if (!$proc.HasExited) { [void]$proc.CloseMainWindow(); if (!$proc.WaitForExit(8000)) { $proc.Kill(); $proc.WaitForExit() } }

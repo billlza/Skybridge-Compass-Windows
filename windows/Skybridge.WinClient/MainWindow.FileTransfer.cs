@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.FileTransfer;
+using Skybridge.WinClient.Services.RemoteControl;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 
@@ -11,6 +12,42 @@ public sealed partial class MainWindow
 {
     private bool _connectingFileTransfer;
     private bool _disconnectingFileTransfer;
+
+    private async void OnFileReceiveClicked(object sender, RoutedEventArgs args)
+    {
+        if (_hostShutdownInProgress || !FileReceiveButton.IsEnabled) return;
+        FileReceiveButton.IsEnabled = false;
+        try
+        {
+            if (_fileTransferWorkspace.HasPassiveReception) { await _fileTransferWorkspace.StopPassiveReceptionAsync(); return; }
+            var epoch = ViewModel.AccountSession.ReadAudioAuthorization() ?? throw new InvalidOperationException(RemoteControlText("FileTransferLiveSignIn"));
+            var networks = await WindowsDeviceWorkspace.OperatorNetworkInterfacesAsync(CancellationToken.None);
+            if (networks.Count == 0) throw new InvalidOperationException(RemoteControlText("FileReceiveNoNetwork"));
+            var picker = new ComboBox { MinWidth = 260, DisplayMemberPath = nameof(RemoteControlNetworkInterface.DisplayName),
+                ItemsSource = networks, SelectedIndex = networks.Count == 1 ? 0 : -1, PlaceholderText = RemoteControlText("AudioReceiveNetworkLabel") };
+            var answer = await _dialogs.ShowAsync(() =>
+            {
+                epoch.RequireCurrent();
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = RootShell.XamlRoot, Title = RemoteControlText("FileReceiveNetworkTitle"), Content = picker,
+                    PrimaryButtonText = RemoteControlText("FileReceiveStart"), CloseButtonText = RemoteControlText("FileTransferLiveCancel"),
+                    IsPrimaryButtonEnabled = picker.SelectedItem is RemoteControlNetworkInterface, DefaultButton = ContentDialogButton.Close
+                };
+                picker.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = picker.SelectedItem is RemoteControlNetworkInterface;
+                return new NativeWindowDialog(dialog);
+            }, CancellationToken.None);
+            if (answer != WindowDialogResult.Primary || picker.SelectedItem is not RemoteControlNetworkInterface selected) return;
+            epoch.RequireCurrent();
+            await _fileTransferWorkspace.StartPassiveReceptionAsync(selected, epoch, new NativePairingApproval(this, filesOnly: true));
+        }
+        catch (Exception failure) { ViewModel.ApplyLiveFileTransfer(await _fileTransferWorkspace.BuildReadOnlySnapshotAsync(), failure.Message); }
+        finally
+        {
+            FileReceiveButton.Content = RemoteControlText(_fileTransferWorkspace.HasPassiveReception ? "FileReceiveStop" : "FileReceiveStart");
+            FileReceiveButton.IsEnabled = !_hostShutdownInProgress;
+        }
+    }
 
     private void OnFileTransferDragOver(object sender, DragEventArgs args)
     {
@@ -49,7 +86,7 @@ public sealed partial class MainWindow
         FileTransferDisconnectButton.IsEnabled = false;
         try { await _fileTransferWorkspace.DisconnectAsync(); }
         catch (Exception failure) { ViewModel.ApplyLiveFileTransfer(await _fileTransferWorkspace.BuildReadOnlySnapshotAsync(), failure.Message); }
-        finally { _disconnectingFileTransfer = false; if (!_hostShutdownInProgress) FileTransferDisconnectButton.IsEnabled = true; }
+        finally { FileReceiveButton.Content = RemoteControlText(_fileTransferWorkspace.HasPassiveReception ? "FileReceiveStop" : "FileReceiveStart"); _disconnectingFileTransfer = false; if (!_hostShutdownInProgress) FileTransferDisconnectButton.IsEnabled = true; }
     }
 
     private void OnFileTransferChanged(FileTransferWorkspaceSnapshot snapshot, string status)
@@ -63,6 +100,26 @@ public sealed partial class MainWindow
             }
         }) && !_hostShutdownComplete)
             throw new InvalidOperationException("The transfer state could not be presented in the application window.");
+    }
+
+    private async void OnDiscoveredFilePeerClicked(object sender, RoutedEventArgs args)
+    {
+        if (_connectingFileTransfer || _hostShutdownInProgress || sender is not Button { DataContext: ViewModels.DiscoveredPeerView { Candidate: { } row } }) return;
+        _connectingFileTransfer = true;
+        try
+        {
+            var peers = ViewModel.DiscoveredPeers.Select(p => p.Candidate).OfType<DiscoveryBrowserPeerCandidate>().ToArray();
+            if (!peers.Any(p => ReferenceEquals(p, row))) throw new InvalidOperationException(RemoteControlText("FileTransferLiveNoPeers"));
+            var selected = DiscoveryPeerRoutes.JoinFileTransferServices(row, peers);
+            ViewModel.SelectedFeature = ViewModel.NavigationItems.Single(item => item.Id == FeatureEntryId.FileTransfer);
+            await _fileTransferWorkspace.ConnectSelectedPeerAsync(selected);
+        }
+        catch (Exception failure)
+        {
+            ViewModel.ApplyLiveFileTransfer(await _fileTransferWorkspace.BuildReadOnlySnapshotAsync(), failure.Message);
+            _notifications.Add(RemoteControlText("FileTransferLiveConnect"), failure.Message, "\uEA39");
+        }
+        finally { _connectingFileTransfer = false; }
     }
 
     private async void OnFileTransferConnectClicked(object sender, RoutedEventArgs args)
@@ -97,6 +154,42 @@ public sealed partial class MainWindow
             return selection.Select(file => file.Path).ToArray();
         }
 
+        public async Task<FileRecipientSelection?> SelectRecipientAsync(IReadOnlyList<LanFileRecipient> connected, WindowsWebRtcFileRecipient? webRtc, CancellationToken cancellationToken)
+        {
+            if (connected.Count > 0 || webRtc != null)
+            {
+                var names = connected.GroupBy(peer => peer.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                    .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+                var choices = connected.Select(peer => new ConnectedChoice(new FileRecipientSelection.Connected(peer), names.Contains(peer.DisplayName)
+                    ? $"{peer.DisplayName} · LAN · {peer.DeviceId}" : $"{peer.DisplayName} · LAN")).ToList();
+                if (webRtc is not null) choices.Add(new(new FileRecipientSelection.WebRtc(webRtc), $"{webRtc.Name} · WebRTC"));
+                var picker = new ComboBox {
+                    MinWidth = 380, DisplayMemberPath = nameof(ConnectedChoice.Name),
+                    PlaceholderText = window.RemoteControlText("FileTransferLiveChoosePeer"),
+                    ItemsSource = choices
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(picker, "Skybridge.FileTransfer.ConnectedPeer");
+                var dialog = new ContentDialog {
+                    XamlRoot = window.RootShell.XamlRoot, Title = window.RemoteControlText("FileTransferLiveConnectedRecipients"),
+                    Content = picker, PrimaryButtonText = window.RemoteControlText("FileTransferLiveSendToSelected"),
+                    SecondaryButtonText = window.RemoteControlText("FileTransferLiveDiscoverAnother"),
+                    CloseButtonText = window.RemoteControlText("FileTransferLiveCancel"), IsPrimaryButtonEnabled = false
+                };
+                picker.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = picker.SelectedItem is ConnectedChoice;
+                var result = await window._dialogs.ShowAsync(() => new NativeWindowDialog(dialog), cancellationToken);
+                if (result == WindowDialogResult.Primary)
+                {
+                    var selected = picker.SelectedItem as ConnectedChoice ?? throw new InvalidOperationException("No file receiver was selected.");
+                    return selected.Selection;
+                }
+                if (result != WindowDialogResult.Secondary) return null;
+            }
+            var candidate = await SelectPeerAsync(cancellationToken);
+            return candidate is null ? null : new FileRecipientSelection.Discovered(candidate);
+        }
+
+        private sealed record ConnectedChoice(FileRecipientSelection Selection, string Name);
+
         public async Task<DiscoveryBrowserPeerCandidate?> SelectPeerAsync(CancellationToken cancellationToken)
         {
             // File operations own their discovery result. The UI refresh command may
@@ -121,6 +214,27 @@ public sealed partial class MainWindow
             if (result != WindowDialogResult.Primary) return null;
             var selected = (picker.SelectedItem as PeerChoice)?.Candidate ?? throw new InvalidOperationException("No transfer peer was selected.");
             return DiscoveryPeerRoutes.JoinFileTransferServices(selected, candidates);
+        }
+
+        public async Task<bool> CompareLanDeviceAsync(string device, string digits, CancellationToken token)
+        {
+            var result = await window._dialogs.ShowAsync(() =>
+            {
+                token.ThrowIfCancellationRequested(); window.RestoreMainWindow();
+                var body = new StackPanel { Spacing = 12 };
+                body.Children.Add(new TextBlock { Text = device, TextWrapping = TextWrapping.Wrap });
+                var code = new TextBlock { Text = digits, FontSize = 32, IsTextSelectionEnabled = true };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(code, "Skybridge.FileTransfer.PairingCode");
+                body.Children.Add(code);
+                body.Children.Add(new TextBlock { Text = window.RemoteControlText("WebRtcPairingCompare"), TextWrapping = TextWrapping.Wrap });
+                return new NativeWindowDialog(new ContentDialog
+                {
+                    XamlRoot = window.RootShell.XamlRoot, Title = window.RemoteControlText("LanPairingTitle"), Content = body,
+                    PrimaryButtonText = window.RemoteControlText("LanPairingSave"),
+                    CloseButtonText = window.RemoteControlText("WebRtcPairingMismatch"), DefaultButton = ContentDialogButton.Close
+                });
+            }, token);
+            return result == WindowDialogResult.Primary;
         }
 
         public async Task<bool> ApproveIncomingAsync(ClassicFileMetadata metadata, string destinationDirectory, CancellationToken cancellationToken)

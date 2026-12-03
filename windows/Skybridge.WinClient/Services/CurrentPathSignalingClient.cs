@@ -757,12 +757,19 @@ public sealed partial class CurrentPathSignalServerClient
         [property: JsonPropertyName("issuedAt")] long IssuedAt,
         [property: JsonPropertyName("expiresAt")] long ExpiresAt)
     {
-        public CurrentPathAdmissionLease ToDomain() =>
-            new(
-                RequiredString(AdmissionToken, "admissionToken"),
-                RequiredString(State, "state"),
-                UnixMs(IssuedAt, "issuedAt"),
-                UnixMs(ExpiresAt, "expiresAt"));
+        public CurrentPathAdmissionLease ToDomain()
+        {
+            // The authenticated admission endpoint issues a lease after verifying the signed challenge.
+            // Account registry states (such as "active") belong to a different response.
+            if (State is not "issued")
+                throw new InvalidDataException("The signaling service did not issue an admission lease.");
+            var issuedAt = UnixMs(IssuedAt, "issuedAt");
+            var expiresAt = UnixMs(ExpiresAt, "expiresAt");
+            var now = DateTimeOffset.UtcNow;
+            if (issuedAt > now || expiresAt <= now)
+                throw new InvalidDataException("The signaling admission lease is outside its validity period.");
+            return new(RequiredString(AdmissionToken, "admissionToken"), State, issuedAt, expiresAt);
+        }
     }
 
     private sealed record RegisterCodeResponseBody(
@@ -1831,6 +1838,7 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
     private readonly CurrentPathWebSocketSignalingClientOptions _options;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _generation;
+    private readonly Queue<CurrentPathSignalingInboundMessage> _handoff = new();
 
     public CurrentPathWebSocketSignalingClient(
         CurrentPathWebSocketSignalingClientOptions options)
@@ -1868,6 +1876,7 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
                 return;
             }
 
+            _handoff.Clear();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(_options.ConnectTimeout);
             Emit(CurrentPathSignalingLifecyclePhase.Connecting, generation);
@@ -1981,6 +1990,17 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
             .ConfigureAwait(false);
     }
 
+    // A single reader transfers ordered, already validated envelopes to the helper on the same binding.
+    internal void HandoffReceived(IEnumerable<CurrentPathSignalingInboundMessage> messages)
+    {
+        foreach (var message in messages)
+        {
+            if (!IsBound || message.Envelope?.SessionId != _options.SessionId || _handoff.Count >= 32)
+                throw new InvalidDataException("Invalid early signaling handoff.");
+            _handoff.Enqueue(message);
+        }
+    }
+
     public async Task<CurrentPathSignalingInboundMessage> ReceiveNextAsync(
         CancellationToken cancellationToken = default)
     {
@@ -1992,6 +2012,8 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
                 "Current-path WebSocket must be bound before receiving signaling envelopes.");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_handoff.TryDequeue(out var buffered)) return buffered;
         var received = await _transport.ReceiveAsync(_options.MaxMessageBytes, cancellationToken)
             .ConfigureAwait(false);
         if (received.Kind == CurrentPathWebSocketReceiveKind.Close)

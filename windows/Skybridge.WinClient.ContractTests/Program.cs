@@ -122,9 +122,16 @@ if (args.SequenceEqual(["--lan-main-responder"]))
     return;
 }
 
+if (args.Length == 2 && args[0] == "--native-webrtc-file-transfer")
+{
+    await NativeWebRtcFileSessionValidation.RunAsync(args[1]);
+    Console.WriteLine($"PASS two native helper processes, DTLS/SCTP, approved bidirectional 196731-byte disk readback and verified receipts; Windows native PQC handshake: {OperatingSystem.IsWindows()}");
+    return;
+}
+
 if (args.SequenceEqual(["--file-transfer-regressions"]))
 {
-    foreach (var test in ClassicFileTransferWireTests.Cases.Concat(ClassicFileTransferOperationTests.Cases))
+    foreach (var test in ClassicFileTransferWireTests.Cases.Concat(ClassicFileTransferOperationTests.Cases).Concat(LanProductControlSessionTests.ConnectedFileCases).Concat(WindowsWebRtcFileSessionTests.Cases))
     { await test.Run(); Console.WriteLine("PASS " + test.Name); }
     return;
 }
@@ -441,6 +448,7 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
     .Concat(RemoteControlHostSessionTests.Cases)
     .Concat(ClassicFileTransferWireTests.Cases)
     .Concat(ClassicFileTransferOperationTests.Cases)
+    .Concat(WindowsWebRtcFileSessionTests.Cases)
     .Concat(LanProductControlResponderTests.Cases)
     .Concat(LanProductControlListenerTests.Cases)
     .Concat(WindowsLanConnectionInfoTests.Cases)

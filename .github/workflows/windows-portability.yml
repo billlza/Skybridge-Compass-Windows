@@ -105,6 +105,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Native contracts build failed: $LASTEXITCODE" }
           dotnet run --project $project --configuration Debug --no-build --no-restore 2>&1 | Tee-Object artifacts/native-contracts-run.log
           if ($LASTEXITCODE -ne 0) { throw "Native contracts failed: $LASTEXITCODE" }
+          $helper = 'windows/Skybridge.WinClient/bin/Debug/net10.0-windows10.0.22621.0/win-x64/WebRTC/skybridge-webrtc-helper.exe'
+          if (!(Test-Path -LiteralPath $helper -PathType Leaf)) { throw "WinUI file transfer helper is missing" }
+          dotnet run --project $project --configuration Debug --no-build --no-restore -- --native-webrtc-file-transfer $helper 2>&1 | Tee-Object artifacts/native-webrtc-file-receipts.log
+          if ($LASTEXITCODE -ne 0) { throw "Native WebRTC file and receipt verification failed: $LASTEXITCODE" }
+
 
       - name: Run Windows portability gate
         id: portability
@@ -178,6 +183,10 @@ jobs:
           Write-Output "Packaged native core SHA256: $coreHash"
           dotnet $contractAssembly --native-qperiapt
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Q-Periapt runtime validation failed' }
+          $releaseHelper = Join-Path $bundle 'WebRTC/skybridge-webrtc-helper.exe'
+          if (!(Test-Path -LiteralPath $releaseHelper -PathType Leaf)) { throw 'Release WebRTC helper is missing' }
+          dotnet $contractAssembly --native-webrtc-file-transfer $releaseHelper
+          if ($LASTEXITCODE -ne 0) { throw 'Release WebRTC file and receipt verification failed' }
           dotnet $contractAssembly --monitor-native artifacts/desktop-layout/native-monitor.json
           if ($LASTEXITCODE -ne 0) { throw 'Native Windows monitor validation failed' }
           $client = Start-Process -FilePath (Join-Path $bundle 'Skybridge.WinClient.exe') -WorkingDirectory $bundle -PassThru
