@@ -134,6 +134,7 @@
     <Compile Include="ClassicFileTransferWireTests.cs" />
     <Compile Include="LanProductControlSessionTests.cs" />
     <Compile Include="NativeWebRtcFileSessionValidation.cs" />
+    <Compile Include="NativeWeatherCloudValidation.cs" />
     <Compile Include="WindowsWebRtcFileSessionTests.cs" />
     <Compile Include="CurrentPathDescriptionReplayTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CurrentPathWebRtcHelperSignalingBridge.cs" Link="Services\CurrentPathWebRtcHelperSignalingBridge.cs" />

@@ -122,6 +122,13 @@ if (args.SequenceEqual(["--lan-main-responder"]))
     return;
 }
 
+if (args.Length == 4 && args[0] == "--native-weather-cloud")
+{
+    NativeWeatherCloudValidation.Run(args[1], args[2], args[3]);
+    Console.WriteLine("PASS packaged Windows cloud shader matches the signed Mac at two times, two quality levels and with a custom wallpaper");
+    return;
+}
+
 if (args.Length == 2 && args[0] == "--native-webrtc-file-transfer")
 {
     await NativeWebRtcFileSessionValidation.RunAsync(args[1]);

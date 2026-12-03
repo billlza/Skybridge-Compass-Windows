@@ -112,7 +112,7 @@ public sealed partial class WeatherBackdropDX : UserControl
     //   row 2 (off 32): float2 pointerVelocity(32,36) + int renderPass(40) + float glassBlur(44)
     //   row 3 (off 48): float4 glassRect0 (sidebar frost rect in screen uv: x, y, w, h)
     //   row 4 (off 64): float4 glassRect1 (top-bar frost rect)
-    //   row 5 (off 80): 16 bytes pad
+    //   row 5 (off 80): surface count, background mode, wallpaper aspect, cloud quality
     // 96 bytes used per slot; the upload buffer holds two 256-byte slots (pass 0 and pass 1).
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private struct WeatherConstants
@@ -140,7 +140,7 @@ public sealed partial class WeatherBackdropDX : UserControl
         public int GlassSurfaceCount;  // offset 80
         public int BackgroundMode;     // offset 84
         public float WallpaperAspect;  // offset 88
-        public float Pad3;             // offset 92
+        public float CloudQuality;     // offset 92
     }
 
     // Frame pacing only waits for the frame that last used the current back buffer, so the
@@ -719,6 +719,7 @@ public sealed partial class WeatherBackdropDX : UserControl
             Condition = WeatherPresentationPolicy.Condition(IsAnimationEnabled, Condition),
             BackgroundMode = _backgroundMode == 0 && !IsAnimationEnabled ? 1 : _backgroundMode,
             WallpaperAspect = _backgroundImage is { } image ? (float)image.Width / image.Height : 1f,
+            CloudQuality = _targetFramesPerSecond >= 60 ? 1f : 0.45f,
             PointerU = _pointerUV.X,
             PointerV = _pointerUV.Y,
             PointerStrength = _pointerStrength,
@@ -1354,7 +1355,7 @@ cbuffer WeatherCB : register(b0)
     int glassSurfaceCount;   // row5: 80
     int backgroundMode;
     float wallpaperAspect;
-    float _glassPad;
+    float cloudQuality;
     PanelGlassSurface glassSurfaces[16]; // byte96; matches the packed C# surface records
 };
 
@@ -1641,7 +1642,6 @@ float4 cloudySky(float2 uv, float t, float amp, float windAmt, float quality) {
     float3 sky = lerp(float3(0.12, 0.23, 0.36), float3(0.38, 0.49, 0.58), cl01(uv.y * 1.1));
     sky += float3(0.20, 0.17, 0.11) * sunlight;
     sky = float3(toLinearSrgb(float3(sky)));
-    [branch] if (backgroundMode != 0) sky = wallpaperLinear(uv);
 
     float start = 2.4 / ray.y;
     float end = min(3.3 / ray.y, 24.0);
@@ -2444,7 +2444,7 @@ float4 PSMain(VSOut input) : SV_TARGET
     else if (condition == 1)            // ---- Cloudy ----
     {
         // The accepted cross-platform cloud volume; pointer motion still warps and clears it.
-        float3 clouds = cloudySky(dispUV, time, 0.8, 0.25, 1.0).rgb;
+        float3 clouds = cloudySky(dispUV, time, 0.65, 0.25, cloudQuality).rgb;
         col = lerp(backgroundMode == 0 ? nightSky(ty) : wallpaperLinear(uv), pow(saturate(clouds), 2.2), densMul);
     }
     else if (condition == 2 || condition == 3) // ---- Rain / storm ----
