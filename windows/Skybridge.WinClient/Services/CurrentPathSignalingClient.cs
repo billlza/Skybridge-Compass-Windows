@@ -2376,8 +2376,7 @@ internal sealed class CurrentPathTurnLease
         var lifetime = TimeSpan.FromSeconds(Math.Min(ttl, (expires - now).TotalSeconds) - 1);
         if (lifetime <= System.Diagnostics.Stopwatch.GetElapsedTime(start)) throw new InvalidDataException("The TURN lease has expired.");
         var urls = body.GetProperty("uris").EnumerateArray().Select(e => e.GetString()).ToArray();
-        if (urls.Length is 0 or > 16 || urls.Any(u => string.IsNullOrWhiteSpace(u) || u.Length > 2048 ||
-            !Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("turn" or "turns") || u.Contains('@') || u.Any(char.IsControl)))
+        if (urls.Length is 0 or > 16 || urls.Any(u => !IceServerAddress.TryParse(u, out var uri) || uri.Scheme is not ("turn" or "turns")))
             throw new InvalidDataException("The admitted TURN service returned invalid relay endpoints.");
         string Secret(string name) => body.GetProperty(name).GetString() is { Length: > 0 and < 2048 } value && !value.Any(char.IsControl)
             ? value : throw new InvalidDataException("Invalid TURN credentials.");

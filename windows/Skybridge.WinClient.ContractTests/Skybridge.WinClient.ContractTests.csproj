@@ -118,6 +118,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\WindowsAccountDeviceMetadata.cs" Link="Services\WindowsAccountDeviceMetadata.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CrossNetworkConnectionCodePolicy.cs" Link="Services\CrossNetworkConnectionCodePolicy.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CurrentPathSignalingClient.cs" Link="Services\CurrentPathSignalingClient.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\IceServerAddress.cs" Link="Services\IceServerAddress.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\AccountDeviceAuthentication.cs" Link="Services\AccountDeviceAuthentication.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\AccountDevicePresentation.cs" Link="Services\AccountDevicePresentation.cs" />
     <Compile Include="..\Skybridge.WinClient\ViewModels\AccountDevicesCoordinator.cs" Link="ViewModels\AccountDevicesCoordinator.cs" />

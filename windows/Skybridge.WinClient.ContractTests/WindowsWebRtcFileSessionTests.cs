@@ -49,6 +49,12 @@ internal static class WindowsWebRtcFileSessionTests
 
     private static async Task LateTurnLease()
     {
+        foreach (var address in new[] { "turns:relay.example:443?transport=tcp", "turn:127.0.0.1:3478?transport=udp", "turn:[::1]:3478", "stun:relay.example" })
+            Require(IceServerAddress.TryParse(address, out var parsed) && parsed.OriginalString == address, "An authorized relay transport was lost.");
+        foreach (var address in new[] { "turn:user@relay.example", "turn:relay.example?password=x", "turn:relay.example?transport=udp&x=y",
+                 "turn:relay.example#x", "turn:relay.example?transport=tcp?transport=udp", "stun:relay.example?transport=udp",
+                 "turn:relay.example/path", "turn:%40relay.example", "turn:relay.example:65536", "turn:relay.example:" })
+            Require(!IceServerAddress.TryParse(address, out _), "An unsupported or credential-bearing address was accepted.");
         var wireDate = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
         const string room = "original-room";
         const string role = "initiator";
@@ -68,7 +74,7 @@ internal static class WindowsWebRtcFileSessionTests
                     req.Headers.GetValues("X-SkyBridge-Admission").Single() == "fresh-signed-admission", "Rotation lost signed admission.");
             var json = deny ? """{"error":"turn_admission_token_expired","message":"private-fixture"}""" : turn
                 ? JsonSerializer.Serialize(new { username = "test-user", password = "test-password", ttl = 300,
-                    expiresAt = wireDate.ToUnixTimeSeconds() + expiry, uris = new[] { "turns:relay.example:5349" } })
+                    expiresAt = wireDate.ToUnixTimeSeconds() + expiry, uris = new[] { "turns:relay.example:5349?transport=tcp", "turn:relay.example:3478?transport=udp" } })
                 : JsonSerializer.Serialize(new { sessionId = responseRoom, role = responseRole, sessionToken = "rotated-socket",
                     turnAdmissionToken = "rotated-relay", expiresIn = expiry, wsPath = responsePath, signalingServerOrigin = responseOrigin });
             var reply = new HttpResponseMessage(deny ? System.Net.HttpStatusCode.Unauthorized : System.Net.HttpStatusCode.OK)

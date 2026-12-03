@@ -204,21 +204,9 @@ internal static class Program
 
     private static Uri ValidateIceServerUri(string raw)
     {
-        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri))
+        if (!Skybridge.WinClient.Services.IceServerAddress.TryParse(raw, out var uri))
         {
-            throw new ArgumentException("--ice-servers must contain absolute stun:, stuns:, turn:, or turns: URIs.");
-        }
-
-        if (uri.Scheme is not ("stun" or "stuns" or "turn" or "turns"))
-        {
-            throw new ArgumentException("--ice-servers supports only stun:, stuns:, turn:, or turns: URIs.");
-        }
-
-        if (!string.IsNullOrEmpty(uri.UserInfo) ||
-            !string.IsNullOrEmpty(uri.Query) ||
-            !string.IsNullOrEmpty(uri.Fragment))
-        {
-            throw new ArgumentException("--ice-servers must not include URI userinfo, query, or fragment credentials; use LAN/STUN-only until a secure TURN credential channel is wired.");
+            throw new ArgumentException("Invalid ICE server address. TURN addresses may select UDP or TCP and must not include inline TURN credentials.");
         }
 
         return uri;

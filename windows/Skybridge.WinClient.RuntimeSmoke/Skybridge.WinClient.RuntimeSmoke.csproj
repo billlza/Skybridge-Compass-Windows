@@ -31,6 +31,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\DiscoveryPeerRoutes.cs" Link="Services\DiscoveryPeerRoutes.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CrossNetworkConnectionCodePolicy.cs" Link="Services\CrossNetworkConnectionCodePolicy.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CurrentPathSignalingClient.cs" Link="Services\CurrentPathSignalingClient.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\IceServerAddress.cs" Link="Services\IceServerAddress.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CurrentPathWebRtcHelperSignalingBridge.cs" Link="Services\CurrentPathWebRtcHelperSignalingBridge.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CurrentPathWebRtcProductControlSessionConnector.cs" Link="Services\CurrentPathWebRtcProductControlSessionConnector.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\DiscoveryClient.cs" Link="Services\DiscoveryClient.cs" />

@@ -38,13 +38,17 @@ internal static class NativeWebRtcFileSessionValidation
         const string envName = "SKYBRIDGE_TEST_PROCESS_IPC_KEY";
         var key = RandomNumberGenerator.GetBytes(32);
         options.Environment[envName] = Convert.ToBase64String(key);
+        const string relayEnvironment = "SKYBRIDGE_CURRENT_PATH_HELPER_ICE_CREDENTIALS";
+        // Exercise both production URI shapes in the actual shipping helper. The fixture
+        // is loopback-only; host candidates carry the independent two-process transfer.
+        options.Environment[relayEnvironment] = """{"iceServers":[{"urls":["turn:127.0.0.1:9?transport=udp","turns:127.0.0.1:9?transport=tcp"],"username":"fixture","credential":"fixture"}]}""";
         foreach (var argument in new[] { "--mode", "product-control-" + role, "--ipc-port", "0",
             "--offer-out", offer, "--offer-in", offer, "--answer-out", answer, "--answer-in", answer,
-            "--ice-include-all-interfaces", "true", "--ipc-auth-token-env", envName })
+            "--ice-include-all-interfaces", "true", "--use-session-turn", "true", "--ipc-auth-token-env", envName })
             options.ArgumentList.Add(argument);
         try { return new(Process.Start(options) ?? throw new IOException("Could not launch the built helper."), key); }
         catch { CryptographicOperations.ZeroMemory(key); throw; }
-        finally { options.Environment.Remove(envName); }
+        finally { options.Environment.Remove(envName); options.Environment.Remove(relayEnvironment); }
     }
 
     private sealed class Child : IAsyncDisposable
