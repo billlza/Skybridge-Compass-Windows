@@ -1789,6 +1789,9 @@
   <data name="FileTransferLiveFailed" xml:space="preserve">
     <value>传输失败</value>
   </data>
+  <data name="FileTransferReceiptReferenceHint.Text" xml:space="preserve">
+    <value>已核对的字节数和传输编号</value>
+  </data>
   <data name="FileTransferLiveReceiptVerified" xml:space="preserve">
     <value>已核对完整文件和认证回执</value>
   </data>

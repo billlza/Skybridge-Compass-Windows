@@ -358,10 +358,15 @@ public sealed record FileTransferHistoryItemView(
     string Name,
     string Result,
     string FileHash,
-    string Detail)
+    string Detail,
+    string? ReceiptReference = null)
 {
+    public bool HasReceiptReference => ReceiptReference is not null;
+
     public static FileTransferHistoryItemView FromItem(FileTransferHistoryItem item) =>
-        new(item.Name, item.Result, item.FileHash, item.Detail);
+        new(item.Name, item.Result, item.FileHash, item.Detail,
+            item.VerifiedBytes is long bytes && item.TransferId is string id
+                ? FormattableString.Invariant($"{bytes} B · {id}") : null);
 }
 
 public sealed record FileTransferSecurityFactView(

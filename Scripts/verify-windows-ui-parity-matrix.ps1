@@ -566,6 +566,10 @@ for ($i = 0; $i -lt 2; $i++) {
     [void]$rail.RemoveChild($button)
 }
 
+$historyReceipt = $actionTemplateDocument.SelectSingleNode("//*[local-name()='DataTemplate' and @*[local-name()='Key' and .='FileTransferHistoryItemTemplate']]//*[local-name()='TextBlock' and @AutomationProperties.AutomationId='Skybridge.FileTransfer.History.ReceiptReference']")
+Assert-True ($null -ne $historyReceipt -and $historyReceipt.GetAttribute('Text') -eq '{Binding ReceiptReference}' -and
+    $historyReceipt.GetAttribute('IsTextSelectionEnabled') -eq 'True' -and $historyReceipt.GetAttribute('Visibility').Contains('HasReceiptReference')) "History must expose the copyable receipt reference for the individual verified transfer."
+
 $sidebarToggle = $actionTemplateDocument.SelectSingleNode("//*[local-name()='ToggleButton' and @AutomationProperties.AutomationId='Skybridge.Navigation.ToggleSidebar']")
 Assert-True ($null -ne $sidebarToggle -and $sidebarToggle.GetAttribute("Click") -eq "OnToggleSidebar" -and
     $sidebarToggle.GetAttribute("Background") -eq "Transparent" -and
@@ -606,6 +610,12 @@ foreach ($entry in @(
         Assert-True -Condition ($control.GetAttribute("Width") -eq "36" -and $control.GetAttribute("Height") -eq "36") -Message "Top-bar action must retain its 36-pixel capsule: $($entry.Id)"
     } else {
         Assert-True -Condition ($control.GetAttribute("Tag") -eq ($entry.Id -split '\.')[-1]) -Message "Discovery mode tag differs from its action identity: $($entry.Id)"
+        $modeLabel = 'Discovery' + $control.GetAttribute('Tag') + 'Label'
+        $text = @($control.SelectNodes(".//*[local-name()='TextBlock']"))
+        Assert-True -Condition ($text.Count -eq 2 -and $text[0].GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') -eq $modeLabel -and
+            $control.GetAttribute('AutomationProperties.LabeledBy') -eq "{Binding ElementName=$modeLabel}") -Message "Discovery mode must announce its visible translated title: $($entry.Id)"
+        Assert-True -Condition ($text[0].GetAttribute('FontSize') -eq '10' -and $text[1].GetAttribute('FontSize') -eq '10' -and
+            $text[0].GetAttribute('Foreground') -eq '{StaticResource SkyBridgeTextPrimaryBrush}') -Message "Discovery captions must match the signed Mac size and title color: $($entry.Id)"
     }
     [void]$control.ParentNode.RemoveChild($control)
 }

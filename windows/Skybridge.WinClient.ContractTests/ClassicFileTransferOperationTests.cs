@@ -10,6 +10,7 @@ internal static class ClassicFileTransferOperationTests
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
         ("classic file workers commit exact disk bytes and authenticated receipts including empty files", RoundTrip),
+        ("history never marks failed, missing or mismatched receipts as delivered", HistoryRejectsUnverified),
         ("classic receiver rejects a changed whole file and removes its partial output", BadDigest),
         ("classic receiver cancellation retires its partial output without overwriting files", Cancellation),
         ("classic Windows file names reject device paths and alternate streams", FileNames),
@@ -36,6 +37,13 @@ internal static class ClassicFileTransferOperationTests
             var metadata = await fixture.Metadata();
             var received = await ClassicFileTransferReceiver.ReceiveAsync(fixture.Receive, metadata, Key, fixture.Destination, null, fixture.Token);
             var sent = await sending;
+            var senderHistory = FileTransferHistoryItem.FromCompletion(metadata.TransferId, metadata.FileName, sent, null, "verified");
+            var receiverHistory = FileTransferHistoryItem.FromCompletion(metadata.TransferId, metadata.FileName, received, null, "verified");
+            Require(senderHistory.Result == "Sent" && receiverHistory.Result == "Received" &&
+                senderHistory.TransferId == metadata.TransferId && receiverHistory.TransferId == senderHistory.TransferId &&
+                senderHistory.VerifiedBytes == size && receiverHistory.VerifiedBytes == size &&
+                senderHistory.FileHash == received.FileHash && receiverHistory.FileHash == sent.FileHash &&
+                receiverHistory.Detail == received.SavedPath, "History lost the verified sender receipt or disk result.");
             Require(received.SavedPath == Path.Combine(fixture.Destination, "content (1).bin") && sent.Bytes == size && received.Bytes == size,
                 "Transfer completion did not preserve collision naming or full byte count.");
             Require((await File.ReadAllBytesAsync(received.SavedPath!, fixture.Token)).SequenceEqual(bytes) &&
@@ -44,6 +52,25 @@ internal static class ClassicFileTransferOperationTests
                 "Committed content, receipt digest or existing file changed.");
             Require(Directory.GetFiles(fixture.Destination, "*.part").Length == 0, "A committed transfer leaked its partial file.");
         }
+    }
+
+    private static Task HistoryRejectsUnverified()
+    {
+        var result = new ClassicFileTransferResult("first", "same.bin", 0, Convert.ToHexStringLower(SHA256.HashData([])));
+        var denied = new IOException("Receiver declined");
+        var failed = FileTransferHistoryItem.FromCompletion("first", result.FileName, null, denied, "verified");
+        Require(failed.Result == "Failed" && failed.Detail == denied.Message && failed.VerifiedBytes is null &&
+            failed.TransferId is null && failed.FileHash.Length == 0, "Failed transfer displayed a verified receipt.");
+        foreach (var incomplete in new ClassicFileTransferResult?[] { null, result with { TransferId = "different" } })
+        {
+            try
+            {
+                FileTransferHistoryItem.FromCompletion("first", result.FileName, incomplete, null, "verified");
+                throw new Exception("Missing or unrelated completion was accepted into history.");
+            }
+            catch (InvalidDataException) { }
+        }
+        return Task.CompletedTask;
     }
 
     private static async Task BadDigest()

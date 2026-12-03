@@ -1789,6 +1789,9 @@
   <data name="FileTransferLiveFailed" xml:space="preserve">
     <value>転送に失敗しました</value>
   </data>
+  <data name="FileTransferReceiptReferenceHint.Text" xml:space="preserve">
+    <value>確認済みのバイト数と転送 ID</value>
+  </data>
   <data name="FileTransferLiveReceiptVerified" xml:space="preserve">
     <value>ファイル全体と認証済み受領証を確認しました</value>
   </data>

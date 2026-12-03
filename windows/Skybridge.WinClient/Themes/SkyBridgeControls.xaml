@@ -91,7 +91,13 @@
         <Viewbox Width="20" Height="20" Stretch="Uniform" IsHitTestVisible="False">
             <Canvas Width="20" Height="20">
                 <Path Stroke="{StaticResource DiscoveryQRInk}" StrokeThickness="{Binding}" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                      Data="M0.9,5 V2.6 Q0.9,0.9 2.6,0.9 H5 M15,0.9 H17.4 Q19.1,0.9 19.1,2.6 V5 M19.1,15 V17.4 Q19.1,19.1 17.4,19.1 H15 M5,19.1 H2.6 Q0.9,19.1 0.9,17.4 V15 M5,5 H8 V8 H5 Z M11.7,5 H14.7 V8 H11.7 Z M5,11.7 H8 V14.7 H5 Z M11.5,11.5 V14.8 H13 M14.5,11.5 H15.4 V13.8" />
+                      Data="M0.9,5 V2.6 Q0.9,0.9 2.6,0.9 H5 M15,0.9 H17.4 Q19.1,0.9 19.1,2.6 V5 M19.1,15 V17.4 Q19.1,19.1 17.4,19.1 H15 M5,19.1 H2.6 Q0.9,19.1 0.9,17.4 V15" />
+                <Path Fill="{StaticResource DiscoveryQRInk}" Data="F0
+                    M4.8,4.8 H9.4 V9.4 H4.8 Z M5.65,5.65 H8.55 V8.55 H5.65 Z M6.55,6.55 H7.65 V7.65 H6.55 Z
+                    M10.6,4.8 H15.2 V9.4 H10.6 Z M11.45,5.65 H14.35 V8.55 H11.45 Z M12.35,6.55 H13.45 V7.65 H12.35 Z
+                    M4.8,10.6 H9.4 V15.2 H4.8 Z M5.65,11.45 H8.55 V14.35 H5.65 Z M6.55,12.35 H7.65 V13.45 H6.55 Z
+                    M10.6,10.6 H11.7 V11.7 H10.6 Z M13.8,10.6 H15.2 V12 H13.8 Z M12,12.1 H13.35 V13.45 H12 Z
+                    M10.6,14.05 H11.75 V15.2 H10.6 Z M13.55,14 H15.2 V15.2 H13.55 Z" />
             </Canvas>
         </Viewbox>
     </DataTemplate>

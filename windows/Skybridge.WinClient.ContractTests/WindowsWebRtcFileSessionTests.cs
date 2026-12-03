@@ -236,9 +236,16 @@ internal static class WindowsWebRtcFileSessionTests
                 var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
                 Require(receipt.TransferId == id && receipt.Bytes == bytes.Length && receipt.FileHash == hash &&
                     (await File.ReadAllBytesAsync(Path.Combine(dirB, "ordinary.bin"), token)).SequenceEqual(bytes), "First direction failed disk readback or receipt verification.");
-                var reverse = await right.SendFileAsync(Guid.NewGuid().ToString("D"), Path.Combine(dirB, "ordinary.bin"), null, token);
+                var reverseId = Guid.NewGuid().ToString("D");
+                var reverse = await right.SendFileAsync(reverseId, Path.Combine(dirB, "ordinary.bin"), null, token);
                 Require(reverse.FileHash == hash && reverse.Bytes == bytes.Length &&
                     (await File.ReadAllBytesAsync(Path.Combine(dirA, "ordinary.bin"), token)).SequenceEqual(bytes), "Reverse direction failed disk readback or receipt verification.");
+                var forwardHistory = FileTransferHistoryItem.FromCompletion(id, receipt.FileName, receipt, null, "verified");
+                var reverseHistory = FileTransferHistoryItem.FromCompletion(reverseId, reverse.FileName, reverse, null, "verified");
+                Require(forwardHistory.TransferId == id && reverseHistory.TransferId == reverseId && id != reverseId &&
+                    forwardHistory.VerifiedBytes == bytes.Length && reverseHistory.VerifiedBytes == bytes.Length &&
+                    forwardHistory.FileHash == hash && reverseHistory.FileHash == hash,
+                    "Same-named WebRTC files lost their individual authenticated receipts in history.");
                 Require(nativeA is not null || (rawA.Messages > 30 && rawB.Messages > 30), "The multi-chunk transfer never crossed the helper fragment boundary.");
             }
             finally

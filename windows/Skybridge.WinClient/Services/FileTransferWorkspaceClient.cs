@@ -336,13 +336,13 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
     internal void ReportWebRtcProgress(ClassicFileTransferProgress progress) => ReportProgress(progress, "WebRTC · PQC");
     private void Complete(string? transferId, string? name, ClassicFileTransferResult? result, Exception? failure)
     {
+        var item = FileTransferHistoryItem.FromCompletion(transferId, name ?? _text("FileTransferLiveIncoming"),
+            result, failure, _text("FileTransferLiveReceiptVerified"));
         lock (_state)
         {
             if (transferId is not null) _active.Remove(transferId);
             _status = failure?.Message ?? _text("FileTransferLiveCompleted");
-            _history.Insert(0, new(name ?? _text("FileTransferLiveIncoming"),
-                failure is null ? (result?.SavedPath is null ? "Sent" : "Received") : "Failed",
-                result?.FileHash ?? "", result?.SavedPath ?? failure?.Message ?? _text("FileTransferLiveReceiptVerified")));
+            _history.Insert(0, item);
             if (_history.Count > 100) _history.RemoveRange(100, _history.Count - 100);
         }
         Publish();

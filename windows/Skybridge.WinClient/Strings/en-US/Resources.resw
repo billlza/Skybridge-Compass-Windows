@@ -1834,6 +1834,9 @@
   <data name="FileTransferLiveFailed" xml:space="preserve">
     <value>Transfer failed</value>
   </data>
+  <data name="FileTransferReceiptReferenceHint.Text" xml:space="preserve">
+    <value>Verified byte count and transfer ID</value>
+  </data>
   <data name="FileTransferLiveReceiptVerified" xml:space="preserve">
     <value>Complete file and authenticated receipt verified</value>
   </data>
