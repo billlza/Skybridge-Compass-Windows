@@ -94,7 +94,7 @@ internal sealed class WorkspaceCommandGateCoordinator
 
     public bool CanUseCrossNetworkConnection(WorkspaceCommandGateState state) =>
         _workspaceCommandStateClient.CanUseCrossNetworkConnection(
-            state.IsBusy,
+            state.ConnectionCodeBusy ?? state.IsBusy,
             IsFeatureSelected(state.SelectedFeature, FeatureEntryId.DeviceDiscovery));
 
     public bool CanScanQrCode(WorkspaceCommandGateState state) =>
@@ -330,7 +330,7 @@ internal sealed class WorkspaceCommandGateCoordinator
         WorkspaceCommandGateState state,
         bool readiness) =>
         _workspaceCommandStateClient.CanUseCrossNetworkConnectionAction(
-            state.IsBusy,
+            state.ConnectionCodeBusy ?? state.IsBusy,
             IsFeatureSelected(state.SelectedFeature, FeatureEntryId.DeviceDiscovery),
             readiness);
 
@@ -395,4 +395,5 @@ internal sealed record WorkspaceCommandGateState(
     ConnectionWorkspaceValidatedState ValidatedState)
 {
     public bool? MonitorBusy { get; init; }
+    public bool? ConnectionCodeBusy { get; init; }
 }

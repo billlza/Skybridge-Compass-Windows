@@ -23,6 +23,9 @@ public sealed class WorkspaceErrorStatusClient : IWorkspaceErrorStatusClient
                     CrossNetworkStatus: safeMessage,
                     PairingStatus: safeMessage,
                     ConnectionPreflightStatus: safeMessage)),
+            WorkspaceErrorScope.CrossNetwork => new(
+                StatusMessage: safeMessage,
+                ConnectionWorkspacePatch: new ConnectionWorkspaceStatusPatch(CrossNetworkStatus: safeMessage)),
             WorkspaceErrorScope.UsbManagement => new(
                 StatusMessage: safeMessage,
                 UsbManagementStatus: safeMessage),
@@ -76,7 +79,8 @@ public enum WorkspaceErrorScope
     RemoteDesktop,
     SystemMonitor,
     Settings,
-    Weather
+    Weather,
+    CrossNetwork
 }
 
 public sealed record WorkspaceErrorStatusPatch(

@@ -34,7 +34,7 @@ internal sealed class WorkspaceShellStateAccessor
             _stateSource.DiscoveryService,
             _stateSource.DiscoveryTxtRecord,
             _stateSource.PairingConnectionCode,
-            _stateSource.ValidatedState) with { MonitorBusy = _stateSource.MonitorIsBusy };
+            _stateSource.ValidatedState) with { MonitorBusy = _stateSource.MonitorIsBusy, ConnectionCodeBusy = _stateSource.ConnectionCodeIsBusy };
 
     public WorkspaceActionRenderState BuildActionRenderState()
     {

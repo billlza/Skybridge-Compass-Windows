@@ -24,9 +24,11 @@ internal sealed class WorkspaceBusyCoordinator
     }
 
     private bool _monitorActionPending;
+    private bool _connectionCodePending;
     public bool ScheduledDiscoveryActive { get; private set; }
-    public bool MonitorIsBusy => _monitorActionPending || (_isBusy() && !ScheduledDiscoveryActive);
-    public event Action? MonitorAvailabilityChanged;
+    public bool ConnectionCodeIsBusy => _connectionCodePending || (_isBusy() && !ScheduledDiscoveryActive);
+    public bool MonitorIsBusy => _monitorActionPending || ConnectionCodeIsBusy;
+    public event Action? CommandAvailabilityChanged;
 
     public Task RunAsync(WorkspaceErrorScope errorScope, Func<Task> action) =>
         errorScope == WorkspaceErrorScope.SystemMonitor
@@ -36,19 +38,37 @@ internal sealed class WorkspaceBusyCoordinator
     public Task RunScheduledDiscoveryAsync(Func<Task> action) =>
         RunExclusiveAsync(WorkspaceErrorScope.DeviceDiscovery, action, scheduledDiscovery: true);
 
+    public async Task RunConnectionCodeAsync(Func<Task> action)
+    {
+        if (ConnectionCodeIsBusy) return;
+        _connectionCodePending = true;
+        try
+        {
+            _setBusy(true);
+            CommandAvailabilityChanged?.Invoke();
+            await RunWithoutBusyGuardAsync(WorkspaceErrorScope.CrossNetwork, action);
+        }
+        finally
+        {
+            _connectionCodePending = false;
+            _setBusy(ScheduledDiscoveryActive);
+            CommandAvailabilityChanged?.Invoke();
+        }
+    }
+
     private async Task RunMonitorAsync(Func<Task> action)
     {
         if (MonitorIsBusy) return;
         _monitorActionPending = true;
         try
         {
-            MonitorAvailabilityChanged?.Invoke();
+            CommandAvailabilityChanged?.Invoke();
             await RunWithoutBusyGuardAsync(WorkspaceErrorScope.SystemMonitor, action);
         }
         finally
         {
             _monitorActionPending = false;
-            MonitorAvailabilityChanged?.Invoke();
+            CommandAvailabilityChanged?.Invoke();
         }
     }
 
@@ -73,7 +93,7 @@ internal sealed class WorkspaceBusyCoordinator
         finally
         {
             ScheduledDiscoveryActive = false;
-            _setBusy(false);
+            _setBusy(_connectionCodePending);
         }
     }
 

@@ -17,7 +17,7 @@ public sealed partial class SessionViewModel
 
     internal bool MonitorIsBusy => _workspaceBusyCoordinator.MonitorIsBusy;
 
-    private void OnMonitorCommandAvailabilityChanged()
+    private void OnLocalCommandAvailabilityChanged()
     {
         if (_disposed) return;
         _workspaceShellRefreshCoordinator.RefreshCommandStates();

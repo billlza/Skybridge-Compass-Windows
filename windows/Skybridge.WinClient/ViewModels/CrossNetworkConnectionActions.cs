@@ -63,7 +63,7 @@ internal sealed class CrossNetworkConnectionActions
         RunAsync(CrossNetworkConnectionAction.ConnectWithCode);
 
     private Task RunAsync(CrossNetworkConnectionAction action) =>
-        _busyCoordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery, async () =>
+        _busyCoordinator.RunConnectionCodeAsync(async () =>
         {
             _setCrossNetworkStatus(_crossNetworkConnectionClient.BuildPendingStatus(action));
 

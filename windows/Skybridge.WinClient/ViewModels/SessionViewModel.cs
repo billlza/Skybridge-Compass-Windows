@@ -359,7 +359,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             value => IsBusy = value,
             _workspaceStatusPatchApplier,
             dependencies.WorkspaceErrorStatusClient);
-        _workspaceBusyCoordinator.MonitorAvailabilityChanged += OnMonitorCommandAvailabilityChanged;
+        _workspaceBusyCoordinator.CommandAvailabilityChanged += OnLocalCommandAvailabilityChanged;
         _sessionEngineStateProjector = new SessionEngineStateProjector(
             _sessionStatusClient,
             value => ConnectionState = value,
@@ -1876,6 +1876,8 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     }
 
     public string ConnectionStatus => ConnectionState.ToString();
+
+    internal bool ConnectionCodeIsBusy => _workspaceBusyCoordinator.ConnectionCodeIsBusy;
 
     public bool IsBusy
     {
