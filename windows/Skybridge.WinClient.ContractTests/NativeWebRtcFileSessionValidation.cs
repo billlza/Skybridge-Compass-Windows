@@ -17,12 +17,38 @@ internal static class NativeWebRtcFileSessionValidation
             await using var left = Start(helper, "offer", offer, answer, root);
             await using var right = Start(helper, "answer", offer, answer, root);
             var ports = await Task.WhenAll(left.ReadPortAsync(token), right.ReadPortAsync(token));
+            RequireWireCandidates(offer, "offer");
+            RequireWireCandidates(answer, "answer");
             await using var a = new WebRtcProductControlPlaneClient(ports[0], ipcAuthToken: left.IpcSecret);
             await using var b = new WebRtcProductControlPlaneClient(ports[1], ipcAuthToken: right.IpcSecret);
             await Task.WhenAll(a.StartAsync(token), b.StartAsync(token));
             await WindowsWebRtcFileSessionTests.TransferOverHelpers(a, b);
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static void RequireWireCandidates(string path, string role)
+    {
+        var document = WebRtcSignalDocument.Read(path, role);
+        if (document.Candidates.Length == 0)
+            throw new InvalidDataException($"The native {role} produced no trickle ICE candidate.");
+        var mids = new List<string?>();
+        foreach (string line in document.Sdp.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.StartsWith("m=", StringComparison.Ordinal)) mids.Add(null);
+            if (line.StartsWith("a=mid:", StringComparison.Ordinal) && mids.Count != 0) mids[^1] = line[6..];
+        }
+        foreach (var candidate in document.Candidates)
+        {
+            int end = candidate.Candidate.IndexOf(' ');
+            const string prefix = "candidate:";
+            if (!candidate.Candidate.StartsWith(prefix, StringComparison.Ordinal) || end <= prefix.Length ||
+                candidate.Candidate[prefix.Length..end].Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('+' or '/')))
+                throw new InvalidDataException($"The native {role} trickle message lacks the wire candidate attribute.");
+            if (candidate.SdpMLineIndex >= mids.Count || mids[candidate.SdpMLineIndex] is not string mid ||
+                (candidate.SdpMid is not null && candidate.SdpMid != mid))
+                throw new InvalidDataException($"The native {role} trickle candidate is not bound to its declared media section.");
+        }
     }
 
     private static Child Start(string path, string role, string offer, string answer, string root)

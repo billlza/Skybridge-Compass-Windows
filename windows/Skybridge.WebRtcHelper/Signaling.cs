@@ -17,7 +17,9 @@ internal sealed class Cand
 
     public static Cand From(RTCIceCandidate c) => new()
     {
-        Candidate = c.candidate,
+        // SIPSorcery's ToString() is the attribute body; RTCIceCandidate.toJSON() adds
+        // this prefix for trickle signaling. Preserve the original media binding below.
+        Candidate = $"{RTCIceCandidate.CANDIDATE_PREFIX}:{c}",
         SdpMid = c.sdpMid,
         SdpMLineIndex = c.sdpMLineIndex,
         UsernameFragment = c.usernameFragment,
