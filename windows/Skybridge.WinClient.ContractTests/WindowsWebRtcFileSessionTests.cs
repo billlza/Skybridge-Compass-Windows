@@ -15,6 +15,7 @@ internal static class WindowsWebRtcFileSessionTests
     [
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
         ("An identical authenticated-room description preserves later ICE and rejects changed SDP, room or peer", CurrentPathDescriptionReplayTests.RunAsync),
+        ("Mac candidate-enriched offer and answer preserve the accepted description and bound ICE generation", CurrentPathDescriptionReplayTests.EnrichedReplayAsync),
         ("late WebRTC invites keep valid TURN credentials and renew only the bound room and role", LateTurnLease),
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),

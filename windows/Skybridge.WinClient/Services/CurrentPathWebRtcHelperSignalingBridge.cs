@@ -211,7 +211,7 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
                 case CurrentPathWebRtcSignalingMessageType.Join:
                     continue;
                 case CurrentPathWebRtcSignalingMessageType.IceCandidate:
-                    if (!AddRemoteCandidate(remoteCandidates, remoteCandidateKeys, envelope, options))
+                    if (!AddRemoteCandidate(remoteCandidates, remoteCandidateKeys, envelope.Payload, options))
                     {
                         continue;
                     }
@@ -227,10 +227,18 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
                 case CurrentPathWebRtcSignalingMessageType.Answer:
                     if (CurrentPathWebRtcSignalingMessageTypes.ToWireName(envelope.Type) != expectedRemoteSignalType)
                         throw new InvalidDataException(OppositeDescription);
-                    // The signed Mac client resends its cached description after JOIN. Only the
-                    // original bytes from the already checked room, sender and destination are idempotent.
-                    if (!string.Equals(envelope.Payload?.Sdp, remoteSignal.Sdp, StringComparison.Ordinal))
-                        throw new InvalidDataException(ChangedDescription);
+                    var replay = envelope.Payload?.Sdp ?? throw new InvalidDataException(ChangedDescription);
+                    if (replay == remoteSignal.Sdp) continue;
+                    // The Mac may append newly gathered candidates to a cached offer or answer.
+                    // Keep the description already installed in DTLS and pass only the additional ICE.
+                    int before = remoteCandidates.Count;
+                    foreach (var candidate in CandidateExtensions(remoteSignal.Sdp, replay, options.MaxRemoteIceCandidates))
+                        AddRemoteCandidate(remoteCandidates, remoteCandidateKeys, candidate, options);
+                    if (remoteCandidates.Count != before)
+                    {
+                        WebRtcSignalDocument.Write(options.RemoteSignalPath, expectedRemoteSignalType, remoteSignal.Sdp, remoteCandidates);
+                        relayedCandidates += remoteCandidates.Count - before;
+                    }
                     continue;
                 case CurrentPathWebRtcSignalingMessageType.Leave:
                 default:
@@ -306,7 +314,7 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
                 case CurrentPathWebRtcSignalingMessageType.Join:
                     continue;
                 case CurrentPathWebRtcSignalingMessageType.IceCandidate:
-                    AddRemoteCandidate(remoteCandidates, null, envelope, options);
+                    AddRemoteCandidate(remoteCandidates, null, envelope.Payload, options);
                     continue;
                 case CurrentPathWebRtcSignalingMessageType.Answer:
                     return envelope;
@@ -357,7 +365,7 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
                 case CurrentPathWebRtcSignalingMessageType.Join:
                     continue;
                 case CurrentPathWebRtcSignalingMessageType.IceCandidate:
-                    AddRemoteCandidate(remoteCandidates, null, envelope, options);
+                    AddRemoteCandidate(remoteCandidates, null, envelope.Payload, options);
                     continue;
                 case CurrentPathWebRtcSignalingMessageType.Offer:
                     if (remoteOffer is not null)
@@ -408,14 +416,69 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
         return true;
     }
 
+    private static IReadOnlyList<CurrentPathWebRtcSignalingPayload> CandidateExtensions(string original, string replay, int limit)
+    {
+        string newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var accepted = original.Split(newline, StringSplitOptions.None);
+        var repeated = replay.Split(newline, StringSplitOptions.None);
+        var additional = new List<CurrentPathWebRtcSignalingPayload>();
+        int next = 0, media = -1;
+        string? mid = null, globalUfrag = null, ufrag = null;
+        bool endOfCandidates = false;
+        for (int i = 0; i < repeated.Length; i++)
+        {
+            var line = repeated[i];
+            if (next < accepted.Length && line == accepted[next])
+            {
+                next++;
+                if (line.StartsWith("m=", StringComparison.Ordinal))
+                {
+                    media++;
+                    mid = null;
+                    ufrag = globalUfrag;
+                    endOfCandidates = false;
+                }
+                else if (line.StartsWith("a=mid:", StringComparison.Ordinal)) mid = line[6..];
+                else if (line.StartsWith("a=ice-ufrag:", StringComparison.Ordinal))
+                {
+                    ufrag = line[12..];
+                    if (media < 0) globalUfrag = ufrag;
+                }
+                else if (line == "a=end-of-candidates") endOfCandidates = true;
+                continue;
+            }
+
+            // The Mac preserves the original trailing empty line and writes its terminator again.
+            if (line.Length == 0 && i == repeated.Length - 1 && next == accepted.Length &&
+                original.EndsWith(newline, StringComparison.Ordinal)) continue;
+            int nextAttribute = next;
+            while (nextAttribute < accepted.Length && accepted[nextAttribute].Length == 0) nextAttribute++;
+            bool atMediaEnd = nextAttribute == accepted.Length || accepted[nextAttribute] == "a=end-of-candidates" ||
+                accepted[nextAttribute].StartsWith("m=", StringComparison.Ordinal);
+            if (!atMediaEnd || endOfCandidates || media < 0 || additional.Count >= limit ||
+                !line.StartsWith("a=candidate:", StringComparison.Ordinal) || line.Any(char.IsControl))
+                throw new InvalidDataException(ChangedDescription);
+
+            var candidate = line[2..];
+            var fields = candidate.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length < 8 || fields[6] != "typ" || fields.Length % 2 != 0)
+                throw new InvalidDataException(ChangedDescription);
+            for (int attribute = 8; attribute < fields.Length; attribute += 2)
+                if (fields[attribute] == "ufrag" && fields[attribute + 1] != ufrag)
+                    throw new InvalidDataException(ChangedDescription);
+            additional.Add(new(candidate: candidate, sdpMid: mid, sdpMLineIndex: media));
+        }
+        if (next != accepted.Length) throw new InvalidDataException(ChangedDescription);
+        return additional;
+    }
+
     private static bool AddRemoteCandidate(
         List<WebRtcSignalDocument.SignalCandidate> remoteCandidates,
         HashSet<string>? remoteCandidateKeys,
-        CurrentPathWebRtcSignalingEnvelope envelope,
+        CurrentPathWebRtcSignalingPayload? payload,
         CurrentPathWebRtcHelperSignalingBridgeOptions options)
     {
-        var payload = envelope.Payload
-            ?? throw new InvalidDataException("Current-path remote ICE envelope is missing payload.");
+        if (payload is null) throw new InvalidDataException("Current-path remote ICE envelope is missing payload.");
         if (string.IsNullOrWhiteSpace(payload.Candidate))
         {
             throw new InvalidDataException("Current-path remote ICE envelope is missing candidate.");
