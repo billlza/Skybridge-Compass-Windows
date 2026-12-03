@@ -1591,6 +1591,7 @@
                 <!-- Native caption and status occupy separate rows above the page content. -->
                 <RowDefinition Height="Auto" MinHeight="118" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -1614,7 +1615,7 @@
                         <RowDefinition Height="Auto" MinHeight="44" />
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
-                        <!-- Title at its natural width (capped on the Grid below); the telemetry
+                        <!-- The title uses both leading columns. The telemetry
                              strip is the flexible column: it takes the remainder and wraps whole capsules,
                              so neither the title nor the actions get squeezed when the caption
                              buttons take their share. -->
@@ -1627,9 +1628,8 @@
                         <ColumnDefinition x:Name="CaptionButtonsColumn" Width="0" />
                     </Grid.ColumnDefinitions>
 
-                    <Grid x:Name="TopBarTitle"
+                    <Grid x:Name="TopBarTitle" Grid.ColumnSpan="2" HorizontalAlignment="Left"
                         VerticalAlignment="Top" Margin="0,4,0,0"
-                        MaxWidth="160"
                         AutomationProperties.AutomationId="Skybridge.SelectedFeature.Title"
                         AutomationProperties.Name="{Binding SelectedFeature.Title}"
                         AutomationProperties.HelpText="{Binding StatusMessage, Converter={StaticResource StatusKeyToLocalizedConverter}}">
@@ -1766,8 +1766,82 @@
                 Margin="24,8,24,0"
                 Visibility="{Binding IsEnabled, Converter={StaticResource BoolToVisibilityConverter}}" />
 
-            <ScrollViewer
-                Grid.Row="2"
+            <Border Grid.Row="2" Margin="31,24,23,0"
+                Visibility="{Binding IsDeviceDiscoverySelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.ConnectionModeHeader" Height="88" Style="{StaticResource DesktopSegmentRail}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="0" Tag="AccountDevices" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=AccountDevices}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.AccountDevices" AutomationProperties.Name="Account devices" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="12,0,0,12" VerticalContentAlignment="Stretch">
+                        <Grid>
+                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE772;" FontSize="20" Foreground="{StaticResource SkyBridgeNavDashboardBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeAccountDevicesTitle" Text="Account devices" FontSize="12" FontWeight="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeAccountDevicesSubtitle" Text="Same account" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                            <Border Height="3" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="1" Tag="LocalScan" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=LocalScan}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.LocalScan" AutomationProperties.Name="Local Scan" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
+                        <Grid>
+                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE701;" FontSize="20" Foreground="{StaticResource SkyBridgeSuccessBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeLocalScanTitle" Text="Near Scan" FontSize="12" FontWeight="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeLocalScanSubtitle" Text="Same Network" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                            <Border Height="3" Background="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="2" Tag="Qr" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Qr}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Qr" AutomationProperties.Name="QR" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
+                        <Grid>
+                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE722;" FontSize="20" Foreground="{StaticResource SkyBridgeNavDashboardBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeQrTitle" Text="Scan QR" FontSize="12" FontWeight="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeQrSubtitle" Text="Scan" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                            <Border Height="3" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="3" Tag="Cloud" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Cloud}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Cloud" AutomationProperties.Name="Cloud" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
+                        <Grid>
+                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE753;" FontSize="20" Foreground="{StaticResource SkyBridgeNavQuantumBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Text="iCloud" FontSize="12" FontWeight="{Binding IsDiscoveryCloudModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeNavQuantumBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeCloudSubtitle" Text="Zero-Config" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                            <Border Height="3" Background="{StaticResource SkyBridgeNavQuantumBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryCloudModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="4" Tag="Code" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Code}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Code" AutomationProperties.Name="Code" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0,12,12,0" VerticalContentAlignment="Stretch">
+                        <Grid>
+                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE943;" FontSize="20" Foreground="{StaticResource SkyBridgeWarningBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeSmartCodeTitle" Text="Smart Code" FontSize="12" FontWeight="{Binding IsDiscoveryCodeModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" />
+                                <TextBlock x:Uid="DiscoveryModeSmartCodeSubtitle" Text="Short-Lived Code" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                            <Border Height="3" Background="{StaticResource SkyBridgeWarningBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryCodeModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                            </Border>
+                        </Grid>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <ScrollViewer x:Name="WorkspaceScroll"
+                Grid.Row="3"
                 AutomationProperties.AutomationId="Skybridge.Workspace.ScrollViewer">
                 <StackPanel Padding="31,24,23,24" Spacing="24">
                     <StackPanel
@@ -2103,79 +2177,7 @@
 
                     <Border Padding="0" Visibility="{Binding IsDeviceDiscoverySelected, Converter={StaticResource BoolToVisibilityConverter}}" BorderThickness="0">
                         <StackPanel Spacing="14">
-                            <Border
-                                AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.ConnectionModeHeader" Height="88" Style="{StaticResource DesktopSegmentRail}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="0" Tag="AccountDevices" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=AccountDevices}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.AccountDevices" AutomationProperties.Name="Account devices" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="12,0,0,12" VerticalContentAlignment="Stretch">
-                                        <Grid>
-                                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
-                                                <FontIcon Glyph="&#xE772;" FontSize="20" Foreground="{StaticResource SkyBridgeNavDashboardBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeAccountDevicesTitle" Text="Account devices" FontSize="12" FontWeight="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeAccountDevicesSubtitle" Text="Same account" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
-                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
-                                            </Border>
-                                        </Grid>
-                                    </Button>
-                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="1" Tag="LocalScan" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=LocalScan}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.LocalScan" AutomationProperties.Name="Local Scan" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
-                                        <Grid>
-                                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
-                                                <FontIcon Glyph="&#xE701;" FontSize="20" Foreground="{StaticResource SkyBridgeSuccessBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeLocalScanTitle" Text="Near Scan" FontSize="12" FontWeight="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeLocalScanSubtitle" Text="Same Network" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
-                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
-                                            </Border>
-                                        </Grid>
-                                    </Button>
-                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="2" Tag="Qr" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Qr}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Qr" AutomationProperties.Name="QR" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
-                                        <Grid>
-                                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
-                                                <FontIcon Glyph="&#xE722;" FontSize="20" Foreground="{StaticResource SkyBridgeNavDashboardBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeQrTitle" Text="Scan QR" FontSize="12" FontWeight="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeQrSubtitle" Text="Scan" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
-                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
-                                            </Border>
-                                        </Grid>
-                                    </Button>
-                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="3" Tag="Cloud" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Cloud}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Cloud" AutomationProperties.Name="Cloud" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
-                                        <Grid>
-                                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
-                                                <FontIcon Glyph="&#xE753;" FontSize="20" Foreground="{StaticResource SkyBridgeNavQuantumBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock Text="iCloud" FontSize="12" FontWeight="{Binding IsDiscoveryCloudModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeNavQuantumBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeCloudSubtitle" Text="Zero-Config" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeNavQuantumBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryCloudModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
-                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
-                                            </Border>
-                                        </Grid>
-                                    </Button>
-                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="4" Tag="Code" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Code}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Code" AutomationProperties.Name="Code" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0,12,12,0" VerticalContentAlignment="Stretch">
-                                        <Grid>
-                                            <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
-                                                <FontIcon Glyph="&#xE943;" FontSize="20" Foreground="{StaticResource SkyBridgeWarningBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeSmartCodeTitle" Text="Smart Code" FontSize="12" FontWeight="{Binding IsDiscoveryCodeModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeSmartCodeSubtitle" Text="Short-Lived Code" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeWarningBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryCodeModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
-                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
-                                            </Border>
-                                        </Grid>
-                                    </Button>
-                                </Grid>
-                            </Border>
-                            <Grid ColumnSpacing="16">
+                            <Grid ColumnSpacing="16" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -2188,7 +2190,7 @@
                                 <!-- Live discovered-peer count badge (Mac "discovery.onlineDevices(n)").
                                      Bound to DiscoveredPeerCount (change-notified via
                                      WorkspaceCountNotifier). -->
-                                <Border Grid.Column="1" Style="{StaticResource Badge}" VerticalAlignment="Center" Visibility="{Binding IsDiscoveryNetworkModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Border Grid.Column="1" Style="{StaticResource Badge}" VerticalAlignment="Center" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <FontIcon Glyph="&#xE772;" FontSize="12" Foreground="{StaticResource SkyBridgeAccentSecondaryBrush}" VerticalAlignment="Center" />
                                         <TextBlock Text="{Binding DiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
@@ -2197,13 +2199,13 @@
                                 <ItemsControl
                                     Grid.Column="2"
                                     ItemsSource="{Binding DeviceDiscoveryPrimaryActions}"
-                                    Visibility="{Binding IsDiscoveryNetworkModeSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}"
                                     ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
                                     ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
                                     VerticalAlignment="Center" />
                             </Grid>
 
-                            <Expander x:Uid="AudioReceiveExpander" Header="Audio reception" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <Expander x:Uid="AudioReceiveExpander" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" Header="Audio reception" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                 <StackPanel Spacing="10">
                                     <TextBlock x:Uid="AudioReceiveDescription" Text="Play audio from authenticated connected devices through an output you choose. Each request needs your approval." TextWrapping="Wrap" />
                                     <ComboBox x:Name="AudioNetworkPicker" x:Uid="AudioNetworkPicker" PlaceholderText="Choose a local network" HorizontalAlignment="Stretch"
@@ -2274,7 +2276,7 @@
                                 </Grid>
                             </Border>
 
-                            <StackPanel Spacing="16" Visibility="{Binding IsDiscoveryNetworkModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <StackPanel Spacing="16" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                             <Grid ColumnSpacing="12" RowSpacing="10">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -2447,6 +2449,8 @@
                                 ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
                                 ItemTemplate="{StaticResource WorkspaceActionButtonWithDetailTemplate}" />
 
+                            </StackPanel>
+
                             <!-- ===================================================================
                                  QR Code info banner — element-matches the Mac qrCodeSection blue
                                  InfoBanner (qrcode icon + title + description). Orientation card for
@@ -2471,16 +2475,10 @@
                                 </Grid>
                             </Border>
 
-                            <!-- QR + Smart-Code cross-network body. Both flows are cross-network
-                                 connection surfaces, so the two-column body is revealed for either
-                                 the QR or the Connection-Code mode tab (Mac qrCodeSection /
-                                 connectionCodeSection body swap). -->
-                            <Grid ColumnSpacing="18" Visibility="{Binding IsDiscoveryQrOrCodeModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="10">
+                            <Border Style="{StaticResource GlassCard}" CornerRadius="18"
+                                    AutomationProperties.AutomationId="Skybridge.Discovery.QrBody"
+                                    Visibility="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel Spacing="12">
                                     <TextBlock x:Uid="DynamicEncryptedQrCodeHeader" Text="Dynamic Encrypted QR Code" FontWeight="SemiBold" />
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
@@ -2514,93 +2512,103 @@
                                             Stretch="Uniform" />
                                     </Border>
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Spacing="10">
-                                    <TextBlock x:Uid="SmartConnectionCodeHeader" Text="Smart Connection Code" FontWeight="SemiBold" />
-                                    <!-- B1 — lease-mode segmented control (Mac ConnectionCodeLeaseMode
-                                         picker 短时/全天). Two tappable Borders (NO raw Button, so the
-                                         gated inline-button count is unchanged) bound to the real
-                                         SelectedConnectionCodeLeaseMode; the selected pill follows
-                                         selection via ModeToAccentBrushConverter. This is NOT a label-
-                                         only toggle: the mode plumbs into Generate/Regenerate and
-                                         drives the REAL generated-code TTL computed by
-                                         CrossNetworkConnectionClient.BuildCodeSnapshot (shortLived =
-                                         10-minute window, dayStable = 24-hour lease). -->
-                                    <Border
-                                        Background="{StaticResource SkyBridgeShellSurfaceFillBrush}"
-                                        BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="8"
-                                        Padding="3">
-                                        <Grid ColumnSpacing="3">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border
-                                                Grid.Column="0"
-                                                Tag="ShortLived"
-                                                Tapped="OnConnectionCodeLeaseModeTapped"
-                                                AutomationProperties.AutomationId="Skybridge.CrossNetwork.LeaseShortLived"
-                                                CornerRadius="6"
-                                                Padding="0,6"
-                                                Background="{Binding SelectedConnectionCodeLeaseMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=ShortLived}">
-                                                <TextBlock x:Uid="DiscoveryCodeLeaseShort" Text="Short-lived" FontSize="11" HorizontalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-                                            </Border>
-                                            <Border
-                                                Grid.Column="1"
-                                                Tag="DayStable"
-                                                Tapped="OnConnectionCodeLeaseModeTapped"
-                                                AutomationProperties.AutomationId="Skybridge.CrossNetwork.LeaseDayStable"
-                                                CornerRadius="6"
-                                                Padding="0,6"
-                                                Background="{Binding SelectedConnectionCodeLeaseMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=DayStable}">
-                                                <TextBlock x:Uid="DiscoveryCodeLeaseDay" Text="Day-stable" FontSize="11" HorizontalAlignment="Center" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                                            </Border>
-                                        </Grid>
-                                    </Border>
-                                    <TextBlock
-                                        x:Uid="DiscoveryCodeLeaseHint"
-                                        Text="Short-lived codes expire in 10 minutes; day-stable codes last 24 hours."
-                                        FontSize="11"
-                                        TextWrapping="Wrap"
-                                        Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                                    <Grid ColumnSpacing="10">
+                            </Border>
+
+                            <StackPanel Spacing="20" Visibility="{Binding IsDiscoveryCodeModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.AutomationId="Skybridge.Discovery.CodeBody">
+                                <Border Style="{StaticResource GlassCard}" CornerRadius="12">
+                                    <Grid ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="72" />
-                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <ItemsControl
-                                            ItemsSource="{Binding CrossNetworkCodePrimaryActions}"
-                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
-                                        <TextBox
-                                            Grid.Column="1"
-                                            Text="{Binding CrossNetworkCodeInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            AutomationProperties.AutomationId="Skybridge.CrossNetwork.CodeInput"
-                                            PlaceholderText="ABCD2345"
-                                            InputScope="AlphanumericHalfWidth"
-                                            IsSpellCheckEnabled="False"
-                                            IsTextPredictionEnabled="False"
-                                            MaxLength="{Binding CrossNetworkCodeMaximumLength, Mode=OneTime}"
-                                            HorizontalContentAlignment="Center" />
-                                        <ItemsControl
-                                            Grid.Column="2"
-                                            ItemsSource="{Binding CrossNetworkCodeConnectActions}"
-                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                        <FontIcon Glyph="&#xF0AD;" FontSize="26" Foreground="{StaticResource SkyBridgeWarningBrush}" />
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                            <TextBlock x:Uid="SmartConnectionCodeHeader" Text="Smart Connection Code" FontWeight="SemiBold" />
+                                            <TextBlock x:Uid="DiscoverySmartCodeDescription" Text="Use a temporary connection code for remote assistance."
+                                                       TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                        </StackPanel>
                                     </Grid>
-                                    <Button x:Uid="EndCodeSession" Click="OnEndCodeSessionClicked"
-                                            HorizontalAlignment="Left" AutomationProperties.AutomationId="Skybridge.CrossNetwork.EndCodeSession" />
-                                    <TextBlock Text="{Binding CrossNetworkGeneratedCode}" FontSize="28" FontWeight="SemiBold" />
-                                </StackPanel>
-                            </Grid>
+                                </Border>
+                                <Border Style="{StaticResource GlassCard}" CornerRadius="18" Padding="20">
+                                    <Grid ColumnSpacing="20">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="1" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" MaxWidth="240" Spacing="12" HorizontalAlignment="Stretch">
+                                            <TextBlock x:Uid="DiscoveryCodeThisDevice" Text="On this device" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                            <TextBlock Text="{Binding CrossNetworkGeneratedCode}" FontSize="36" FontWeight="Bold"
+                                                       HorizontalAlignment="Center" AutomationProperties.AutomationId="Skybridge.CrossNetwork.IssuedCode" />
+                                            <ItemsControl ItemsSource="{Binding CrossNetworkCodePrimaryActions}" HorizontalAlignment="Center"
+                                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                            <Border
+                                                Background="{StaticResource SkyBridgeShellSurfaceFillBrush}"
+                                                BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="3">
+                                                <Grid ColumnSpacing="3">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border
+                                                        Grid.Column="0"
+                                                        Tag="ShortLived"
+                                                        Tapped="OnConnectionCodeLeaseModeTapped"
+                                                        AutomationProperties.AutomationId="Skybridge.CrossNetwork.LeaseShortLived"
+                                                        CornerRadius="6"
+                                                        Padding="0,6"
+                                                        Background="{Binding SelectedConnectionCodeLeaseMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=ShortLived}">
+                                                        <TextBlock x:Uid="DiscoveryCodeLeaseShort" Text="Short-lived" FontSize="11" HorizontalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                                    </Border>
+                                                    <Border
+                                                        Grid.Column="1"
+                                                        Tag="DayStable"
+                                                        Tapped="OnConnectionCodeLeaseModeTapped"
+                                                        AutomationProperties.AutomationId="Skybridge.CrossNetwork.LeaseDayStable"
+                                                        CornerRadius="6"
+                                                        Padding="0,6"
+                                                        Background="{Binding SelectedConnectionCodeLeaseMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=DayStable}">
+                                                        <TextBlock x:Uid="DiscoveryCodeLeaseDay" Text="Day-stable" FontSize="11" HorizontalAlignment="Center" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                            <TextBlock
+                                                x:Uid="DiscoveryCodeLeaseHint"
+                                                Text="Short-lived codes expire in 10 minutes; day-stable codes last 24 hours."
+                                                FontSize="11"
+                                                TextWrapping="Wrap"
+                                                Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Background="{StaticResource SkyBridgeCardStrokeBrush}" />
+                                        <StackPanel Grid.Column="2" MaxWidth="240" Spacing="16" HorizontalAlignment="Stretch">
+                                            <TextBlock x:Uid="DiscoveryCodeOtherDevice" Text="On the other device" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                            <TextBox Text="{Binding CrossNetworkCodeInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                AutomationProperties.AutomationId="Skybridge.CrossNetwork.CodeInput"
+                                                PlaceholderText="ABCD2345" InputScope="AlphanumericHalfWidth"
+                                                IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                                MaxLength="{Binding CrossNetworkCodeMaximumLength, Mode=OneTime}"
+                                                MinHeight="52" FontSize="21" FontWeight="SemiBold" TextAlignment="Center"
+                                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
+                                            <ItemsControl ItemsSource="{Binding CrossNetworkCodeConnectActions}" HorizontalAlignment="Center"
+                                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                ItemTemplate="{StaticResource WorkspaceActionButtonWithDetailTemplate}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                                <Button x:Uid="EndCodeSession" Click="OnEndCodeSessionClicked"
+                                    HorizontalAlignment="Center" AutomationProperties.AutomationId="Skybridge.CrossNetwork.EndCodeSession" />
+                            </StackPanel>
 
-                            <TextBlock Text="{Binding CrossNetworkStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <ItemsControl
-                                ItemsSource="{Binding CrossNetworkConnectionFacts}"
-                                ItemTemplate="{StaticResource WorkspaceFactRowTemplate}" />
+                            <StackPanel Spacing="6" Visibility="{Binding IsDiscoveryQrOrCodeModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{Binding CrossNetworkStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ItemsControl ItemsSource="{Binding CrossNetworkConnectionFacts}" ItemTemplate="{StaticResource WorkspaceFactRowTemplate}" />
+                            </StackPanel>
 
+                            <StackPanel Spacing="16" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                             <Grid ColumnSpacing="14">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="320" />

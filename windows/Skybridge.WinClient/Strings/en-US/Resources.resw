@@ -441,6 +441,9 @@
     <value>Dynamic Encrypted QR Code</value>
     <comment>Cross-network QR section header. Mac discovery.qrCode.title.</comment>
   </data>
+  <data name="DiscoverySmartCodeDescription.Text" xml:space="preserve"><value>Use a temporary connection code for remote assistance.</value></data>
+  <data name="DiscoveryCodeThisDevice.Text" xml:space="preserve"><value>On this device</value></data>
+  <data name="DiscoveryCodeOtherDevice.Text" xml:space="preserve"><value>On the other device</value></data>
   <data name="SmartConnectionCodeHeader.Text" xml:space="preserve">
     <value>Smart Connection Code</value>
     <comment>Cross-network short-code section header. Mac connection.smartCode.title.</comment>

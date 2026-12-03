@@ -1710,7 +1710,6 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             if (SetField(ref _selectedDiscoveryMode, value))
             {
                 OnPropertyChanged(nameof(IsDiscoveryAccountDevicesModeSelected));
-                OnPropertyChanged(nameof(IsDiscoveryNetworkModeSelected));
                 OnPropertyChanged(nameof(IsDiscoveryLocalScanModeSelected));
                 OnPropertyChanged(nameof(IsDiscoveryQrModeSelected));
                 OnPropertyChanged(nameof(IsDiscoveryCloudModeSelected));
@@ -1724,16 +1723,13 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
 
     public bool IsDiscoveryAccountDevicesModeSelected => _selectedDiscoveryMode == DiscoveryMode.AccountDevices;
 
-    public bool IsDiscoveryNetworkModeSelected => !IsDiscoveryAccountDevicesModeSelected;
-
     public bool IsDiscoveryQrModeSelected => _selectedDiscoveryMode == DiscoveryMode.Qr;
 
     public bool IsDiscoveryCloudModeSelected => _selectedDiscoveryMode == DiscoveryMode.Cloud;
 
     public bool IsDiscoveryCodeModeSelected => _selectedDiscoveryMode == DiscoveryMode.Code;
 
-    // The QR + Smart-Code cross-network surfaces share one two-column body; reveal it for
-    // either QR or Code mode (both are cross-network connection flows on Windows).
+    // Both pages report the active cross-network operation.
     public bool IsDiscoveryQrOrCodeModeSelected =>
         _selectedDiscoveryMode == DiscoveryMode.Qr || _selectedDiscoveryMode == DiscoveryMode.Code;
 

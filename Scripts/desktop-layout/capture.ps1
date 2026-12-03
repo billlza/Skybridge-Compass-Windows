@@ -170,6 +170,35 @@ function Test-MonitorScroll($Window, $ClientProcess, $Folder) {
         ConvertTo-Json | Set-Content (Join-Path $Folder 'monitor-scroll.json')
 }
 
+function Test-DiscoveryPanels($Window, $ClientProcess, $Folder) {
+    $railId = 'Skybridge.DeviceDiscovery.Mode.Code'
+    $rail = Assert-VisibleByAutomationId -Root $Window -AutomationId $railId
+    $top = $rail.Current.BoundingRectangle.Top
+    Set-WorkspaceScrollPercent -Window $Window -VerticalPercent 100
+    $scroll = (Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.Workspace.ScrollViewer').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    Assert-True ($scroll.Current.VerticalScrollPercent -ge 90) 'Local Scan did not reach the end of its content.'
+    $rail = Get-OnscreenElement $Window $railId
+    Assert-True ($null -ne $rail -and [Math]::Abs($rail.Current.BoundingRectangle.Top - $top) -le 1) 'The discovery mode picker scrolled away with the page body.'
+    $rail.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $join = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.CrossNetwork.CodeInput'
+    $hostButton = Assert-VisibleByAutomationId -Root $Window -AutomationId 'WorkspaceAction.CrossNetworkCodePrimary.GenerateCode'
+    Assert-True ($hostButton.Current.BoundingRectangle.Right -le $join.Current.BoundingRectangle.Left) 'The invitation issuer and joiner must occupy distinct left and right columns.'
+    foreach ($hiddenId in 'WorkspaceAction.CrossNetworkQr.GenerateQrCode','WorkspaceAction.DeviceDiscoveryScan.ManualConnect') {
+        $hidden = Find-ByAutomationId -Root $Window -AutomationId $hiddenId
+        Assert-True ($null -eq $hidden -or $hidden.Current.IsOffscreen) "An unrelated action is visible in the code page: $hiddenId."
+    }
+    Save-Scene $Window $ClientProcess $Folder 'DeviceDiscovery' 'devices-code'
+    $qr = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.DeviceDiscovery.Mode.Qr'
+    $qr.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    [void](Assert-VisibleByAutomationId -Root $Window -AutomationId 'WorkspaceAction.CrossNetworkQr.GenerateQrCode')
+    $hidden = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.CrossNetwork.CodeInput'
+    Assert-True ($null -eq $hidden -or $hidden.Current.IsOffscreen) 'The code entry remains on the QR page.'
+    Save-Scene $Window $ClientProcess $Folder 'DeviceDiscovery' 'devices-qr'
+    $local = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.DeviceDiscovery.Mode.LocalScan'
+    $local.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    [void](Assert-VisibleByAutomationId -Root $Window -AutomationId 'WorkspaceAction.DeviceDiscoveryScan.ManualConnect')
+}
+
 function Test-ConnectionCodeInput($Window) {
     $nav = Get-NavigationItemByFeatureId -Window $Window -FeatureId 'DeviceDiscovery'
     $nav.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -354,6 +383,7 @@ try {
             if ($page.Key -ne 'settings') {
                 Save-Scene $window $proc $folder $page.Value $page.Key ''
                 if ($page.Key -eq 'dashboard') { Test-SidebarToggle $window $folder }
+                if ($page.Key -eq 'devices') { Test-DiscoveryPanels $window $proc $folder }
                 if ($page.Key -eq 'monitoring') { Test-MonitorScroll $window $proc $folder }
                 if ($page.Key -eq 'transfers' -and !$HistoryCounterexample) { Test-TabPadding $window $proc $folder }
                 continue

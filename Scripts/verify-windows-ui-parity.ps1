@@ -1199,7 +1199,6 @@ foreach ($actionBinding in @(
     "DeviceDiscoveryScanActions",
     "CrossNetworkQrActions",
     "CrossNetworkCodePrimaryActions",
-    "CrossNetworkCodeConnectActions",
     "UsbManagementHeaderActions",
     "FileTransferHeaderActions",
     "RemoteDesktopHeaderActions",
@@ -1214,6 +1213,7 @@ foreach ($actionBinding in @(
     Assert-ActionItemsControlResources -Text $mainWindow -Binding $actionBinding -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 }
 
+Assert-ActionItemsControlResources -Text $mainWindow -Binding "CrossNetworkCodeConnectActions" -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonWithDetailTemplate"
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "FileTransferActions" -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "SessionControlActions" -ItemsPanel "SessionWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 
@@ -2849,7 +2849,9 @@ foreach ($workspaceBusyCoordinatorSignal in @(
     "RefreshReadOnlyWorkspaceAsync<TSnapshot>",
     "if (_isBusy())",
     "_setBusy(true)",
-    "_setBusy(false)",
+    "_setBusy(_connectionCodePending)",
+    "_setBusy(ScheduledDiscoveryActive)",
+    "RunWithoutBusyGuardAsync(WorkspaceErrorScope.CrossNetwork, action)",
     "_statusPatchApplier.Apply(",
     "_workspaceErrorStatusClient.BuildErrorPatch(errorScope, ex.Message)"
 )) {
@@ -2861,7 +2863,7 @@ foreach ($deviceDiscoveryActionHelperSignal in @(
     "_busyCoordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery"
 )) {
     Assert-Contains -Text $discoveryBrowserActions -Needle $deviceDiscoveryActionHelperSignal -Message "DiscoveryBrowserActions must use the Device Discovery busy scope."
-    Assert-Contains -Text $crossNetworkConnectionActions -Needle $deviceDiscoveryActionHelperSignal -Message "CrossNetworkConnectionActions must use the Device Discovery busy scope."
+    Assert-True (-not $crossNetworkConnectionActions.Contains($deviceDiscoveryActionHelperSignal)) "Background discovery must not disable an invitation or receive its failure."
     Assert-Contains -Text $connectionWorkspaceActions -Needle $deviceDiscoveryActionHelperSignal -Message "ConnectionWorkspaceActions must use the Device Discovery busy scope."
 }
 foreach ($readOnlyWorkspaceRefreshCoordinatorSignal in @(
@@ -3572,7 +3574,7 @@ foreach ($crossNetworkConnectionActionsSignal in @(
     "RunAsync(CrossNetworkConnectionAction.CopyCode)",
     "ConnectWithCodeAsync()",
     "RunAsync(CrossNetworkConnectionAction.ConnectWithCode)",
-    "_busyCoordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery",
+    "_busyCoordinator.RunConnectionCodeAsync(",
     "_setCrossNetworkStatus(_crossNetworkConnectionClient.BuildPendingStatus(action))",
     "_crossNetworkConnectionClient.BuildReadOnlySnapshotAsync(",
     "_viewStateBuilder.BuildCrossNetworkConnectionRequest(",

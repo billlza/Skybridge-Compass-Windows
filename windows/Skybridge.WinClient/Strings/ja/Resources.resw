@@ -433,6 +433,9 @@
     <value>動的暗号化QRコード</value>
     <comment>Cross-network QR section header. Mac discovery.qrCode.title.</comment>
   </data>
+  <data name="DiscoverySmartCodeDescription.Text" xml:space="preserve"><value>リモートサポートには一時的な接続コードを使用します。</value></data>
+  <data name="DiscoveryCodeThisDevice.Text" xml:space="preserve"><value>このデバイス</value></data>
+  <data name="DiscoveryCodeOtherDevice.Text" xml:space="preserve"><value>もう一方のデバイス</value></data>
   <data name="SmartConnectionCodeHeader.Text" xml:space="preserve">
     <value>スマート接続コード</value>
     <comment>Cross-network short-code section header. Mac connection.smartCode.title.</comment>

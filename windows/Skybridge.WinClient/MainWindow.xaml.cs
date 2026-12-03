@@ -464,9 +464,10 @@ public sealed partial class MainWindow : Window
     {
         if (sender is FrameworkElement element &&
             element.Tag is string tag &&
-            Enum.TryParse<DiscoveryMode>(tag, ignoreCase: true, out var mode))
+            Enum.TryParse<DiscoveryMode>(tag, ignoreCase: true, out var mode) && mode != ViewModel.SelectedDiscoveryMode)
         {
             ViewModel.SelectDiscoveryMode(mode);
+            WorkspaceScroll.ChangeView(null, 0, null, disableAnimation: true);
         }
     }
 

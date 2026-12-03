@@ -433,6 +433,9 @@
     <value>动态加密二维码</value>
     <comment>Cross-network QR section header. Mac discovery.qrCode.title.</comment>
   </data>
+  <data name="DiscoverySmartCodeDescription.Text" xml:space="preserve"><value>服务端签发的短期连接码，适用于远程协助</value></data>
+  <data name="DiscoveryCodeThisDevice.Text" xml:space="preserve"><value>在此设备上</value></data>
+  <data name="DiscoveryCodeOtherDevice.Text" xml:space="preserve"><value>在其他设备上</value></data>
   <data name="SmartConnectionCodeHeader.Text" xml:space="preserve">
     <value>智能连接码</value>
     <comment>Cross-network short-code section header. Mac connection.smartCode.title.</comment>
