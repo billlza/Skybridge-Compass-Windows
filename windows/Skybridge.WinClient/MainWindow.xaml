@@ -1465,7 +1465,7 @@
                  button count is unaffected. -->
             <NavigationView.PaneHeader>
                 <!-- Also a caption (drag) area, like the Mac window's top strip over the sidebar. -->
-                <StackPanel x:Name="SidebarHeader" Padding="16,56,16,6" Spacing="6" Background="{StaticResource SkyBridgeGlassSheenBrush}">
+                <StackPanel x:Name="SidebarHeader" Padding="16,56,16,6" Spacing="6" Background="Transparent">
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="44" />
@@ -3818,6 +3818,25 @@
                       HorizontalAlignment="Left" VerticalAlignment="Top" Width="36" Height="32"
                       Margin="236,8,0,0" Padding="0" CornerRadius="8" Background="Transparent" BorderThickness="0"
                       Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" Click="OnToggleSidebar">
+            <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid Background="Transparent">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="Checked" />
+                                <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Highlight.Opacity" Value="0.09" /></VisualState.Setters></VisualState>
+                                <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Highlight.Opacity" Value="0.09" /></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Highlight.Opacity" Value="0.16" /></VisualState.Setters></VisualState>
+                                <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Highlight.Opacity" Value="0.16" /></VisualState.Setters></VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border x:Name="Highlight" CornerRadius="8" Background="White" Opacity="0" IsHitTestVisible="False" />
+                        <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                    </Grid>
+                </ControlTemplate>
+            </ToggleButton.Template>
             <PathIcon Data="M 2,2 L 18,2 Q 20,2 20,4 L 20,14 Q 20,16 18,16 L 2,16 Q 0,16 0,14 L 0,4 Q 0,2 2,2 Z M 2.5,3.6 Q 1.6,3.6 1.6,4.5 L 1.6,13.5 Q 1.6,14.4 2.5,14.4 L 6,14.4 L 6,3.6 Z M 7.6,3.6 L 7.6,14.4 L 17.5,14.4 Q 18.4,14.4 18.4,13.5 L 18.4,4.5 Q 18.4,3.6 17.5,3.6 Z" Width="18" Height="16" />
         </ToggleButton>
 

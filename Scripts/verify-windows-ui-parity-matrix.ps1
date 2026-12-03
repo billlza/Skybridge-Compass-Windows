@@ -566,6 +566,10 @@ for ($i = 0; $i -lt 2; $i++) {
     [void]$rail.RemoveChild($button)
 }
 
+$sidebarToggle = $actionTemplateDocument.SelectSingleNode("//*[local-name()='ToggleButton' and @AutomationProperties.AutomationId='Skybridge.Navigation.ToggleSidebar']")
+Assert-True ($null -ne $sidebarToggle -and $sidebarToggle.GetAttribute("Click") -eq "OnToggleSidebar" -and
+    $sidebarToggle.GetAttribute("Background") -eq "Transparent" -and
+    $null -ne $sidebarToggle.SelectSingleNode(".//*[local-name()='VisualState' and @*[local-name()='Name']='Checked' and not(*)]")) 'The sidebar toggle must keep its neutral ink in the expanded state.'
 $rowAction = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button']") | Where-Object { $_.GetAttribute("AutomationProperties.AutomationId") -eq "Skybridge.Discovery.PairForFiles" })
 Assert-True -Condition ($rowAction.Count -eq 1 -and $rowAction[0].GetAttribute("Click") -eq "OnDiscoveredFilePeerClicked" -and
     $rowAction[0].GetAttribute("Visibility").Contains("HasFileService") -and

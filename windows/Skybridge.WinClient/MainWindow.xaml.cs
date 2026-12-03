@@ -714,13 +714,12 @@ public sealed partial class MainWindow : Window
         }
 
         _glassSignature = signature;
-        Windows.Foundation.Rect sidebar = RootShell.TransformToVisual(WeatherBackdrop)
-            .TransformBounds(new Windows.Foundation.Rect(0, 0, paneWidth, RootShell.ActualHeight));
-        // The top-bar band spans the full width so the 1 dip content-grid rule between the pane
-        // and the bar is frosted too (the two rects may overlap; the shader unions them).
-        Windows.Foundation.Rect topBarBounds = TopBarChrome.TransformToVisual(WeatherBackdrop)
-            .TransformBounds(new Windows.Foundation.Rect(0, 0, TopBarChrome.ActualWidth, TopBarChrome.ActualHeight));
-        var topBar = new Windows.Foundation.Rect(0, topBarBounds.Y, WeatherBackdrop.ActualWidth, topBarBounds.Height);
+        // The signed Mac window leaves a clear inset around one continuous pane.
+        const double inset = 6;
+        var sidebar = RootShell.TransformToVisual(WeatherBackdrop).TransformBounds(new Windows.Foundation.Rect(
+            inset, inset, Math.Max(0, paneWidth - 2 * inset), Math.Max(0, RootShell.ActualHeight - 2 * inset)));
+        var topBar = TopBarChrome.TransformToVisual(WeatherBackdrop).TransformBounds(
+            new Windows.Foundation.Rect(0, 0, TopBarChrome.ActualWidth, TopBarChrome.ActualHeight));
         WeatherBackdrop.SetGlassRegions(sidebar, topBar);
     }
 

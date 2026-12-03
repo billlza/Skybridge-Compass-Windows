@@ -2205,7 +2205,14 @@ static const float GLASS_GRAIN = 0.012;       // fine grain (added after the enc
 float glassCoverage(float2 uv, out int panelIndex)
 {
     panelIndex = -1;
-    if (glassRect0.z > 0.0 && all(uv >= glassRect0.xy) && all(uv < glassRect0.xy + glassRect0.zw)) return 1.0;
+    if (glassRect0.z > 0.0 && all(uv >= glassRect0.xy) && all(uv < glassRect0.xy + glassRect0.zw))
+    {
+        float2 halfSize = glassRect0.zw * resolution * 0.5;
+        float radius = min(glassBlur * resolution.x, min(halfSize.x, halfSize.y));
+        float2 q = abs((uv - glassRect0.xy) * resolution - halfSize) - halfSize + radius;
+        float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        return 1.0 - smoothstep(-0.5, 0.5, distance);
+    }
     if (glassRect1.z > 0.0 && all(uv >= glassRect1.xy) && all(uv < glassRect1.xy + glassRect1.zw)) return 1.0;
     float aspect = resolution.x / resolution.y;
     float pixel = 0.5 / resolution.y;
@@ -2348,7 +2355,7 @@ float3 wetGlassColor(float3 color, float2 uv, int panelIndex)
             float4(0.0, 0.0, surface.bounds.z, surface.bounds.w), surface.optics.x, density * 0.68);
         return lerp(color, pow(saturate(wet.rgb), 2.2), wet.w);
     }
-    float4 wet0 = rainWetGlass(uv, resolution, time, glassRect0, 0.0, density * 0.68);
+    float4 wet0 = rainWetGlass(uv, resolution, time, glassRect0, glassBlur * resolution.x / resolution.y, density * 0.68);
     float4 wet1 = rainWetGlass(uv, resolution, time, glassRect1, 0.0, density * 0.68);
     color = lerp(color, pow(saturate(wet0.rgb), 2.2), wet0.w);
     return lerp(color, pow(saturate(wet1.rgb), 2.2), wet1.w);
