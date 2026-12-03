@@ -2568,6 +2568,9 @@
                                             Text="{Binding CrossNetworkCodeInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                             AutomationProperties.AutomationId="Skybridge.CrossNetwork.CodeInput"
                                             PlaceholderText="ABCD2345"
+                                            InputScope="AlphanumericHalfWidth"
+                                            IsSpellCheckEnabled="False"
+                                            IsTextPredictionEnabled="False"
                                             MaxLength="{Binding CrossNetworkCodeMaximumLength, Mode=OneTime}"
                                             HorizontalContentAlignment="Center" />
                                         <ItemsControl

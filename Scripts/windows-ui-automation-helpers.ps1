@@ -468,11 +468,16 @@ function Set-TestWindowLogicalSize {
         $actual = [pscustomobject]@{Left=$nativeRect.Left;Top=$nativeRect.Top;Right=$nativeRect.Right;Bottom=$nativeRect.Bottom;Width=($nativeRect.Right-$nativeRect.Left);Height=($nativeRect.Bottom-$nativeRect.Top)}
         $widthError = [Math]::Abs($actual.Width - $physicalWidth)
         $heightError = [Math]::Abs($actual.Height - $physicalHeight)
-        if ($widthError -le 2 -and $heightError -le 2) { break }
+        # WinUI publishes its accessibility rectangle after the native resize. Observe both
+        # rectangles from the same pass before using them for clicks or photographs.
+        $visible = $Window.Current.BoundingRectangle
+        $contentInside = $visible.Width -gt 0 -and $visible.Height -gt 0 -and
+            $visible.Left -ge $actual.Left - 2 -and $visible.Top -ge $actual.Top - 2 -and
+            $visible.Right -le $actual.Right + 2 -and $visible.Bottom -le $actual.Bottom + 2
+        if ($widthError -le 2 -and $heightError -le 2 -and $contentInside) { break }
     } while ((Get-Date) -lt $resizeDeadline)
     Assert-True -Condition ($widthError -le 2 -and $heightError -le 2) -Message "WinUI window did not reach the requested logical size ${Width}x${Height}: dpi=$dpi requestedPhysical=${physicalWidth}x${physicalHeight} actualPhysical=$($actual.Width)x$($actual.Height)."
-    $visible = $Window.Current.BoundingRectangle
-    Assert-True ($visible.Width -gt 0 -and $visible.Height -gt 0 -and $visible.Left -ge $actual.Left - 2 -and $visible.Top -ge $actual.Top - 2 -and $visible.Right -le $actual.Right + 2 -and $visible.Bottom -le $actual.Bottom + 2) "UI Automation reports content outside the resized native window."
+    Assert-True $contentInside "UI Automation reports content outside the resized native window. UIA=$visible HWND=$($actual.Left),$($actual.Top),$($actual.Right),$($actual.Bottom) dpi=$dpi."
     Assert-True -Condition ($actual.Left -ge $workArea.Left -and $actual.Top -ge $workArea.Top -and $actual.Right -le $workArea.Right -and $actual.Bottom -le $workArea.Bottom) -Message "WinUI evidence window is outside the current monitor work area: logical=${Width}x${Height} actual=$($actual.Left),$($actual.Top),$($actual.Right),$($actual.Bottom) workArea=$($workArea.Left),$($workArea.Top),$($workArea.Right),$($workArea.Bottom)."
 }
 

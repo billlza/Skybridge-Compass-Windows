@@ -52,13 +52,21 @@ internal static class WindowsWebRtcFileSessionTests
         var binding = new CurrentPathProtocolIdentityBinding("windows-admission-fixture", CurrentPathProtocolSigningAlgorithm.MLDsa65, new byte[1952]);
         var challenge = new CurrentPathAdmissionChallenge("fixture", "nonce", "tenant", "user", binding.DeviceId,
             "address-hash", "1.0.2", CurrentPathSignalServerClient.DefaultProtocolVersion, "issued", now.AddMinutes(-1), now.AddMinutes(1));
-        async Task<CurrentPathAdmissionLease> Decode(string state, int start, int end, string token = "fixture")
+        async Task<CurrentPathAdmissionLease> Decode(string state, int start, int end, string token = "fixture", DateTimeOffset? serverDate = null)
         {
+            var reference = serverDate ?? now;
             var body = System.Text.Json.JsonSerializer.Serialize(new {
-                admissionToken = token, state, issuedAt = now.AddMinutes(start).ToUnixTimeMilliseconds(),
-                expiresAt = now.AddMinutes(end).ToUnixTimeMilliseconds()
+                admissionToken = token, state, issuedAt = reference.AddMinutes(start).ToUnixTimeMilliseconds(),
+                expiresAt = reference.AddMinutes(end).ToUnixTimeMilliseconds()
             });
-            using var http = new System.Net.Http.HttpClient(new StaticHandler(System.Net.HttpStatusCode.OK, body));
+            using var http = new System.Net.Http.HttpClient(new RecordingHandler(_ => {
+                var response = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) {
+                    Content = new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json")
+                };
+                if (serverDate is { } date)
+                    response.Headers.Date = DateTimeOffset.FromUnixTimeSeconds(date.ToUnixTimeSeconds());
+                return response;
+            }));
             var api = new CurrentPathSignalServerClient(http, new(
                 bearerTokenProvider: _ => Task.FromResult("fixture"), tenantIdProvider: _ => Task.FromResult("tenant")));
             return await api.CompleteAdmissionAsync(challenge, binding, new byte[] { 1 });
@@ -66,6 +74,14 @@ internal static class WindowsWebRtcFileSessionTests
 
         var lease = await Decode("issued", -1, 1);
         Require(lease.State == "issued" && lease.Token == "fixture", "Issued admission lease was not preserved.");
+        foreach (var offset in new[] { -5, 5 })
+        {
+            var trustedServerDate = DateTimeOffset.FromUnixTimeSeconds(now.AddMinutes(offset).ToUnixTimeSeconds()).AddMilliseconds(750);
+            await Decode("issued", 0, 2, serverDate: trustedServerDate);
+            try { await Decode("issued", -3, -1, serverDate: trustedServerDate); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("An expired server lease survived workstation clock skew.");
+        }
         foreach (var bad in new[] {
             ("active", -1, 1, "fixture"), ("admitted", -1, 1, "fixture"), ("revoked", -1, 1, "fixture"),
             ("unknown", -1, 1, "fixture"), ("issued", -2, -1, "fixture"), ("issued", 1, 2, "fixture"),

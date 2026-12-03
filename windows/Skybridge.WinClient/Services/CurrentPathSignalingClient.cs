@@ -448,15 +448,18 @@ public sealed partial class CurrentPathSignalServerClient
             binding.ProtocolPublicKeyBytes.ToArray(),
             challenge.ClientVersion,
             challenge.ProtocolVersion);
+        DateTimeOffset? serverDate = null;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var response = await PerformJsonRequestAsync<AdmissionResponseBody>(
                 AdmissionPath,
                 HttpMethod.Post,
                 body,
                 requiresUserAuthentication: true,
                 extraHeaders: null,
-                cancellationToken)
+                cancellationToken,
+                observeServerDate: date => serverDate = date)
             .ConfigureAwait(false);
-        return response.ToDomain();
+        return response.ToDomain(serverDate, System.Diagnostics.Stopwatch.GetElapsedTime(started));
     }
 
     public async Task<CurrentPathConnectionCodeLease> RegisterConnectionCodeAsync(
@@ -537,7 +540,8 @@ public sealed partial class CurrentPathSignalServerClient
         object? body,
         bool requiresUserAuthentication,
         IReadOnlyDictionary<string, string>? extraHeaders,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<DateTimeOffset?>? observeServerDate = null)
     {
         var baseUri = new Uri(CurrentPathOriginPolicy.CanonicalOrigin(_options.BaseUrl));
         var requestUri = new Uri(baseUri, path);
@@ -613,6 +617,7 @@ public sealed partial class CurrentPathSignalServerClient
                 throw new InvalidDataException("empty JSON response");
             }
 
+            observeServerDate?.Invoke(response.Headers.Date);
             return decoded;
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or FormatException)
@@ -757,7 +762,7 @@ public sealed partial class CurrentPathSignalServerClient
         [property: JsonPropertyName("issuedAt")] long IssuedAt,
         [property: JsonPropertyName("expiresAt")] long ExpiresAt)
     {
-        public CurrentPathAdmissionLease ToDomain()
+        public CurrentPathAdmissionLease ToDomain(DateTimeOffset? serverDate, TimeSpan requestElapsed)
         {
             // The authenticated admission endpoint issues a lease after verifying the signed challenge.
             // Account registry states (such as "active") belong to a different response.
@@ -765,8 +770,11 @@ public sealed partial class CurrentPathSignalServerClient
                 throw new InvalidDataException("The signaling service did not issue an admission lease.");
             var issuedAt = UnixMs(IssuedAt, "issuedAt");
             var expiresAt = UnixMs(ExpiresAt, "expiresAt");
-            var now = DateTimeOffset.UtcNow;
-            if (issuedAt > now || expiresAt <= now)
+            // HTTP Date is from the same authenticated response as the lease, with whole-second precision.
+            // Use the conservative end of that second and include time in flight when checking expiry.
+            var issuanceUpperBound = serverDate?.AddSeconds(1) ?? DateTimeOffset.UtcNow;
+            var receiptUpperBound = serverDate.HasValue ? issuanceUpperBound + requestElapsed : issuanceUpperBound;
+            if (expiresAt <= issuedAt || issuedAt > issuanceUpperBound || expiresAt <= receiptUpperBound)
                 throw new InvalidDataException("The signaling admission lease is outside its validity period.");
             return new(RequiredString(AdmissionToken, "admissionToken"), State, issuedAt, expiresAt);
         }

@@ -1338,15 +1338,17 @@ async Task VerifyCurrentPathSignalingContractsAsync()
         AssertEqual("/api/webrtc/admission", request.RequestUri?.AbsolutePath, "complete admission path");
         AssertContains(body, "\"signature\":\"AQID\"", "complete admission signature base64");
         AssertContains(body, "\"protocolPublicKeyBytes\":\"", "complete admission public key base64");
-        return JsonResponse(
+        var issued = JsonResponse(
             """
             {
               "admissionToken": "admission-token",
-              "state": "active",
+              "state": "issued",
               "issuedAt": 1700000000000,
               "expiresAt": 1700000060000
             }
             """);
+        issued.Headers.Date = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000);
+        return issued;
     });
     handler.Enqueue((request, body) =>
     {
