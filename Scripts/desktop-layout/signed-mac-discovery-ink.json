@@ -1,0 +1,35 @@
+{
+  "signedMacCDHash": "b8c3b8f1b52ff43418a4c88d53b8438db7de62b9",
+  "sourceDeviceScreenshots": {
+    "1280": "8a648552403b5c2d822d1c64f06cec0e5f171227d4736facef32621999979dbd",
+    "1440": "c63cdb14b0dff63eda157b685061704827ee3f340b524302d6e59e6603b54841"
+  },
+  "colorSpace": "sRGB",
+  "icons": {
+    "mode0": {
+      "sRGB": "3CD3FE",
+      "width": 20.0,
+      "height": 21.0
+    },
+    "mode1": {
+      "sRGB": "31D158",
+      "width": 27.5,
+      "height": 18.5
+    },
+    "mode2": {
+      "sRGB": "0091FF",
+      "width": 19.0,
+      "height": 19.0
+    },
+    "mode3": {
+      "sRGB": "DB33F2",
+      "width": 24.5,
+      "height": 16.5
+    },
+    "mode4": {
+      "sRGB": "FF9230",
+      "width": 18.0,
+      "height": 18.0
+    }
+  }
+}

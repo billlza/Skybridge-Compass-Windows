@@ -59,7 +59,7 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
                 $controls.diagnostics = 'Skybridge.SystemMonitor.DiagnosticsHeading'
             }
         }
-        'devices' {
+        { $_ -in @('devices','devices-code','devices-qr') } {
             for ($i=0; $i -lt 5; $i++) { $controls["mode$i"] = 'Skybridge.DeviceDiscovery.Mode.'+$ids.devices[$i] }
         }
         'transfers' {
@@ -88,7 +88,7 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
         $controls.navigationHeading = 'Skybridge.Settings.CategoryHeading'
         $controls.firstGroup = 'Skybridge.Settings.FirstGroup.'+$categories[$Category]
     }
-    $railKeys = if ($Scene -eq 'devices') { @('mode0','mode1','mode2','mode3','mode4') } elseif ($Scene -eq 'transfers') { @('tab0','tab1') } else { @() }
+    $railKeys = if ($Scene -in @('devices','devices-code','devices-qr')) { @('mode0','mode1','mode2','mode3','mode4') } elseif ($Scene -eq 'transfers') { @('tab0','tab1') } else { @() }
     $railStatus = ''
     # Wait for real content and the renderer's present acknowledgment. Only observations are repeated.
     $deadline = [DateTime]::UtcNow.AddSeconds(5)

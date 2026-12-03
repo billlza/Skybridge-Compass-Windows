@@ -43,11 +43,21 @@
     </LinearGradientBrush>
 
     <!-- ===== Accent brushes ===== -->
-    <SolidColorBrush x:Key="SkyBridgeSegmentAccountBrush" Color="#1F42C4DC" />
-    <SolidColorBrush x:Key="SkyBridgeSegmentNearbyBrush" Color="#1F54C86F" />
-    <SolidColorBrush x:Key="SkyBridgeSegmentQRBrush" Color="#1F479EFA" />
-    <SolidColorBrush x:Key="SkyBridgeSegmentCloudBrush" Color="#1FB968E8" />
-    <SolidColorBrush x:Key="SkyBridgeSegmentCodeBrush" Color="#1FEE9E40" />
+    <Color x:Key="DiscoveryAccountColor">#FF3CD3FE</Color>
+    <SolidColorBrush x:Key="DiscoveryAccountInk" Color="{StaticResource DiscoveryAccountColor}" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentAccountBrush" Color="{StaticResource DiscoveryAccountColor}" Opacity="0.12" />
+    <Color x:Key="DiscoveryNearbyColor">#FF31D158</Color>
+    <SolidColorBrush x:Key="DiscoveryNearbyInk" Color="{StaticResource DiscoveryNearbyColor}" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentNearbyBrush" Color="{StaticResource DiscoveryNearbyColor}" Opacity="0.12" />
+    <Color x:Key="DiscoveryQRColor">#FF0091FF</Color>
+    <SolidColorBrush x:Key="DiscoveryQRInk" Color="{StaticResource DiscoveryQRColor}" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentQRBrush" Color="{StaticResource DiscoveryQRColor}" Opacity="0.12" />
+    <Color x:Key="DiscoveryCloudColor">#FFDB33F2</Color>
+    <SolidColorBrush x:Key="DiscoveryCloudInk" Color="{StaticResource DiscoveryCloudColor}" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentCloudBrush" Color="{StaticResource DiscoveryCloudColor}" Opacity="0.12" />
+    <Color x:Key="DiscoveryCodeColor">#FFFF9230</Color>
+    <SolidColorBrush x:Key="DiscoveryCodeInk" Color="{StaticResource DiscoveryCodeColor}" />
+    <SolidColorBrush x:Key="SkyBridgeSegmentCodeBrush" Color="{StaticResource DiscoveryCodeColor}" Opacity="0.12" />
     <SolidColorBrush x:Key="SkyBridgeFileBlueBrush" Color="#FF0A84FF" />
     <SolidColorBrush x:Key="SkyBridgeFileSelectionBrush" Color="#1A0A84FF" />
     <SolidColorBrush x:Key="SkyBridgeSegmentRemoteBrush" Color="#346E7BF2" />

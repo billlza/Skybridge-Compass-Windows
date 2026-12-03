@@ -3,9 +3,10 @@ import argparse
 import hashlib
 import json
 import math
+from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageCms, ImageStat
 
 SIZES = {1280: 772, 1440: 820, 1024: 680}
 FEATURES = {"dashboard": "Dashboard", "devices": "DeviceDiscovery", "usb": "UsbManagement",
@@ -29,6 +30,57 @@ def bounds(data, key):
     if min(box[2:]) <= 0:
         raise ValueError("empty native bounds for " + key)
     return box
+
+
+def check_discovery_ink(photo, data, scale, ink):
+    with Image.open(photo) as native:
+        image = native.convert("RGB")
+        if profile := native.info.get("icc_profile"):
+            image = ImageCms.profileToProfile(image, ImageCms.ImageCmsProfile(BytesIO(profile)), ImageCms.createProfile("sRGB"))
+    pixels = image.load()
+    dpi = data["dpi"] / 96
+    errors = {}
+    for key, expected in ink["icons"].items():
+        x, y, width, _ = bounds(data, key)
+        center = x + width / 2
+        target = bytes.fromhex(expected["sRGB"])
+        xs = range(max(0, round((center - 20 * scale) * dpi)), min(image.width, round((center + 20 * scale) * dpi)))
+        ys = range(max(0, round((y + 4 * scale) * dpi)), min(image.height, round((y + 38 * scale) * dpi)))
+        marked = [(px, py) for px in xs for py in ys if max(abs(a - b) for a, b in zip(pixels[px, py], target)) <= 12]
+        if len(marked) < 4:
+            errors[key + ".ink"] = {"expectedSRGB": expected["sRGB"], "matchingPixels": len(marked)}
+            continue
+        mx, my = zip(*marked)
+        # The two renderers anti-alias vector edges at different pixel scales.
+        for dimension, coordinates in (("width", mx), ("height", my)):
+            extent = (max(coordinates) - min(coordinates) + 1) / (dpi * scale)
+            if abs(extent - expected[dimension]) > 3:
+                errors[key + "." + dimension] = {"expected": expected[dimension], "actual": round(extent, 2)}
+    return errors
+
+
+def check_discovery_selection(folder, width, scene, selected, ink):
+    data = read(folder / (scene + ".json"))
+    photo = folder / (scene + ".png")
+    if data["scene"] != scene or data["feature"] != "DeviceDiscovery" or data["sha256"] != digest(photo) or data["rail"] != "refracted":
+        raise ValueError("Missing native discovery selection evidence")
+    dpi = data["dpi"] / 96
+    scale = min(1, (width - 16) / (1280 - 16))
+    with Image.open(photo) as image:
+        rgb = image.convert("RGB")
+        if rgb.size != tuple(data["frame"]):
+            raise ValueError("Discovery mode frame dimensions changed")
+        pixels = rgb.load()
+        active = []
+        for key, entry in ink["icons"].items():
+            x, y, w, h = bounds(data, key)
+            color = bytes.fromhex(entry["sRGB"])
+            xs = range(max(0, round((x + w / 4) * dpi)), min(rgb.width, round((x + w * 3 / 4) * dpi)))
+            ys = range(max(0, round((y + h - 6 * scale) * dpi)), min(rgb.height, round((y + h + 2 * scale) * dpi)))
+            if xs and any(sum(max(abs(a-b) for a, b in zip(pixels[px, py], color)) <= 16 for px in xs) >= len(xs) * 0.8 for py in ys):
+                active.append(key)
+        if active != [selected]:
+            raise ValueError(f"{scene} selected underline expected {selected}, observed {active}")
 
 
 def compare(folder, width, scene, reference):
@@ -56,6 +108,13 @@ def compare(folder, width, scene, reference):
         problems["glass"] = {"expected": "refracted", "actual": data["rail"]}
     # Native resize frames remain physical. Only their client content is uniformly scaled.
     scale = (width - 16) / (1280 - 16) if width < 1280 else 1
+    if page == "devices":
+        ink = read(Path(__file__).with_name("signed-mac-discovery-ink.json"))
+        for size in ("1280", "1440"):
+            if (ink["signedMacCDHash"] != reference["mac"]["CDHash"] or
+                    ink["sourceDeviceScreenshots"][size] != reference["windows"][size]["scenes"]["devices"]["imageSHA256"]):
+                raise ValueError("Discovery glyph reference does not match the signed Mac photos.")
+        problems.update(check_discovery_ink(photo, data, scale, ink))
     expected = reference["windows"][str(max(width, 1280))]["scenes"][scene]["anchors"]
 
     def check(key, val, target, tolerance):
@@ -186,6 +245,11 @@ def main():
                 errors = {"capture": str(exc)}
             if errors:
                 report["failures"][key] = errors
+        for scene, selected in (("devices", "mode1"), ("devices-code", "mode4"), ("devices-qr", "mode2")):
+            try:
+                check_discovery_selection(folder, width, scene, selected, read(root / "signed-mac-discovery-ink.json"))
+            except (OSError, ValueError, KeyError) as exc:
+                report["failures"][f"{width}/{scene}/selection"] = str(exc)
         try:
             clicks = read(folder / "tab-clicks.json")
             if [(r["button"], r["visible"], r["insetPixels"], r["firstClick"]) for r in clicks] != [

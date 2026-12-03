@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Skybridge.WinClient.ViewModels;
 using Windows.UI;
 
 namespace Skybridge.WinClient;
@@ -14,7 +15,9 @@ namespace Skybridge.WinClient;
 public sealed partial class MainWindow
 {
     private long _sidebarChangedToken;
+    private long _discoveryModeToken;
     private Storyboard? _fileTabTransition;
+    private DiscoveryMode _paintedDiscoveryMode;
 
     private void ConfigureDesktopMotion()
     {
@@ -22,6 +25,12 @@ public sealed partial class MainWindow
             NavigationView.IsPaneOpenProperty, (_, _) => UpdateSidebarControl());
         UpdateSidebarControl();
         UpdateFileTabColors(animate: false);
+        _discoveryModeToken = DiscoveryModeRail.RegisterPropertyChangedCallback(FrameworkElement.TagProperty, (_, _) =>
+        {
+            if (DiscoveryModeRail.Tag is DiscoveryMode mode)
+                UpdateDiscoverySelection(mode, _uiSettings.AnimationsEnabled && DiscoveryModeRail.IsLoaded && ViewModel.IsDeviceDiscoverySelected);
+        });
+        UpdateDiscoverySelection(ViewModel.SelectedDiscoveryMode, animate: false);
         ViewModel.PropertyChanged += OnMotionStateChanged;
     }
 
@@ -29,6 +38,7 @@ public sealed partial class MainWindow
     {
         ViewModel.PropertyChanged -= OnMotionStateChanged;
         SidebarNavigation.UnregisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, _sidebarChangedToken);
+        DiscoveryModeRail.UnregisterPropertyChangedCallback(FrameworkElement.TagProperty, _discoveryModeToken);
         _fileTabTransition?.Stop();
     }
 
@@ -51,6 +61,35 @@ public sealed partial class MainWindow
     {
         if (e.PropertyName == nameof(ViewModel.SelectedFileTransferTab))
             UpdateFileTabColors(_uiSettings.AnimationsEnabled && FileTransferTab.IsLoaded && ViewModel.IsFileTransferSelected);
+    }
+
+    private void UpdateDiscoverySelection(DiscoveryMode selected, bool animate)
+    {
+        Set(DiscoveryMode.AccountDevices, DiscoveryAccountHighlight);
+        Set(DiscoveryMode.LocalScan, DiscoveryNearbyHighlight);
+        Set(DiscoveryMode.Qr, DiscoveryQRHighlight);
+        Set(DiscoveryMode.Cloud, DiscoveryCloudHighlight);
+        Set(DiscoveryMode.Code, DiscoveryCodeHighlight);
+        _paintedDiscoveryMode = selected;
+
+        void Set(DiscoveryMode mode, Grid highlight)
+        {
+            if (animate && mode != selected && mode != _paintedDiscoveryMode) return;
+            var visual = ElementCompositionPreview.GetElementVisual(highlight);
+            float opacity = mode == selected ? 1 : 0;
+            if (!animate)
+            {
+                visual.StopAnimation("Opacity");
+                visual.Opacity = opacity;
+                return;
+            }
+            // These are the response and damping of the native Mac discovery mode picker.
+            var spring = visual.Compositor.CreateSpringScalarAnimation();
+            spring.Period = TimeSpan.FromSeconds(0.3);
+            spring.DampingRatio = 0.825f;
+            spring.FinalValue = opacity;
+            visual.StartAnimation("Opacity", spring);
+        }
     }
 
     private void UpdateFileTabColors(bool animate)
