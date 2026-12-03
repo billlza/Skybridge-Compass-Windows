@@ -15,6 +15,9 @@ namespace Skybridge.WinClient.Services;
 /// </summary>
 public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSignalingPayload? localJoin = null, Action<string>? stage = null)
 {
+    internal const string ChangedDescription = "Peer changed its session description during ICE establishment.";
+    internal const string OppositeDescription = "Peer sent the opposite description type during ICE establishment.";
+
     public async Task<CurrentPathWebRtcHelperSignalingBridgeResult> ExchangeOffererAsync(
         CurrentPathWebSocketSignalingClient signalingClient,
         CurrentPathWebRtcHelperSignalingBridgeOptions options,
@@ -222,6 +225,13 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
                     continue;
                 case CurrentPathWebRtcSignalingMessageType.Offer:
                 case CurrentPathWebRtcSignalingMessageType.Answer:
+                    if (CurrentPathWebRtcSignalingMessageTypes.ToWireName(envelope.Type) != expectedRemoteSignalType)
+                        throw new InvalidDataException(OppositeDescription);
+                    // The signed Mac client resends its cached description after JOIN. Only the
+                    // original bytes from the already checked room, sender and destination are idempotent.
+                    if (!string.Equals(envelope.Payload?.Sdp, remoteSignal.Sdp, StringComparison.Ordinal))
+                        throw new InvalidDataException(ChangedDescription);
+                    continue;
                 case CurrentPathWebRtcSignalingMessageType.Leave:
                 default:
                     throw new InvalidDataException(

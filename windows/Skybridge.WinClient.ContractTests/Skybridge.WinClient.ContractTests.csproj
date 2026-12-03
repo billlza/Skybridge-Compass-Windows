@@ -135,6 +135,9 @@
     <Compile Include="LanProductControlSessionTests.cs" />
     <Compile Include="NativeWebRtcFileSessionValidation.cs" />
     <Compile Include="WindowsWebRtcFileSessionTests.cs" />
+    <Compile Include="CurrentPathDescriptionReplayTests.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\CurrentPathWebRtcHelperSignalingBridge.cs" Link="Services\CurrentPathWebRtcHelperSignalingBridge.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\WebRtcSignalDocument.cs" Link="Services\WebRtcSignalDocument.cs" />
     <Compile Include="ClassicFileTransferOperationTests.cs" />
     <Compile Include="NativeLanFileTransferValidation.cs" />
     <None Update="Fixtures\classic-file-transfer-v2.json" CopyToOutputDirectory="PreserveNewest" />

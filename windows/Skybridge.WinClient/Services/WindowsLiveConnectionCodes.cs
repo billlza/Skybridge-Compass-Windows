@@ -290,6 +290,7 @@ internal sealed class WindowsLiveConnectionCodes(
         CurrentPathSignalServerException server => $"Connection service returned HTTP {(int)server.StatusCode} ({server.KnownReason ?? "request rejected"}).",
         CurrentPathWebSocketSignalingException signal => $"Signaling failed ({signal.FailureClass}).",
         WebRtcHelperExitedException helper => helper.Message,
+        InvalidDataException { Message: CurrentPathWebRtcHelperSignalingBridge.ChangedDescription or CurrentPathWebRtcHelperSignalingBridge.OppositeDescription } negotiation => negotiation.Message,
         WebRtcPairingDeclinedException => "Pairing declined. Compare the six digits on both devices to try again.",
         TimeoutException => "The invitation or connection timed out.",
         _ => $"Unable to establish this connection ({error.GetType().Name})."

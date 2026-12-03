@@ -14,6 +14,7 @@ internal static class WindowsWebRtcFileSessionTests
     private static IReadOnlyList<(string Name, Func<Task> Run)> PortableCases =>
     [
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
+        ("An identical authenticated-room description preserves later ICE and rejects changed SDP, room or peer", CurrentPathDescriptionReplayTests.RunAsync),
         ("late WebRTC invites keep valid TURN credentials and renew only the bound room and role", LateTurnLease),
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
