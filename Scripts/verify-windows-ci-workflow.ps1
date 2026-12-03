@@ -60,7 +60,7 @@ foreach ($signal in @(
     "Sources/SkyBridgeCompassApp/Dashboard/TopBar/TopNavigationBarView.swift",
     "rustup toolchain install 1.100.1 --profile minimal --component clippy --component llvm-tools-preview --component rustfmt",
     "rustup default 1.100.1",
-    "cargo install cargo-llvm-cov --version 0.9.2 --locked",
+    "cargo install cargo-llvm-cov --version 0.9.3 --locked",
     "cargo install cargo-audit --version 0.22.2 --locked",
     "audit --deny warnings",
     "Build native WinUI client",
