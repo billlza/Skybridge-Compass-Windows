@@ -2074,4 +2074,6 @@
   <data name="MonitorReadWindowsReportedNoUsableVolumeCapacity" xml:space="preserve"><value>Windows reported no usable volume capacity</value></data>
   <data name="MonitorReadWindowsCouldNotOpenTheSelectedDisplayAdapter" xml:space="preserve"><value>Windows could not open the selected display adapter</value></data>
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>The graphics driver could not enumerate physical adapters</value></data>
+  <data name="SidebarHide" xml:space="preserve"><value>Hide sidebar</value></data>
+  <data name="SidebarShow" xml:space="preserve"><value>Show sidebar</value></data>
 </root>

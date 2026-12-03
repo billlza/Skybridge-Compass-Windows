@@ -35,7 +35,8 @@ public sealed class ModeToAccentBrushConverter : IValueConverter
                 "LocalScan" => "SkyBridgeSegmentNearbyBrush",
                 "Cloud" => "SkyBridgeSegmentCloudBrush",
                 "Code" => "SkyBridgeSegmentCodeBrush",
-                "Qr" or "0" or "1" => "SkyBridgeSegmentQRBrush",
+                "Qr" => "SkyBridgeSegmentQRBrush",
+                "0" or "1" => "SkyBridgeFileSelectionBrush",
                 _ => "SkyBridgeSegmentRemoteBrush"
             };
             return ResolveBrush(brush);
@@ -157,4 +158,17 @@ public sealed class IntEqualsToVisibilityConverter : IValueConverter
 
     public object ConvertBack(object value, Type targetType, object parameter, string language) =>
         throw new NotSupportedException();
+}
+
+
+public sealed class SegmentSelectionConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, string language) => parameter switch
+    {
+        "Opacity" => value is true ? 1d : 0d,
+        "Weight" => value is true ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+        _ => throw new ArgumentException("Unknown segment selection property.", nameof(parameter))
+    };
+
+    public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
 }

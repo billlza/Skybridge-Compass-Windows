@@ -194,6 +194,41 @@ function Test-ConnectionCodeInput($Window) {
     }
 }
 
+function Test-SidebarToggle($Window, $Folder) {
+    $toggle = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Navigation.ToggleSidebar' -TimeoutSeconds 5
+    $pattern = $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $metric = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Online Devices' -TimeoutSeconds 5
+    $open = [System.Windows.Automation.ToggleState]::On
+    Assert-True ($pattern.Current.ToggleState -eq $open) 'Sidebar must initially expose its expanded state.'
+    $label = $toggle.Current.Name
+    $start = $metric.Current.BoundingRectangle.Left
+    $toggleStart = $toggle.Current.BoundingRectangle.Left
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $pattern.Toggle()
+        do {
+            $collapsed = $metric.Current.BoundingRectangle.Left
+            if ($start - $collapsed -gt 0.6 * ($toggleStart - $Window.Current.BoundingRectangle.Left)) { break }
+            Start-Sleep -Milliseconds 16
+        } while ($clock.Elapsed.TotalSeconds -lt 3)
+        Assert-True ($pattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off -and $toggle.Current.Name -ne $label -and
+            $start - $collapsed -gt 0.6 * ($toggleStart - $Window.Current.BoundingRectangle.Left) -and
+            $toggle.Current.BoundingRectangle.Left -lt $toggleStart) 'Closing the pane must reclaim its width and leave the show control visible.'
+        $closedInMs = $clock.Elapsed.TotalMilliseconds
+    } finally {
+        if ($pattern.Current.ToggleState -ne $open) { $pattern.Toggle() }
+    }
+    $clock.Restart()
+    do {
+        $restored = $metric.Current.BoundingRectangle.Left
+        if ([Math]::Abs($start - $restored) -le 2 -and $toggle.Current.Name -eq $label) { break }
+        Start-Sleep -Milliseconds 16
+    } while ($clock.Elapsed.TotalSeconds -lt 3)
+    Assert-True ($pattern.Current.ToggleState -eq $open -and $toggle.Current.Name -eq $label -and [Math]::Abs($start - $restored) -le 2) 'Opening the sidebar must restore the original page geometry and action.'
+    @{expandedX=$start;collapsedX=$collapsed;restoredX=$restored;closedObservedMs=$closedInMs;openedObservedMs=$clock.Elapsed.TotalMilliseconds} |
+        ConvertTo-Json | Set-Content (Join-Path $Folder 'sidebar-toggle.json')
+}
+
 function Test-TabPadding($Window, $ClientProcess, $Folder) {
     $results = @()
     foreach ($tab in @('History','Transfer')) {
@@ -307,6 +342,7 @@ try {
             [void](Assert-SelectedFeature -Window $window -FeatureId $page.Value)
             if ($page.Key -ne 'settings') {
                 Save-Scene $window $proc $folder $page.Value $page.Key ''
+                if ($page.Key -eq 'dashboard') { Test-SidebarToggle $window $folder }
                 if ($page.Key -eq 'monitoring') { Test-MonitorScroll $window $proc $folder }
                 if ($page.Key -eq 'transfers' -and !$HistoryCounterexample) { Test-TabPadding $window $proc $folder }
                 continue

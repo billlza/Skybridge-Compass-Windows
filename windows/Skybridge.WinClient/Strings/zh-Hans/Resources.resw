@@ -2029,4 +2029,6 @@
   <data name="MonitorReadWindowsReportedNoUsableVolumeCapacity" xml:space="preserve"><value>系统未返回可用卷容量</value></data>
   <data name="MonitorReadWindowsCouldNotOpenTheSelectedDisplayAdapter" xml:space="preserve"><value>系统无法打开此显卡</value></data>
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>驱动无法列出物理显卡</value></data>
+  <data name="SidebarHide" xml:space="preserve"><value>隐藏侧边栏</value></data>
+  <data name="SidebarShow" xml:space="preserve"><value>显示侧边栏</value></data>
 </root>

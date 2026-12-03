@@ -556,6 +556,13 @@ for ($i = 0; $i -lt 2; $i++) {
     $label = $button.SelectSingleNode(".//*[local-name()='TextBlock']")
     Assert-True -Condition ($null -ne $label -and $label.GetAttribute("Name","http://schemas.microsoft.com/winfx/2006/xaml") -eq "${name}TabLabel" -and $button.GetAttribute("AutomationProperties.LabeledBy") -eq "{Binding ElementName=${name}TabLabel}") -Message "File tab requires its visible label: $id"
     Assert-True -Condition ($button.GetAttribute("Background") -eq "{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=$i}") -Message "File tab must follow the active page: $id"
+    $glyph = $button.SelectSingleNode(".//*[local-name()='FontIcon']")
+    $ink = "{Binding Foreground, ElementName=File${name}Tab}"
+    Assert-True ($label.GetAttribute("Foreground") -eq $ink -and $glyph.GetAttribute("Foreground") -eq $ink) "Tab title and icon must share the animated selection color: $id"
+    $underline = $button.SelectSingleNode(".//*[local-name()='Border' and @Height='3']")
+    Assert-True ($null -ne $underline -and $underline.GetAttribute("IsHitTestVisible") -eq "False" -and
+        $underline.GetAttribute("Opacity").Contains("IsFileTransfer${name}TabSelected") -and
+        $underline.SelectSingleNode(".//*[local-name()='ScalarTransition']").GetAttribute("Duration") -eq "0:0:0.2") "A file tab needs its own noninteractive selection underline: $id"
     [void]$rail.RemoveChild($button)
 }
 

@@ -69,6 +69,7 @@
              status capsule tint, and the File Transfer tab-index visibility switch. All pure
              presentation over existing real VM state — no fabricated data. -->
         <vm:ModeToAccentBrushConverter x:Key="ModeToAccentBrushConverter" />
+        <vm:SegmentSelectionConverter x:Key="SegmentSelectionConverter" />
         <vm:StateToStatusBrushConverter x:Key="StateToStatusBrushConverter" />
         <vm:IntEqualsToVisibilityConverter x:Key="IntEqualsToVisibilityConverter" />
         <vm:BoolToMonitoringBrushConverter x:Key="BoolToMonitoringBrushConverter" />
@@ -1442,7 +1443,7 @@
             PaneDisplayMode="Left"
             HorizontalContentAlignment="Stretch"
             VerticalContentAlignment="Stretch"
-            OpenPaneLength="280"
+            OpenPaneLength="280" CompactPaneLength="0" IsPaneOpen="True"
             MenuItemContainerStyleSelector="{StaticResource SidebarItemStyleSelector}"
             IsSettingsVisible="False"
             IsBackButtonVisible="Collapsed"
@@ -1464,7 +1465,7 @@
                  button count is unaffected. -->
             <NavigationView.PaneHeader>
                 <!-- Also a caption (drag) area, like the Mac window's top strip over the sidebar. -->
-                <StackPanel x:Name="SidebarHeader" Padding="16,20,16,8" Spacing="14" Background="{StaticResource SkyBridgeGlassSheenBrush}">
+                <StackPanel x:Name="SidebarHeader" Padding="16,56,16,6" Spacing="6" Background="{StaticResource SkyBridgeGlassSheenBrush}">
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="44" />
@@ -1626,7 +1627,7 @@
                         <ColumnDefinition x:Name="CaptionButtonsColumn" Width="0" />
                     </Grid.ColumnDefinitions>
 
-                    <Grid
+                    <Grid x:Name="TopBarTitle"
                         VerticalAlignment="Top" Margin="0,4,0,0"
                         MaxWidth="160"
                         AutomationProperties.AutomationId="Skybridge.SelectedFeature.Title"
@@ -1778,7 +1779,7 @@
                             ItemsPanel="{StaticResource WorkspaceMetricCardItemsPanel}"
                             ItemTemplate="{StaticResource WorkspaceMetricCardTemplate}" AutomationProperties.AutomationId="Skybridge.Dashboard.Metrics" />
 
-                        <local:AccountDevicesEntry x:Name="AccountDevicesDashboard" />
+                        <local:AccountDevicesEntry x:Name="AccountDevicesDashboard" PointerEntered="OnDashboardCardEntered" PointerExited="OnDashboardCardExited" />
 
                         <!-- ===================================================================
                              Weather hero card — full-width, element-matches the Mac
@@ -1790,7 +1791,7 @@
                              machine. Min height 168 keeps the two-column loaded layout from
                              clipping; the loading/error layers center inside the same chrome.
                              =================================================================== -->
-                        <Border Style="{StaticResource GlassPanel}" CornerRadius="20" MinHeight="168">
+                        <Border x:Name="DashboardWeatherCard" Style="{StaticResource GlassPanel}" CornerRadius="20" MinHeight="168" PointerEntered="OnDashboardCardEntered" PointerExited="OnDashboardCardExited">
                             <Grid>
                                 <!-- Loaded state: header + big glyph/temp + condition + metric grid + footer -->
                                 <Grid Visibility="{Binding WeatherPhase, Converter={StaticResource WeatherPhaseVisibilityConverter}, ConverterParameter=Loaded}">
@@ -2112,54 +2113,64 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" Tag="AccountDevices" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=AccountDevices}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.AccountDevices" AutomationProperties.Name="Account devices" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="12,0,0,12" VerticalContentAlignment="Stretch">
+                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="0" Tag="AccountDevices" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=AccountDevices}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.AccountDevices" AutomationProperties.Name="Account devices" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="12,0,0,12" VerticalContentAlignment="Stretch">
                                         <Grid>
                                             <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
                                                 <FontIcon Glyph="&#xE772;" FontSize="20" Foreground="{StaticResource SkyBridgeNavDashboardBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeAccountDevicesTitle" Text="Account devices" FontSize="12" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock x:Uid="DiscoveryModeAccountDevicesTitle" Text="Account devices" FontSize="12" FontWeight="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                                 <TextBlock x:Uid="DiscoveryModeAccountDevicesSubtitle" Text="Same account" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                             </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Bottom" Visibility="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                            <Border Height="3" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                                            </Border>
                                         </Grid>
                                     </Button>
-                                    <Button Grid.Column="1" Tag="LocalScan" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=LocalScan}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.LocalScan" AutomationProperties.Name="Local Scan" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
+                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="1" Tag="LocalScan" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=LocalScan}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.LocalScan" AutomationProperties.Name="Local Scan" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
                                         <Grid>
                                             <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
                                                 <FontIcon Glyph="&#xE701;" FontSize="20" Foreground="{StaticResource SkyBridgeSuccessBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeLocalScanTitle" Text="Near Scan" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock x:Uid="DiscoveryModeLocalScanTitle" Text="Near Scan" FontSize="12" FontWeight="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                                 <TextBlock x:Uid="DiscoveryModeLocalScanSubtitle" Text="Same Network" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                             </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Bottom" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                            <Border Height="3" Background="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                                            </Border>
                                         </Grid>
                                     </Button>
-                                    <Button Grid.Column="2" Tag="Qr" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Qr}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Qr" AutomationProperties.Name="QR" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
+                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="2" Tag="Qr" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Qr}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Qr" AutomationProperties.Name="QR" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
                                         <Grid>
                                             <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
                                                 <FontIcon Glyph="&#xE722;" FontSize="20" Foreground="{StaticResource SkyBridgeNavDashboardBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeQrTitle" Text="Scan QR" FontSize="12" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock x:Uid="DiscoveryModeQrTitle" Text="Scan QR" FontSize="12" FontWeight="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                                 <TextBlock x:Uid="DiscoveryModeQrSubtitle" Text="Scan" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                             </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Bottom" Visibility="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                            <Border Height="3" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                                            </Border>
                                         </Grid>
                                     </Button>
-                                    <Button Grid.Column="3" Tag="Cloud" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Cloud}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Cloud" AutomationProperties.Name="Cloud" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
+                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="3" Tag="Cloud" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Cloud}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Cloud" AutomationProperties.Name="Cloud" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0" VerticalContentAlignment="Stretch">
                                         <Grid>
                                             <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
                                                 <FontIcon Glyph="&#xE753;" FontSize="20" Foreground="{StaticResource SkyBridgeNavQuantumBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock Text="iCloud" FontSize="12" Foreground="{StaticResource SkyBridgeNavQuantumBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="iCloud" FontSize="12" FontWeight="{Binding IsDiscoveryCloudModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeNavQuantumBrush}" HorizontalAlignment="Center" />
                                                 <TextBlock x:Uid="DiscoveryModeCloudSubtitle" Text="Zero-Config" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                             </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeNavQuantumBrush}" VerticalAlignment="Bottom" Visibility="{Binding IsDiscoveryCloudModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                            <Border Height="3" Background="{StaticResource SkyBridgeNavQuantumBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryCloudModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                                            </Border>
                                         </Grid>
                                     </Button>
-                                    <Button Grid.Column="4" Tag="Code" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Code}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Code" AutomationProperties.Name="Code" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0,12,12,0" VerticalContentAlignment="Stretch">
+                                    <Button Style="{StaticResource DiscoverySegmentButton}" Grid.Column="4" Tag="Code" Click="OnDiscoveryModeTabClicked" Background="{Binding SelectedDiscoveryMode, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=Code}" AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.Mode.Code" AutomationProperties.Name="Code" Padding="0" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="0,12,12,0" VerticalContentAlignment="Stretch">
                                         <Grid>
                                             <StackPanel Spacing="4" Padding="8,12" HorizontalAlignment="Center">
                                                 <FontIcon Glyph="&#xE943;" FontSize="20" Foreground="{StaticResource SkyBridgeWarningBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Uid="DiscoveryModeSmartCodeTitle" Text="Smart Code" FontSize="12" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" />
+                                                <TextBlock x:Uid="DiscoveryModeSmartCodeTitle" Text="Smart Code" FontSize="12" FontWeight="{Binding IsDiscoveryCodeModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" />
                                                 <TextBlock x:Uid="DiscoveryModeSmartCodeSubtitle" Text="Short-Lived Code" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                             </StackPanel>
-                                            <Border Height="3" Background="{StaticResource SkyBridgeWarningBrush}" VerticalAlignment="Bottom" Visibility="{Binding IsDiscoveryCodeModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                            <Border Height="3" Background="{StaticResource SkyBridgeWarningBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsDiscoveryCodeModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.3" /></Border.OpacityTransition>
+                                            </Border>
                                         </Grid>
                                     </Button>
                                 </Grid>
@@ -2949,23 +2960,29 @@
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <!-- Tab 0: Transfer (E74A = up/down arrows ~ Mac arrow.up.down) -->
-                                            <Button Grid.Column="0" Tag="0" Click="OnFileTransferTabClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.AutomationId="Skybridge.FileTransfer.Tab.Transfer" AutomationProperties.LabeledBy="{Binding ElementName=TransferTabLabel}" CornerRadius="12,0,0,12" BorderThickness="0" Padding="0" Background="{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=0}">
+                                            <Button x:Name="FileTransferTab" Style="{StaticResource FileSegmentButton}" Grid.Column="0" Tag="0" Click="OnFileTransferTabClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.AutomationId="Skybridge.FileTransfer.Tab.Transfer" AutomationProperties.LabeledBy="{Binding ElementName=TransferTabLabel}" CornerRadius="12,0,0,12" BorderThickness="0" Padding="0" Background="{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=0}">
+                                                <Button.Foreground><SolidColorBrush x:Name="TransferTabInk" Color="White" /></Button.Foreground>
                                                 <Grid>
                                                     <StackPanel Spacing="4" Padding="8,4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                        <FontIcon Glyph="&#xE74A;" FontSize="20" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
-                                                        <TextBlock x:Name="TransferTabLabel" x:Uid="FileTransferTabTransfer" Text="Transfer" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" VerticalAlignment="Center" />
+                                                        <FontIcon Glyph="&#xE74A;" FontSize="20" Foreground="{Binding Foreground, ElementName=FileTransferTab}" HorizontalAlignment="Center" />
+                                                        <TextBlock x:Name="TransferTabLabel" x:Uid="FileTransferTabTransfer" Text="Transfer" FontSize="12" FontWeight="Medium" Foreground="{Binding Foreground, ElementName=FileTransferTab}" VerticalAlignment="Center" />
                                                     </StackPanel>
-                                                    <Border Height="3" Background="{StaticResource SkyBridgeAccentBrush}" VerticalAlignment="Bottom" Visibility="{Binding IsFileTransferTransferTabSelected, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                    <Border Height="3" Background="{StaticResource SkyBridgeFileBlueBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsFileTransferTransferTabSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                                        <Border.OpacityTransition><ScalarTransition Duration="0:0:0.2" /></Border.OpacityTransition>
+                                                    </Border>
                                                 </Grid>
                                             </Button>
                                             <!-- Tab 1: History (E81C = clock ~ Mac clock) -->
-                                            <Button Grid.Column="1" Tag="1" Click="OnFileTransferTabClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.AutomationId="Skybridge.FileTransfer.Tab.History" AutomationProperties.LabeledBy="{Binding ElementName=HistoryTabLabel}" CornerRadius="0,12,12,0" BorderThickness="0" Padding="0" Background="{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=1}">
+                                            <Button x:Name="FileHistoryTab" Style="{StaticResource FileSegmentButton}" Grid.Column="1" Tag="1" Click="OnFileTransferTabClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.AutomationId="Skybridge.FileTransfer.Tab.History" AutomationProperties.LabeledBy="{Binding ElementName=HistoryTabLabel}" CornerRadius="0,12,12,0" BorderThickness="0" Padding="0" Background="{Binding SelectedFileTransferTab, Converter={StaticResource ModeToAccentBrushConverter}, ConverterParameter=1}">
+                                                <Button.Foreground><SolidColorBrush x:Name="HistoryTabInk" Color="White" /></Button.Foreground>
                                                 <Grid>
                                                     <StackPanel Spacing="4" Padding="8,4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                        <FontIcon Glyph="&#xE81C;" FontSize="20" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
-                                                        <TextBlock x:Name="HistoryTabLabel" x:Uid="FileTransferTabHistory" Text="History" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" VerticalAlignment="Center" />
+                                                        <FontIcon Glyph="&#xE81C;" FontSize="20" Foreground="{Binding Foreground, ElementName=FileHistoryTab}" HorizontalAlignment="Center" />
+                                                        <TextBlock x:Name="HistoryTabLabel" x:Uid="FileTransferTabHistory" Text="History" FontSize="12" FontWeight="Medium" Foreground="{Binding Foreground, ElementName=FileHistoryTab}" VerticalAlignment="Center" />
                                                     </StackPanel>
-                                                    <Border Height="3" Background="{StaticResource SkyBridgeAccentBrush}" VerticalAlignment="Bottom" Visibility="{Binding IsFileTransferHistoryTabSelected, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                    <Border Height="3" Background="{StaticResource SkyBridgeFileBlueBrush}" VerticalAlignment="Bottom" IsHitTestVisible="False" Opacity="{Binding IsFileTransferHistoryTabSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Opacity}">
+                                                        <Border.OpacityTransition><ScalarTransition Duration="0:0:0.2" /></Border.OpacityTransition>
+                                                    </Border>
                                                 </Grid>
                                             </Button>
                                         </Grid>
@@ -3795,6 +3812,14 @@
             </ScrollViewer>
         </Grid>
         </NavigationView>
+
+        <ToggleButton x:Name="SidebarToggle" Grid.ColumnSpan="2"
+                      AutomationProperties.AutomationId="Skybridge.Navigation.ToggleSidebar"
+                      HorizontalAlignment="Left" VerticalAlignment="Top" Width="36" Height="32"
+                      Margin="236,8,0,0" Padding="0" CornerRadius="8" Background="Transparent" BorderThickness="0"
+                      Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" Click="OnToggleSidebar">
+            <PathIcon Data="M 2,2 L 18,2 Q 20,2 20,4 L 20,14 Q 20,16 18,16 L 2,16 Q 0,16 0,14 L 0,4 Q 0,2 2,2 Z M 2.5,3.6 Q 1.6,3.6 1.6,4.5 L 1.6,13.5 Q 1.6,14.4 2.5,14.4 L 6,14.4 L 6,3.6 Z M 7.6,3.6 L 7.6,14.4 L 17.5,14.4 Q 18.4,14.4 18.4,13.5 L 18.4,4.5 Q 18.4,3.6 17.5,3.6 Z" Width="18" Height="16" />
+        </ToggleButton>
 
         <!-- ===================================================================
              Account overlays — full-bleed layers over the whole shell (both

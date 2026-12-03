@@ -110,6 +110,7 @@ public sealed partial class MainWindow : Window
         OnDarkModeEffectRequested(ViewModel.Settings.UseDarkMode);
         OnAccentColorEffectRequested(ViewModel.Settings.ThemeColorHex);
 
+        ConfigureDesktopMotion();
         ConfigureShellActions();
         ConfigureWindowLifetime();
         ConfigureAccountDevices();
@@ -163,6 +164,7 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        DisposeDesktopMotion();
         DisposeWindowLifetime();
         AppWindow.Closing -= OnWindowClosing;
         AppWindow.Changed -= OnAppWindowChangedForChrome;
@@ -726,7 +728,7 @@ public sealed partial class MainWindow : Window
     private RectInt32[] _appliedPassthroughRegions = Array.Empty<RectInt32>();
     // The sizes that determine every region rect; unchanged sizes mean unchanged rects, so a
     // layout pass that moved nothing costs a tuple comparison and no transforms.
-    private (double, double, double, double, double, double, double, double, double, double) _chromeSignature;
+    private (double, double, double, double, double, double, double, double, double, double, bool) _chromeSignature;
 
     private void ApplyNonClientRegions()
     {
@@ -738,15 +740,17 @@ public sealed partial class MainWindow : Window
         double scale = RootShell.XamlRoot.RasterizationScale;
         var signature = (RootShell.ActualWidth, RootShell.ActualHeight, TopBarChrome.ActualWidth, TopBarChrome.ActualHeight,
             TelemetryStrip.ActualWidth, TopBarActionsHost.ActualWidth, SidebarHeader.ActualWidth, SidebarHeader.ActualHeight,
-            CaptionButtonsColumn.Width.Value, scale);
+            CaptionButtonsColumn.Width.Value, scale, SidebarNavigation.IsPaneOpen);
         if (signature == _chromeSignature)
         {
             return;
         }
 
         _chromeSignature = signature;
-        RectInt32[] caption = { PhysicalRect(TopBarChrome, scale), PhysicalRect(SidebarHeader, scale) };
-        RectInt32[] passthrough = { PhysicalRect(TelemetryStrip, scale), PhysicalRect(TopBarActionsHost, scale) };
+        RectInt32[] caption = SidebarNavigation.IsPaneOpen
+            ? [PhysicalRect(TopBarChrome, scale), PhysicalRect(SidebarHeader, scale)]
+            : [PhysicalRect(TopBarChrome, scale)];
+        RectInt32[] passthrough = { PhysicalRect(TelemetryStrip, scale), PhysicalRect(TopBarActionsHost, scale), PhysicalRect(SidebarToggle, scale) };
         if (SameRects(caption, _appliedCaptionRegions) && SameRects(passthrough, _appliedPassthroughRegions))
         {
             return;

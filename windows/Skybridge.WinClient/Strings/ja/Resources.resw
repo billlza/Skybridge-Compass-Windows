@@ -2029,4 +2029,6 @@
   <data name="MonitorReadWindowsReportedNoUsableVolumeCapacity" xml:space="preserve"><value>ボリューム容量を取得できません</value></data>
   <data name="MonitorReadWindowsCouldNotOpenTheSelectedDisplayAdapter" xml:space="preserve"><value>対象 GPU を開けません</value></data>
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>ドライバーが物理 GPU を列挙できません</value></data>
+  <data name="SidebarHide" xml:space="preserve"><value>サイドバーを隠す</value></data>
+  <data name="SidebarShow" xml:space="preserve"><value>サイドバーを表示</value></data>
 </root>
