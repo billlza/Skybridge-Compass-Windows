@@ -1,6 +1,5 @@
 using Skybridge.WinClient.Services.FileTransfer;
 using System.Net.Http;
-using System.Text.Json;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using Skybridge.WinClient.Services.RemoteControl;
@@ -62,6 +61,14 @@ internal sealed class WindowsLiveConnectionCodes(
 
     private async Task RunAsync(Operation op, Operation? old, CrossNetworkConnectionRequest request)
     {
+        bool hosting = request.Action is CrossNetworkConnectionAction.GenerateCode or CrossNetworkConnectionAction.RegenerateCode;
+        string role = hosting ? "initiator" : "responder";
+        string stage = "account sign-in";
+        void Enter(string next)
+        {
+            stage = next;
+            WindowsRuntimeLog.Write(WindowsLogLevel.Info, "WebRTC", $"role={role} stage={next}");
+        }
         try
         {
             if (old is not null) { await old.Ended.Task; old.Stop.Dispose(); }
@@ -78,16 +85,22 @@ internal sealed class WindowsLiveConnectionCodes(
             var api = new CurrentPathSignalServerClient(_http, new CurrentPathSignalServerClientOptions(
                 bearerTokenProvider: _ => Task.FromResult(auth.AccessToken), tenantIdProvider: _ => Task.FromResult(auth.TenantId),
                 clientVersion: "1.0.2"));
-            var challenge = await api.RequestAdmissionChallengeAsync(binding, setup.Token).ConfigureAwait(false);
-            if (challenge.TenantId != auth.TenantId || challenge.UserId != auth.Subject || challenge.ExpiresAt <= DateTimeOffset.UtcNow ||
-                challenge.ClientVersion != "1.0.2" || challenge.ProtocolVersion != CurrentPathSignalServerClient.DefaultProtocolVersion)
-                throw new InvalidDataException("The admission challenge does not belong to the current account and protocol.");
-            var signature = identity.SignConnectionCodeChallenge(challenge, binding);
-            var admission = await api.CompleteAdmissionAsync(challenge, binding, signature, setup.Token).ConfigureAwait(false);
-            bool hosting = request.Action is CrossNetworkConnectionAction.GenerateCode or CrossNetworkConnectionAction.RegenerateCode;
+            async Task<CurrentPathAdmissionLease> AdmitAsync(CancellationToken ct)
+            {
+                var challenge = await api.RequestAdmissionChallengeAsync(binding, ct).ConfigureAwait(false);
+                if (challenge.TenantId != auth.TenantId || challenge.UserId != auth.Subject || challenge.ExpiresAt <= DateTimeOffset.UtcNow ||
+                    challenge.ClientVersion != "1.0.2" || challenge.ProtocolVersion != CurrentPathSignalServerClient.DefaultProtocolVersion)
+                    throw new InvalidDataException("The admission challenge does not belong to the current account and protocol.");
+                var signature = identity.SignConnectionCodeChallenge(challenge, binding);
+                return await api.CompleteAdmissionAsync(challenge, binding, signature, ct).ConfigureAwait(false);
+            }
+            Enter("device admission");
+            var admission = await AdmitAsync(setup.Token).ConfigureAwait(false);
+            Enter(hosting ? "invitation registration" : "invitation lookup");
             CurrentPathConnectionCodeLease? lease = null;
             CurrentPathConnectionCodeLookup? lookup = null;
             var ttl = request.LeaseMode == CrossNetworkCodeLeaseMode.DayStable ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(10);
+            long requestedAt = Stopwatch.GetTimestamp();
             if (hosting) lease = await api.RegisterConnectionCodeAsync(admission.Token, local.DeviceName, ttl, setup.Token).ConfigureAwait(false);
             else lookup = await api.LookupConnectionCodeAsync(admission.Token, CrossNetworkConnectionClient.NormalizeCodeInput(
                 request.CodeInput, CrossNetworkConnectionClient.DefaultCodeInputPolicy), setup.Token).ConfigureAwait(false);
@@ -95,19 +108,27 @@ internal sealed class WindowsLiveConnectionCodes(
             if (CurrentPathOriginPolicy.CanonicalOrigin(origin) != CurrentPathOriginPolicy.CanonicalOrigin(CurrentPathSignalServerClient.DefaultBaseUrl))
                 throw new InvalidDataException("The code returned a signaling authority outside the configured product origin.");
             string room = lease?.SessionId ?? lookup!.SessionId;
-            var wsOptions = new CurrentPathWebSocketSignalingClientOptions(origin, lease?.WsPath ?? lookup!.WsPath, room,
-                lease?.SessionToken ?? lookup!.SessionToken, local.DeviceId, clientVersion: "1.0.2", connectTimeout: TimeSpan.FromSeconds(8));
+            var wsPath = lease?.WsPath ?? lookup!.WsPath;
+            CurrentPathWebSocketSignalingClient OpenSocket(string credential) => new(new CurrentPathWebSocketSignalingClientOptions(
+                origin, wsPath, room, credential, local.DeviceId, clientVersion: "1.0.2", connectTimeout: TimeSpan.FromSeconds(8)));
+            // The single-use TURN admission is shorter than the user-visible invitation. Redeem it
+            // while it is fresh even if the invited person has not yet entered the code.
+            Enter("relay admission");
+            var turn = await api.FetchTurnAsync(local.DeviceId, lease?.TurnAdmissionToken ?? lookup!.TurnAdmissionToken, setup.Token).ConfigureAwait(false);
             using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
             if (lease is not null)
             {
                 if (lease.ExpiresIn <= 0 || !new CrossNetworkConnectionClient().CanConnectWithCode(lease.Code) ||
                     CrossNetworkConnectionClient.NormalizeCodeInput(lease.Code, CrossNetworkConnectionClient.DefaultCodeInputPolicy) != lease.Code)
                     throw new InvalidDataException("The server returned an invalid or expired connection code.");
-                op.IssuedAt = Stopwatch.GetTimestamp();
+                op.IssuedAt = requestedAt;
                 op.IssuedFor = TimeSpan.FromSeconds(Math.Min(lease.ExpiresIn, ttl.TotalSeconds));
-                waiting.CancelAfter(op.IssuedFor);
+                var remaining = op.IssuedFor - Stopwatch.GetElapsedTime(requestedAt);
+                if (remaining <= TimeSpan.Zero) throw new TimeoutException("The invitation expired before it could be displayed.");
+                waiting.CancelAfter(remaining);
             }
-            await using var ws = new CurrentPathWebSocketSignalingClient(wsOptions);
+            Enter("signaling bind");
+            await using var ws = OpenSocket(lease?.SessionToken ?? lookup!.SessionToken);
             await ws.ConnectAndBindAsync(setup.Token).ConfigureAwait(false);
             if (ws.BoundRole != (hosting ? "initiator" : "responder"))
                 throw new InvalidDataException("The server did not bind the requested room role.");
@@ -115,6 +136,7 @@ internal sealed class WindowsLiveConnectionCodes(
             await ws.SendAsync(new(room, local.DeviceId, null, CurrentPathWebRtcSignalingMessageType.Join, localJoin,
                 sentAt: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d), setup.Token).ConfigureAwait(false);
 
+            Enter("peer identity and KEM keys");
             Candidate peer;
             if (lease is not null)
             {
@@ -137,7 +159,7 @@ internal sealed class WindowsLiveConnectionCodes(
                 peer = pinned is null
                     ? await WaitForPeerAsync(ws, room, local.DeviceId, identity, lookup.InitiatorDeviceId,
                         lookup.InitiatorProtocolPublicKeyFingerprint, setup.Token).ConfigureAwait(false)
-                    : new(lookup.InitiatorDeviceId, pinned);
+                    : new(lookup.InitiatorDeviceId, pinned, []);
             }
 
             using var connecting = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -156,12 +178,34 @@ internal sealed class WindowsLiveConnectionCodes(
                 selected.Kind, selected.AuditCode, selected.RelayRequired, selected.RelayAllowed, PeerCapabilities.Windows(), remoteCaps, path);
             var directory = Path.Combine(stateDirectory, "webrtc", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
+            CurrentPathWebSocketSignalingClient? renewed = null;
             try
             {
-                var turn = await FetchTurnAsync(origin, local.DeviceId, lease?.TurnAdmissionToken ?? lookup!.TurnAdmissionToken, sessionToken).ConfigureAwait(false);
+                var signaling = ws;
+                if (!turn.Covers(TimeSpan.FromSeconds(30)))
+                {
+                    Enter("renewing the original device's relay lease");
+                    var activeAccount = await authenticate(sessionToken).ConfigureAwait(false);
+                    if (activeAccount == null || activeAccount.Subject != auth.Subject || activeAccount.TenantId != auth.TenantId)
+                        throw new InvalidDataException("The inviting account changed while awaiting the device.");
+                    auth = activeAccount;
+                    var fresh = await AdmitAsync(sessionToken).ConfigureAwait(false);
+                    var rotation = await api.RefreshSessionAsync(fresh.Token, room, role, wsPath, sessionToken).ConfigureAwait(false);
+                    // Refresh deliberately retires the old socket. Bind its successor to the same room and role
+                    // before starting an offer, and hand it only previously checked events from this peer.
+                    renewed = OpenSocket(rotation.SessionToken);
+                    await renewed.ConnectAndBindAsync(sessionToken).ConfigureAwait(false);
+                    if (renewed.BoundRole != role) throw new InvalidDataException("The renewed signaling role changed.");
+                    turn = await api.FetchTurnAsync(local.DeviceId, rotation.TurnToken, sessionToken).ConfigureAwait(false);
+                    signaling = renewed;
+                }
+                if (!turn.Covers(TimeSpan.FromSeconds(30)))
+                    throw new InvalidDataException("The relay lease cannot cover connection setup.");
+                signaling.HandoffReceived(peer.Early);
+                Enter("starting the data channel");
                 var connector = new CurrentPathWebRtcProductControlSessionConnector(
                     new WebRtcHelperLaunchClient(new(helperPath, directory, iceServersCsv: "stun:stun.l.google.com:19302",
-                        launchTimeout: TimeSpan.FromSeconds(30), iceCredentialsJson: turn)), ws, new CurrentPathWebRtcHelperSignalingBridge(localJoin),
+                        launchTimeout: TimeSpan.FromSeconds(30), iceCredentialsJson: turn.IceConfiguration)), signaling, new CurrentPathWebRtcHelperSignalingBridge(localJoin, Enter),
                     new(room, local.DeviceId, remoteId, fingerprint, CurrentPathProtocolSigningAlgorithm.MLDsa65,
                         TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30)));
                 await using var transport = new WebRtcProductControlTransportProvider(connector, new(!hosting, 0, 15_000, useProductFraming: true));
@@ -169,6 +213,7 @@ internal sealed class WindowsLiveConnectionCodes(
                 var store = new WebRtcProductSecureSessionStore();
                 using var crypto = hosting ? identity.CreateWebRtcInitiator(paired) : identity.CreateCryptoProvider();
                 var handshake = new WebRtcProductHandshakeDriver(crypto, store, new(TimeSpan.FromSeconds(15)));
+                Enter("PQC handshake");
                 var established = hosting ? await handshake.StartInitiatorAsync(context, sessionToken).ConfigureAwait(false)
                     : await handshake.StartResponderAsync(context, sessionToken).ConfigureAwait(false);
                 try
@@ -196,6 +241,7 @@ internal sealed class WindowsLiveConnectionCodes(
                     var lifetime = secure.RunAsync(running.Token);
                     try
                     {
+                        Enter("six-digit confirmation");
                         var admitted = await secure.PairingApproved.WaitAsync(token).ConfigureAwait(false);
                         lock (_gate)
                         {
@@ -206,6 +252,7 @@ internal sealed class WindowsLiveConnectionCodes(
                         var status = $"Connected to {admitted.DeviceName} · WebRTC";
                         op.Started.TrySetResult(new(DateTimeOffset.UtcNow, status, null, []));
                         Changed?.Invoke(op, status, true);
+                        Enter("file transfer");
                         await lifetime.ConfigureAwait(false);
                     }
                     finally
@@ -216,14 +263,20 @@ internal sealed class WindowsLiveConnectionCodes(
                 }
                 finally { lock (_gate) { if (ReferenceEquals(_current, op)) _fileSession = null; } store.Clear(established); }
             }
-            finally { Directory.Delete(directory, recursive: true); }
+            finally
+            {
+                try { if (renewed != null) await renewed.DisposeAsync().ConfigureAwait(false); }
+                finally { Directory.Delete(directory, recursive: true); }
+            }
         }
         catch (OperationCanceledException) when (op.Stop.IsCancellationRequested) { op.Started.TrySetCanceled(); }
         catch (Exception error)
         {
-            var failure = error is OperationCanceledException ? new TimeoutException("The invitation or connection timed out.", error) : error;
-            op.Started.TrySetException(failure);
-            if (IsCurrent(op)) Changed?.Invoke(op, SafeFailure(failure), true);
+            string detail = error is OperationCanceledException or TimeoutException ? "Timed out." : SafeFailure(error);
+            string status = $"Connection stopped at {stage}. {detail}";
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "WebRTC", $"role={role} {status}");
+            op.Started.TrySetException(new IOException(status, error));
+            if (IsCurrent(op)) Changed?.Invoke(op, status, true);
         }
         finally
         {
@@ -232,32 +285,11 @@ internal sealed class WindowsLiveConnectionCodes(
         }
     }
 
-    private async Task<string> FetchTurnAsync(string origin, string localDeviceId, string turnAdmissionToken, CancellationToken token)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(origin), "/api/turn/credentials"));
-        request.Headers.Add("X-API-Key", CurrentPathSignalServerClient.DefaultClientApiKey);
-        request.Headers.Add("X-SkyBridge-Turn-Admission", turnAdmissionToken);
-        request.Headers.Add("X-Device-Id", localDeviceId);
-        using var response = await _http.SendAsync(request, token).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false),
-            new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 8 });
-        var root = doc.RootElement;
-        string Secret(string name) => root.GetProperty(name).GetString() is { Length: > 0 and < 2048 } value && !value.Any(char.IsControl)
-            ? value : throw new InvalidDataException("Invalid TURN credentials.");
-        if (root.GetProperty("ttl").GetInt32() <= 0 || root.GetProperty("expiresAt").GetInt64() <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
-            throw new InvalidDataException("The TURN lease has expired.");
-        var urls = root.GetProperty("uris").EnumerateArray().Select(e => e.GetString()).ToArray();
-        if (urls.Length is 0 or > 16 || urls.Any(u => string.IsNullOrWhiteSpace(u) || u.Length > 2048 ||
-            !Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("turn" or "turns") || u.Contains('@') || u.Any(char.IsControl)))
-            throw new InvalidDataException("The admitted TURN service returned invalid relay endpoints.");
-        return JsonSerializer.Serialize(new { iceServers = new[] { new { urls, username = Secret("username"), credential = Secret("password") } } });
-    }
-
     private static string SafeFailure(Exception error) => error switch
     {
-        CurrentPathSignalServerException server => $"Connection service returned HTTP {(int)server.StatusCode}.",
+        CurrentPathSignalServerException server => $"Connection service returned HTTP {(int)server.StatusCode} ({server.KnownReason ?? "request rejected"}).",
         CurrentPathWebSocketSignalingException signal => $"Signaling failed ({signal.FailureClass}).",
+        WebRtcHelperExitedException helper => helper.Message,
         WebRtcPairingDeclinedException => "Pairing declined. Compare the six digits on both devices to try again.",
         TimeoutException => "The invitation or connection timed out.",
         _ => $"Unable to establish this connection ({error.GetType().Name})."
@@ -285,7 +317,7 @@ internal sealed class WindowsLiveConnectionCodes(
             platform: "Windows", osVersion: Environment.OSVersion.Version.ToString());
     }
 
-    private sealed record Candidate(string WireId, RemoteControlPairingMaterial Material);
+    private sealed record Candidate(string WireId, RemoteControlPairingMaterial Material, IReadOnlyList<CurrentPathSignalingInboundMessage> Early);
 
     private static async Task<Candidate> WaitForPeerAsync(CurrentPathWebSocketSignalingClient socket, string room,
         string localId, RemoteControlIdentityStore identity, string? expectedId, string? expectedFingerprint, CancellationToken token)
@@ -330,8 +362,7 @@ internal sealed class WindowsLiveConnectionCodes(
                     throw new InvalidDataException("The joining keys conflict with the pinned device.");
                 material = received;
             }
-            socket.HandoffReceived(early.Where(m => m.Envelope?.From == join.From));
-            return new(join.From, material);
+            return new(join.From, material, early.Where(m => m.Envelope?.From == join.From).ToArray());
         }
     }
 

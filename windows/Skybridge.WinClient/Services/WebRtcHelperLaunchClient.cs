@@ -433,9 +433,7 @@ public sealed class WebRtcHelperLaunchClient : IWebRtcHelperLaunchClient
         process.BeginErrorReadLine();
 
         _ = process.WaitForExitAsync().ContinueWith(
-            _ => portTcs.TrySetException(new InvalidOperationException(
-                $"WebRTC helper exited (code {SafeExitCode(process)}) before the {readyName} was ready. " +
-                $"A reachable {(asAnswerer ? "offer" : "answer")} peer is required. stderr: {Trim(RedactProcessOutput(stderr.ToString()))}")),
+            _ => portTcs.TrySetException(new WebRtcHelperExitedException(SafeExitCode(process), stderr.ToString())),
             TaskScheduler.Default);
 
         return new WebRtcHelperPendingSession(
@@ -670,6 +668,20 @@ public sealed record WebRtcHelperProductControlSessionRequest(
     bool AsAnswerer = false,
     int PreferredIpcPort = 0);
 
+internal sealed class WebRtcHelperExitedException(int exitCode, string stderr) : InvalidOperationException(
+    $"The native WebRTC helper exited ({exitCode}). " + Classify(stderr))
+{
+    // The helper can report SDP, paths or OS errors. Only fixed categories may reach UI or logs.
+    private static string Classify(string text)
+    {
+        if (text.Contains("product-control-answer rejected the peer offer", StringComparison.Ordinal)) return "Peer offer rejected.";
+        if (text.Contains("product-control-offer rejected the peer answer", StringComparison.Ordinal)) return "Peer answer rejected.";
+        if (text.Contains("rejects DataChannel label", StringComparison.Ordinal)) return "Unexpected data channel.";
+        if (text.Contains("TURN credentials", StringComparison.Ordinal)) return "Relay credentials unavailable.";
+        return "Data channel setup stopped.";
+    }
+}
+
 /// <summary>
 /// A helper process that has started but has not reached the live IPC-ready state yet. This is the
 /// explicit lifecycle gap needed by server-backed signaling: the helper can write its local offer,
@@ -679,6 +691,7 @@ public sealed record WebRtcHelperProductControlSessionRequest(
 public sealed class WebRtcHelperPendingSession : IAsyncDisposable
 {
     private readonly TaskCompletionSource<int> _portTask;
+    internal Task ReadyOrExited => _portTask.Task;
     private readonly TimeSpan _launchTimeout;
     private readonly string _readyMarker;
     private readonly string _readyName;

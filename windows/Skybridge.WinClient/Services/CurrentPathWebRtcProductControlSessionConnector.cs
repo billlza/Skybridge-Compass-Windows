@@ -120,16 +120,20 @@ public sealed class CurrentPathWebRtcProductControlSessionConnector : IWebRtcPro
                 _options.MaxRemoteIceCandidates);
 
             var expectedRemoteSignalType = sessionRequest.AsAnswerer ? "offer" : "answer";
-            if (sessionRequest.AsAnswerer)
+            using var exchangeStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var exchange = sessionRequest.AsAnswerer
+                ? _bridge.ExchangeAnswererAsync(_signalingClient, bridgeOptions, exchangeStop.Token)
+                : _bridge.ExchangeOffererAsync(_signalingClient, bridgeOptions, exchangeStop.Token);
+            // A dead helper cannot produce a local SDP file. Surface that outcome immediately while
+            // preserving any wire validation error already delivered by the exchange.
+            if (await Task.WhenAny(exchange, pendingSession.ReadyOrExited).ConfigureAwait(false) != exchange &&
+                pendingSession.ReadyOrExited.IsFaulted)
             {
-                await _bridge.ExchangeAnswererAsync(_signalingClient, bridgeOptions, cancellationToken)
-                    .ConfigureAwait(false);
+                exchangeStop.Cancel();
+                try { await exchange.ConfigureAwait(false); } catch (OperationCanceledException) when (exchangeStop.IsCancellationRequested) { }
+                await pendingSession.ReadyOrExited.ConfigureAwait(false);
             }
-            else
-            {
-                await _bridge.ExchangeOffererAsync(_signalingClient, bridgeOptions, cancellationToken)
-                    .ConfigureAwait(false);
-            }
+            await exchange.ConfigureAwait(false);
 
             var readyTask = pendingSession.WaitReadyAsync(cancellationToken);
             var lateRemoteIceCandidateRelayCount = await _bridge.RelayRemoteIceCandidatesUntilAsync(

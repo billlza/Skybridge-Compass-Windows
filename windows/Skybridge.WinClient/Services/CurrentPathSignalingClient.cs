@@ -520,6 +520,42 @@ public sealed partial class CurrentPathSignalServerClient
         return response.ToDomain();
     }
 
+    internal async Task<CurrentPathTurnLease> FetchTurnAsync(string deviceId, string turnAdmissionToken, CancellationToken token)
+    {
+        DateTimeOffset? serverDate = null;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var body = await PerformJsonRequestAsync<JsonElement>("/api/turn/credentials", HttpMethod.Get, null, false,
+            new Dictionary<string, string>
+            {
+                ["X-SkyBridge-Turn-Admission"] = RequireToken(turnAdmissionToken, "TURN admission"),
+                ["X-Device-Id"] = RequireHeaderValue(deviceId, "local device")
+            }, token, date => serverDate = date).ConfigureAwait(false);
+        return CurrentPathTurnLease.Decode(body, serverDate, start);
+    }
+
+    internal async Task<(string SessionToken, string TurnToken)> RefreshSessionAsync(string admission, string room,
+        string role, string expectedWsPath, CancellationToken token)
+    {
+        if (role is not ("initiator" or "responder")) throw new ArgumentException("Invalid session role.", nameof(role));
+        var body = await PerformJsonRequestAsync<JsonElement>("/api/webrtc/session/refresh", HttpMethod.Post,
+            new { sessionId = room, role }, false, new Dictionary<string, string> { ["X-SkyBridge-Admission"] = RequireToken(admission, "admission") },
+            token).ConfigureAwait(false);
+        if (!UniqueObject(body) || body.GetProperty("sessionId").GetString() != room || body.GetProperty("role").GetString() != role ||
+            body.GetProperty("wsPath").GetString() != expectedWsPath || body.GetProperty("expiresIn").GetInt32() <= 0 ||
+            CurrentPathOriginPolicy.CanonicalOrigin(body.GetProperty("signalingServerOrigin").GetString() ?? "") !=
+                CurrentPathOriginPolicy.CanonicalOrigin(_options.BaseUrl))
+            throw new InvalidDataException("The renewed lease does not belong to this room, role and signaling origin.");
+        return (RequireToken(body.GetProperty("sessionToken").GetString() ?? "", "renewed room token"),
+            RequireToken(body.GetProperty("turnAdmissionToken").GetString() ?? "", "renewed TURN token"));
+    }
+
+    internal static bool UniqueObject(JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object) return false;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        return body.EnumerateObject().All(property => names.Add(property.Name));
+    }
+
     public static string LookupCodePath(string code) =>
         $"/api/webrtc/lookup/{Uri.EscapeDataString(NormalizeConnectionCode(code))}";
 
@@ -2318,6 +2354,38 @@ public sealed class CurrentPathWebSocketSignalingException : Exception
     public CurrentPathSignalingFailureClass FailureClass { get; }
 }
 
+internal sealed class CurrentPathTurnLease
+{
+    private readonly long _start;
+    private readonly TimeSpan _lifetime;
+    internal string IceConfiguration { get; }
+
+    private CurrentPathTurnLease(string configuration, long start, TimeSpan lifetime) =>
+        (IceConfiguration, _start, _lifetime) = (configuration, start, lifetime);
+
+    internal bool Covers(TimeSpan setup) => System.Diagnostics.Stopwatch.GetElapsedTime(_start) + setup < _lifetime;
+
+    internal static CurrentPathTurnLease Decode(JsonElement body, DateTimeOffset? serverDate, long start)
+    {
+        if (!CurrentPathSignalServerClient.UniqueObject(body)) throw new InvalidDataException("Invalid TURN response.");
+        var ttl = body.GetProperty("ttl").GetInt32();
+        var expires = DateTimeOffset.FromUnixTimeSeconds(body.GetProperty("expiresAt").GetInt64());
+        var now = serverDate ?? DateTimeOffset.UtcNow;
+        if (ttl is <= 0 or > 600) throw new InvalidDataException("Invalid TURN lifetime.");
+        // HTTP Date and expiresAt are second-resolution. Count from before the request.
+        var lifetime = TimeSpan.FromSeconds(Math.Min(ttl, (expires - now).TotalSeconds) - 1);
+        if (lifetime <= System.Diagnostics.Stopwatch.GetElapsedTime(start)) throw new InvalidDataException("The TURN lease has expired.");
+        var urls = body.GetProperty("uris").EnumerateArray().Select(e => e.GetString()).ToArray();
+        if (urls.Length is 0 or > 16 || urls.Any(u => string.IsNullOrWhiteSpace(u) || u.Length > 2048 ||
+            !Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("turn" or "turns") || u.Contains('@') || u.Any(char.IsControl)))
+            throw new InvalidDataException("The admitted TURN service returned invalid relay endpoints.");
+        string Secret(string name) => body.GetProperty(name).GetString() is { Length: > 0 and < 2048 } value && !value.Any(char.IsControl)
+            ? value : throw new InvalidDataException("Invalid TURN credentials.");
+        var config = JsonSerializer.Serialize(new { iceServers = new[] { new { urls, username = Secret("username"), credential = Secret("password") } } });
+        return new(config, start, lifetime);
+    }
+}
+
 public sealed class CurrentPathSignalServerException : Exception
 {
     public CurrentPathSignalServerException(string message, HttpStatusCode statusCode)
@@ -2330,6 +2398,24 @@ public sealed class CurrentPathSignalServerException : Exception
     public HttpStatusCode StatusCode { get; }
 
     public string SanitizedBody { get; }
+
+    internal string? KnownReason
+    {
+        get
+        {
+            if (IsKnownServerErrorCode(SanitizedBody)) return SanitizedBody;
+            if (!SanitizedBody.StartsWith('{')) return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(SanitizedBody);
+                foreach (var key in new[] { "error", "code" })
+                    if (doc.RootElement.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String &&
+                        value.GetString() is { } reason && IsKnownServerErrorCode(reason)) return reason;
+            }
+            catch (JsonException) { return null; }
+            return null;
+        }
+    }
 
     public static string SanitizeServerRejectedBody(ReadOnlySpan<byte> data)
     {
@@ -2431,6 +2517,8 @@ public sealed class CurrentPathSignalServerException : Exception
             "device_not_registered" or "device_not_active" or "device_pending" or "device_frozen" or "device_revoked" or
             "registry_not_configured" or "registry_unavailable" or "registry_schema_outdated" or
             "client_upgrade_required" or "protocol_upgrade_required" or
+            "turn_admission_token_expired" or "turn_admission_token_consumed" or "turn_admission_token_superseded" or
+            "turn_issuance_disabled" or "turn_credentials_not_configured" or "session_scope_mismatch" or "session_inactive" or
             "admission_expired" or
             "admission_required" or
             "auth_rejected" or

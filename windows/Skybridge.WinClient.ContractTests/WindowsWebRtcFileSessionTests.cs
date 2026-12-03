@@ -14,6 +14,7 @@ internal static class WindowsWebRtcFileSessionTests
     private static IReadOnlyList<(string Name, Func<Task> Run)> PortableCases =>
     [
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
+        ("late WebRTC invites keep valid TURN credentials and renew only the bound room and role", LateTurnLease),
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
@@ -45,6 +46,64 @@ internal static class WindowsWebRtcFileSessionTests
         new(plane, peer.DeviceId, peer.ProtocolPublicKeyFingerprint, role, "mac-product-control-v1", "skybridge",
             "fixture", "local", "remote", "test-pair", 0, new string('c', 64), 1000,
             WebRtcProductControlSecureSessionState.Established, SessionIncarnation: WebRtcProductSessionIncarnation.Create());
+
+    private static async Task LateTurnLease()
+    {
+        var wireDate = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
+        const string room = "original-room";
+        const string role = "initiator";
+        const string wsPath = "/ws";
+        var origin = CurrentPathSignalServerClient.DefaultBaseUrl;
+        string responseRoom = room, responseRole = role, responsePath = wsPath, responseOrigin = origin;
+        int expiry = 300;
+        bool deny = false;
+        using var http = new HttpClient(new RecordingHandler(req =>
+        {
+            bool turn = req.RequestUri?.AbsolutePath == "/api/turn/credentials";
+            if (turn)
+                Require(req.Method == HttpMethod.Get && req.Headers.GetValues("X-Device-Id").Single() == "original-device" &&
+                    req.Headers.GetValues("X-SkyBridge-Turn-Admission").Single() == "single-use", "TURN request lost device scope.");
+            else
+                Require(req.Method == HttpMethod.Post && req.RequestUri?.AbsolutePath == "/api/webrtc/session/refresh" &&
+                    req.Headers.GetValues("X-SkyBridge-Admission").Single() == "fresh-signed-admission", "Rotation lost signed admission.");
+            var json = deny ? """{"error":"turn_admission_token_expired","message":"private-fixture"}""" : turn
+                ? JsonSerializer.Serialize(new { username = "test-user", password = "test-password", ttl = 300,
+                    expiresAt = wireDate.ToUnixTimeSeconds() + expiry, uris = new[] { "turns:relay.example:5349" } })
+                : JsonSerializer.Serialize(new { sessionId = responseRoom, role = responseRole, sessionToken = "rotated-socket",
+                    turnAdmissionToken = "rotated-relay", expiresIn = expiry, wsPath = responsePath, signalingServerOrigin = responseOrigin });
+            var reply = new HttpResponseMessage(deny ? System.Net.HttpStatusCode.Unauthorized : System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+            };
+            reply.Headers.Date = wireDate;
+            return reply;
+        }));
+        var api = new CurrentPathSignalServerClient(http, new(bearerTokenProvider: _ => Task.FromResult("test-bearer"),
+            tenantIdProvider: _ => Task.FromResult("test-tenant")));
+        var grant = await api.FetchTurnAsync("original-device", "single-use", default);
+        Require(grant.Covers(TimeSpan.FromSeconds(90)), "A 90-second human delay incorrectly discarded a 300-second relay grant.");
+        Require(!grant.Covers(TimeSpan.FromMinutes(10)), "A 10-minute invitation was mistaken for the TURN lifetime.");
+        var result = await api.RefreshSessionAsync("fresh-signed-admission", room, role, wsPath, default);
+        Require(result == ("rotated-socket", "rotated-relay"), "Room rotation lost its paired credentials.");
+        foreach (var wrong in new[] { "room", "role", "path", "origin", "expiry" })
+        {
+            responseRoom = wrong == "room" ? "different-room" : room;
+            responseRole = wrong == "role" ? "responder" : role;
+            responsePath = wrong == "path" ? "/elsewhere" : wsPath;
+            responseOrigin = wrong == "origin" ? "https://different.example" : origin;
+            expiry = wrong == "expiry" ? 0 : 300;
+            try { await api.RefreshSessionAsync("fresh-signed-admission", room, role, wsPath, default); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("A mismatched refresh was accepted: " + wrong);
+        }
+        try { await api.FetchTurnAsync("original-device", "single-use", default); throw new InvalidOperationException("Expired TURN credentials accepted."); }
+        catch (InvalidDataException) { }
+        deny = true;
+        try { await api.FetchTurnAsync("original-device", "single-use", default); }
+        catch (CurrentPathSignalServerException ex) when (ex.KnownReason == "turn_admission_token_expired" &&
+            !ex.Message.Contains("private-fixture", StringComparison.Ordinal)) { return; }
+        throw new InvalidOperationException("The definite relay rejection was not reported safely.");
+    }
 
     private static async Task AdmissionLease()
     {

@@ -13,7 +13,7 @@ namespace Skybridge.WinClient.Services;
 /// class does not launch the helper and does not prove product AppControl readiness; it only owns
 /// the SDP/ICE exchange needed before the product-control helper can expose its raw IPC port.
 /// </summary>
-public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSignalingPayload? localJoin = null)
+public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSignalingPayload? localJoin = null, Action<string>? stage = null)
 {
     public async Task<CurrentPathWebRtcHelperSignalingBridgeResult> ExchangeOffererAsync(
         CurrentPathWebSocketSignalingClient signalingClient,
@@ -24,6 +24,7 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
         ArgumentNullException.ThrowIfNull(options);
         RequireBound(signalingClient);
 
+        stage?.Invoke("gathering local offer and ICE candidates");
         var localOffer = await WaitForSignalDocumentAsync(
                 options.LocalSignalPath,
                 "offer",
@@ -62,6 +63,7 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
         }
 
         var remoteCandidates = new List<WebRtcSignalDocument.SignalCandidate>();
+        stage?.Invoke("waiting for peer answer");
         var remoteAnswer = await ReceiveRemoteAnswerAsync(
                 signalingClient,
                 options,
@@ -101,6 +103,7 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
             .ConfigureAwait(false);
 
         var remoteCandidates = new List<WebRtcSignalDocument.SignalCandidate>();
+        stage?.Invoke("waiting for peer offer");
         var remoteOffer = await ReceiveRemoteOfferAsync(
                 signalingClient,
                 options,
@@ -115,6 +118,7 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
             remoteOffer.Payload!.Sdp!,
             remoteCandidates);
 
+        stage?.Invoke("generating local answer and ICE candidates");
         var localAnswer = await WaitForSignalDocumentAsync(
                 options.LocalSignalPath,
                 "answer",
@@ -169,6 +173,7 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
             throw new InvalidDataException("Current-path helper signaling bridge can relay ICE only for offer or answer signal files.");
         }
 
+        stage?.Invoke("ICE and data channel establishment");
         var remoteSignal = WebRtcSignalDocument.Read(options.RemoteSignalPath, expectedRemoteSignalType);
         var remoteCandidates = new List<WebRtcSignalDocument.SignalCandidate>(remoteSignal.Candidates);
         var remoteCandidateKeys = new HashSet<string>(
