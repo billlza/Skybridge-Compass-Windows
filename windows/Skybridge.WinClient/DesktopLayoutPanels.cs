@@ -12,14 +12,22 @@ public sealed class DesktopViewportPanel : Panel
     // The 1280-point reference window has 8 DIPs of non-client frame on each side.
     private const double ReferenceClientWidth = 1264;
     private readonly ScaleTransform _transform = new();
+    public static readonly DependencyProperty DiscoveryStrokeProperty = DependencyProperty.Register(
+        nameof(DiscoveryStroke), typeof(double), typeof(DesktopViewportPanel), new PropertyMetadata(1.65d));
 
     public double ContentScale => _transform.ScaleX;
+    public double DiscoveryStroke => (double)GetValue(DiscoveryStrokeProperty);
 
     protected override Size MeasureOverride(Size availableSize)
     {
         if (Children.Count == 0) return new Size(0, 0);
         var child = Children[0];
         double scale = Math.Clamp(availableSize.Width / ReferenceClientWidth, 0.75, 1);
+        // Keep small vector strokes legible between physical pixels. Layout and hit targets
+        // still follow the same uniform scale, including when the window moves between displays.
+        double pixelsPerUnit = (XamlRoot?.RasterizationScale ?? 1) * scale;
+        double stroke = Math.Max(1.65, 2d / pixelsPerUnit);
+        if (DiscoveryStroke != stroke) SetValue(DiscoveryStrokeProperty, stroke);
         _transform.ScaleX = scale;
         _transform.ScaleY = scale;
         if (!ReferenceEquals(child.RenderTransform, _transform)) child.RenderTransform = _transform;

@@ -1784,7 +1784,7 @@
                                 <Border Height="3" Background="{StaticResource DiscoveryAccountInk}" VerticalAlignment="Bottom" />
                             </Grid>
                             <StackPanel Spacing="6" Padding="8,12" HorizontalAlignment="Center">
-                                <ContentPresenter Content="AccountDevices" ContentTemplate="{StaticResource DiscoveryAccountGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
+                                <ContentPresenter Content="{Binding ElementName=DesktopViewport, Path=DiscoveryStroke}" ContentTemplate="{StaticResource DiscoveryAccountGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
                                 <TextBlock x:Uid="DiscoveryModeAccountDevicesTitle" Text="Account devices" FontSize="12" FontWeight="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                 <TextBlock x:Uid="DiscoveryModeAccountDevicesSubtitle" Text="Same account" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                             </StackPanel>
@@ -1797,7 +1797,7 @@
                                 <Border Height="3" Background="{StaticResource DiscoveryNearbyInk}" VerticalAlignment="Bottom" />
                             </Grid>
                             <StackPanel Spacing="6" Padding="8,12" HorizontalAlignment="Center">
-                                <ContentPresenter Content="LocalScan" ContentTemplate="{StaticResource DiscoveryNearbyGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
+                                <ContentPresenter Content="{Binding ElementName=DesktopViewport, Path=DiscoveryStroke}" ContentTemplate="{StaticResource DiscoveryNearbyGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
                                 <TextBlock x:Uid="DiscoveryModeLocalScanTitle" Text="Near Scan" FontSize="12" FontWeight="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                 <TextBlock x:Uid="DiscoveryModeLocalScanSubtitle" Text="Same Network" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                             </StackPanel>
@@ -1810,7 +1810,7 @@
                                 <Border Height="3" Background="{StaticResource DiscoveryQRInk}" VerticalAlignment="Bottom" />
                             </Grid>
                             <StackPanel Spacing="6" Padding="8,12" HorizontalAlignment="Center">
-                                <ContentPresenter Content="Qr" ContentTemplate="{StaticResource DiscoveryQRGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
+                                <ContentPresenter Content="{Binding ElementName=DesktopViewport, Path=DiscoveryStroke}" ContentTemplate="{StaticResource DiscoveryQRGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
                                 <TextBlock x:Uid="DiscoveryModeQrTitle" Text="Scan QR" FontSize="12" FontWeight="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                 <TextBlock x:Uid="DiscoveryModeQrSubtitle" Text="Scan" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                             </StackPanel>
