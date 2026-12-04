@@ -95,10 +95,14 @@ float4 nebula(float2 p)
         float angle=seconds*b.w*(theme==1?1:.5)+2*i;
         float2 pos=b.xy+float2(sin(angle),cos(angle*(theme==1?.7:.8)))*(theme==1?.1:.15);
         float a=ellipse(p,pos*points,points.x*b.z*.5)*( (theme==1?.3:.4)+.2*sin(seconds*.5+i));
-        float3 ink=theme==1?systemInk(i==0?1:i==1?3:i==2?2:4):canvasColor(deepInks[i]);
+        float3 ink=theme==1?systemSRGB(i==0?1:i==1?3:i==2?2:4):deepInks[i];
         sum+=float4(ink*a,a);
     }
-    return saturate(sum);
+    // The premultiplied additive draws happen inside a non-linear sRGB Canvas.
+    // Color-convert the composited surface once, before SwiftUI-style blur and screen blending.
+    sum=saturate(sum);
+    if (sum.a==0) return 0;
+    return float4(canvasColor(saturate(sum.rgb/sum.a))*sum.a,sum.a);
 }
 float4 fluid(float2 p)
 {
