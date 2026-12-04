@@ -2215,7 +2215,7 @@
                                 BorderBrush="{StaticResource SkyBridgeCardStrokeBrush}"
                                 BorderThickness="1"
                                 CornerRadius="12"
-                                Padding="16"
+                                Padding="16,11"
                                 Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
@@ -2255,18 +2255,19 @@
                             </Border>
 
                             <StackPanel Spacing="16" Margin="20,0" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <Border Style="{StaticResource GlassCard}" Padding="12,6" CornerRadius="8">
+                                <Border Style="{StaticResource GlassCard}" Padding="12,3" CornerRadius="8">
                                     <Grid ColumnSpacing="12">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                             <ProgressRing Width="16" Height="16" IsActive="{Binding IsDiscoveryScanning}" Visibility="{Binding IsDiscoveryScanning, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                            <TextBlock Text="{Binding ExtendedSearchCountdown}" Visibility="{Binding ExtendedSearchCountdown, Converter={StaticResource CountToVisibilityConverter}}" FontSize="12" VerticalAlignment="Center" />
                                         <TextBlock Text="{Binding DiscoveryBrowserStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                         <ToggleSwitch Grid.Column="1" x:Uid="DiscoveryCompatibilitySwitch" OffContent="Compatibility Mode" OnContent="Compatibility Mode"
-                                                      IsOn="{Binding IsDiscoveryCompatibilityModeEnabled, Mode=TwoWay}" MinWidth="0" VerticalAlignment="Center" />
-                                        <ItemsControl Grid.Column="2" AutomationProperties.AutomationId="Skybridge.Discovery.ScanToolbar" ItemsSource="{Binding VisibleScanActions}" VerticalAlignment="Center"
-                                                      ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}" ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                                      IsOn="{Binding IsDiscoveryCompatibilityModeEnabled, Mode=TwoWay}" MinWidth="0" MinHeight="28" VerticalAlignment="Center" />
+                                        <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.Discovery.ScanToolbar" Grid.Column="2" VerticalAlignment="Center">
+                                            <ItemsControl ItemsSource="{Binding VisibleScanActions}"
+                                                          ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}" ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                        </local:DesktopRegion>
                                     </Grid>
                                 </Border>
                                 <Border Style="{StaticResource GlassCard}" Padding="16" CornerRadius="12" AutomationProperties.AutomationId="Skybridge.Discovery.ThisDevice">
@@ -2284,7 +2285,7 @@
                                     </StackPanel>
                                 </Border>
                             <Border Style="{StaticResource GlassCard}"
-                                BorderBrush="{StaticResource SkyBridgeSuccessBrush}"
+                                BorderBrush="{StaticResource SkyBridgeCardStrokeBrush}"
                                 BorderThickness="1"
                                 CornerRadius="12"
                                 Padding="16">
@@ -2869,10 +2870,12 @@
                                     <Border Padding="0">
                                         <StackPanel Spacing="12">
                                             <TextBlock x:Uid="FileTransferQuickActionsHeader" Text="Quick Actions" FontWeight="SemiBold" />
-                                            <ItemsControl AutomationProperties.AutomationId="Skybridge.FileTransfer.QuickPickers"
-                                                          ItemsSource="{Binding FileSelectionActions}"
-                                                          ItemsPanel="{StaticResource DesktopVerticalItemsPanel}"
-                                                          ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                            <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.FileTransfer.QuickPickers">
+                                                <ItemsControl
+                                                              ItemsSource="{Binding FileSelectionActions}"
+                                                              ItemsPanel="{StaticResource DesktopVerticalItemsPanel}"
+                                                              ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                            </local:DesktopRegion>
                                             <Button x:Name="FileReceiveButton" x:Uid="FileReceiveStartButton" Content="Receive files / pair a device" Click="OnFileReceiveClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Receive" />
                                         </StackPanel>
                                     </Border>
@@ -2975,10 +2978,12 @@
                                                     MaxWidth="420"
                                                     Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
                                                     HorizontalAlignment="Center" />
-                                                <ItemsControl HorizontalAlignment="Center" AutomationProperties.AutomationId="Skybridge.FileTransfer.DropPickers"
-                                                              ItemsSource="{Binding FileSelectionActions}"
-                                                              ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                              ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                                <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.FileTransfer.DropPickers" HorizontalAlignment="Center">
+                                                    <ItemsControl
+                                                                  ItemsSource="{Binding FileSelectionActions}"
+                                                                  ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                                  ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                                </local:DesktopRegion>
                                             </StackPanel>
                                             </Border>
                                         </local:DesktopRegion>
@@ -3242,10 +3247,12 @@
                                             IsEnabled="{Binding IsRemoteDesktopSelected}"
                                             Visibility="{Binding RemoteDesktopRecentSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
                                             </StackPanel>
-                                        <ItemsControl Grid.Row="2" Margin="0,6,0,26" AutomationProperties.AutomationId="Skybridge.RemoteDesktop.NewConnection"
-                                                      ItemsSource="{Binding RemoteNewConnectionActions}"
-                                                      ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                      ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                        <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.RemoteDesktop.NewConnection" Grid.Row="2" Margin="0,6,0,26">
+                                            <ItemsControl
+                                                          ItemsSource="{Binding RemoteNewConnectionActions}"
+                                                          ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                          ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                        </local:DesktopRegion>
                                     </Grid>
                                 </Border>
 
@@ -3301,10 +3308,12 @@
                                                 ItemsSource="{Binding RemoteDesktopSessions}"
                                                 ItemTemplate="{StaticResource RemoteDesktopSessionCardTemplate}"
                                                 Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
-                                            <ItemsControl AutomationProperties.AutomationId="Skybridge.RemoteDesktop.SessionChoices"
-                                                          ItemsSource="{Binding RemoteConnectionActions}"
-                                                          ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                          ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                            <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.RemoteDesktop.SessionChoices">
+                                                <ItemsControl
+                                                              ItemsSource="{Binding RemoteConnectionActions}"
+                                                              ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                              ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                            </local:DesktopRegion>
                                         </StackPanel>
                                     </Border>
 
@@ -3348,10 +3357,12 @@
                                                         TextWrapping="Wrap"
                                                         Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
                                                         HorizontalAlignment="Center" />
-                                                    <ItemsControl HorizontalAlignment="Center" AutomationProperties.AutomationId="Skybridge.RemoteDesktop.PreviewChoices"
-                                                                  ItemsSource="{Binding RemoteConnectionActions}"
-                                                                  ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                                  ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                                    <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.RemoteDesktop.PreviewChoices" HorizontalAlignment="Center">
+                                                        <ItemsControl
+                                                                      ItemsSource="{Binding RemoteConnectionActions}"
+                                                                      ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                                      ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                                    </local:DesktopRegion>
                                                 </StackPanel>
                                             </Border>
 

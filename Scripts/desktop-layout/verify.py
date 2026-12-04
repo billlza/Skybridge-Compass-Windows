@@ -123,6 +123,20 @@ def compare(folder, width, scene, reference):
             raise ValueError(f"{scene}: wrong HWND size")
         if min(ImageStat.Stat(image.convert("RGB").resize((64, 64))).stddev) < 8:
             raise ValueError(f"{scene}: empty or unpainted screenshot")
+    nav_reference = read(Path(__file__).with_name("signed-mac-workspace-content.json"))
+    size_key = str(max(width, 1280))
+    nav = nav_reference["sidebarSelection"][size_key]
+    if (nav_reference["signedMacCDHash"] != reference["mac"]["CDHash"] or
+            nav["sourceSHA256"][page] != reference["windows"][size_key]["scenes"][page]["imageSHA256"]):
+        raise ValueError("Navigation ink is tied to a different signed Mac capture")
+    x, y, w, h = bounds(data, "selectedNavigation")
+    with Image.open(photo) as img:
+        # The trailing interior contains no label, indicator or glyph. Check the painted fill.
+        patch = img.convert("RGB").crop(tuple(round(v * dpi) for v in
+            (x + w * .81, y + h * .42, x + w * .86, y + h * .58)))
+        actual = ImageStat.Stat(patch).median
+        if max(abs(a-b) for a,b in zip(actual, nav["sRGB"])) > 6:
+            problems["selectedNavigation.color"] = {"expected": nav["sRGB"], "actual": actual}
     if page == "settings":
         selection = CATEGORIES.index(scene[9:]) if scene.startswith("settings-") else 0
         if data["selectedCategory"] != selection:

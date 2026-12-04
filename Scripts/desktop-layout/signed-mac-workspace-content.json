@@ -95,5 +95,45 @@
         }
       }
     }
+  },
+  "sidebarSelection": {
+    "1280": {
+      "sRGB": [
+        0,
+        89,
+        209
+      ],
+      "sampleX": 225,
+      "firstRowY": 157,
+      "rowStep": 48,
+      "sourceSHA256": {
+        "dashboard": "c8b922dd607dbff8d4e07aaedda30ba386aec612283070a40ec5a12cc77a87ad",
+        "devices": "8a648552403b5c2d822d1c64f06cec0e5f171227d4736facef32621999979dbd",
+        "usb": "b7a2bb4c8acbdfe8396caa5e22c307e1ec5cc20ae89ca1d4a292cc8082d30135",
+        "transfers": "f3abf016b0523e688ec8d7a9ed13218744bb1fe32c74cd7b5abe2944afba63bd",
+        "remote": "1f1aeb990434283d255e81c83a1a380a0255d5ec2da451df089e30f29b40e8a4",
+        "monitoring": "db90351b4cad11b18c74493f00953b3183dc990d30a072f81335b1a30d986e09",
+        "settings": "3f72c89468a4c4eb0afbdf7c8fb87993bb24e866201a5d027ac6bb7911a5c892"
+      }
+    },
+    "1440": {
+      "sRGB": [
+        0,
+        89,
+        209
+      ],
+      "sampleX": 225,
+      "firstRowY": 157,
+      "rowStep": 48,
+      "sourceSHA256": {
+        "dashboard": "cceccc89f3bc9f965de86cd95fe91a10fcea06150fab6a2441825a4c1009c55d",
+        "devices": "c63cdb14b0dff63eda157b685061704827ee3f340b524302d6e59e6603b54841",
+        "usb": "91e114c189a940753c4aff49975b782123e4b34219f6d3198008c9318277b4cc",
+        "transfers": "62065d2633eee4125fcc0fab9f92b8e06f902193e5ae50920e2b3e8ccdf8d0d2",
+        "remote": "7d5b5375800bd630b4b9513863378810ac902714925b053f6569c36d1a495088",
+        "monitoring": "2eef6f19a97c9ce3369ac7f34197476df7a54e89e33e8de7c1c6fd53b8fb381c",
+        "settings": "ce88edf5d4e2ad2d3b931306081a0ea62121ee5d9d415788b61182bfce14e07d"
+      }
+    }
   }
 }

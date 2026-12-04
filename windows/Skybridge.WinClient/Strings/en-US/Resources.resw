@@ -2082,7 +2082,7 @@
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>The graphics driver could not enumerate physical adapters</value></data>
   <data name="SidebarHide" xml:space="preserve"><value>Hide sidebar</value></data>
   <data name="SidebarShow" xml:space="preserve"><value>Show sidebar</value></data>
-  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>Extended search · 15 s</value></data>
+  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>Extended search · {0} s</value></data>
   <data name="DesktopActionManualConnect" xml:space="preserve"><value>Manual connection</value></data>
   <data name="DesktopActionStartScan" xml:space="preserve"><value>Start scanning</value></data>
   <data name="DesktopActionStopScan" xml:space="preserve"><value>Stop scanning</value></data>

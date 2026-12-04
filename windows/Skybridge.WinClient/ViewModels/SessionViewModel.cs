@@ -948,8 +948,9 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         IEnumerable<WorkspaceActionItemView> source, Func<WorkspaceActionItemView, bool> include) =>
         WorkspaceCollectionProjector.Replace(target, source.Where(include), action => action);
 
-    private void UpdateVisibleScanActions() => ProjectActions(VisibleScanActions, DeviceDiscoveryScanActions,
-        action => action.Key != (IsDiscoveryScanning ? "StartScan" : "StopScan"));
+    private void UpdateVisibleScanActions() => WorkspaceCollectionProjector.Replace(VisibleScanActions,
+        DeviceDiscoveryScanActions.Where(action => action.Key != (IsDiscoveryScanning ? "StartScan" : "StopScan")),
+        action => action.Key == "ExtendedSearch" ? action with { ExtendedSearchSeconds = ExtendedSearchCountdown } : action);
 
 
     public ObservableCollection<WorkspaceActionItemView> QuantumDiagnosticsHeaderActions { get; }
@@ -2117,7 +2118,10 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     public int ExtendedSearchCountdown
     {
         get => _extendedSearchCountdown;
-        private set => SetField(ref _extendedSearchCountdown, value);
+        private set
+        {
+            if (SetField(ref _extendedSearchCountdown, value)) UpdateVisibleScanActions();
+        }
     }
 
     public string PairingStatus

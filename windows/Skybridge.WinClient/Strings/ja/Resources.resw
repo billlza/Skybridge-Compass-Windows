@@ -2037,7 +2037,7 @@
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>ドライバーが物理 GPU を列挙できません</value></data>
   <data name="SidebarHide" xml:space="preserve"><value>サイドバーを隠す</value></data>
   <data name="SidebarShow" xml:space="preserve"><value>サイドバーを表示</value></data>
-  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>拡張検索 15 秒</value></data>
+  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>拡張検索 {0} 秒</value></data>
   <data name="DesktopActionManualConnect" xml:space="preserve"><value>手動接続</value></data>
   <data name="DesktopActionStartScan" xml:space="preserve"><value>スキャン開始</value></data>
   <data name="DesktopActionStopScan" xml:space="preserve"><value>スキャン停止</value></data>

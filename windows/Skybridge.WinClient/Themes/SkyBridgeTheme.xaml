@@ -162,6 +162,7 @@
         <GradientStop Color="#14FFFFFF" Offset="0.5" />
         <GradientStop Color="#08FFFFFF" Offset="1.0" />
     </LinearGradientBrush>
+    <SolidColorBrush x:Key="SkyBridgeSidebarSelectionBrush" Color="#FF0059D1" />
     <SolidColorBrush x:Key="SkyBridgeSelectedNavFillBrush" Color="#D12368E0" />
 
     <!-- ===== Text brushes ===== -->

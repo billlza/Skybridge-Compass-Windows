@@ -988,7 +988,6 @@ foreach ($binding in @(
     "DiscoveryBrowserStatus",
     "DiscoveryBrowserFacts",
     "IsDiscoveryCompatibilityModeEnabled",
-    "ExtendedSearchCountdown",
     "ManualConnectionHost",
     "ManualConnectionPort",
     "ManualConnectionCode",
@@ -1212,6 +1211,7 @@ foreach ($actionBinding in @(
 }
 
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "CrossNetworkCodeConnectActions" -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonWithDetailTemplate"
+Assert-Contains -Text $sessionViewModel -Needle 'ExtendedSearchSeconds = ExtendedSearchCountdown' -Message "Extended search must display the current policy duration on its action."
 foreach ($actions in @("VisibleScanActions","FileSelectionActions","FileSharingActions","RemoteConnectionActions","RemoteNewConnectionActions","RemoteSessionActions")) {
     Assert-ActionItemsControlResources -Text $mainWindow -Binding $actions -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "DesktopWorkspaceActionTemplate"
 }

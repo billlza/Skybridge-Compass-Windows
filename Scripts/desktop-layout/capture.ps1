@@ -97,6 +97,8 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
         $controls.navigationHeading = 'Skybridge.Settings.CategoryHeading'
         $controls.firstGroup = 'Skybridge.Settings.FirstGroup.'+$categories[$Category]
     }
+    $navigation = Get-NavigationItemByFeatureId -Window $Window -FeatureId $Feature
+    $bounds.selectedNavigation = @(Get-Rect $navigation.Item $frame ($dpi/96.0))
     $railKeys = if ($Scene -in @('devices','devices-code','devices-qr')) { @('mode0','mode1','mode2','mode3','mode4') } elseif ($Scene -eq 'transfers') { @('tab0','tab1') } else { @() }
     $railStatus = ''
     # Wait for real content and the renderer's present acknowledgment. Only observations are repeated.

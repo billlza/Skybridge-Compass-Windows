@@ -234,6 +234,19 @@ jobs:
         run: |
           $client = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.exe'
           .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/monitor" -MonitorReport 'artifacts/desktop-layout/monitor-overhead.json'
+      - name: Compare animated offline wallpapers to native Mac frames and reject frozen playback
+        shell: pwsh
+        run: |
+          $contracts = 'windows/Skybridge.WinClient.ContractTests/Skybridge.WinClient.ContractTests.csproj'
+          $runner = dotnet msbuild $contracts -nologo -property:Configuration=Release -getProperty:TargetPath
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the Release wallpaper test runner' }
+          $product = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.dll'
+          $candidateAssemblyHash = (Get-Content -Raw "$env:RUNNER_TEMP/desktop-layout/positive/product.json" | ConvertFrom-Json).assemblySHA256
+          if ((Get-FileHash $product).Hash -ne $candidateAssemblyHash) { throw 'The wallpaper renderer must be the photographed release assembly.' }
+          dotnet $runner --native-offline-wallpapers $product Scripts/desktop-layout/mac-offline-wallpapers.json.gz artifacts/desktop-layout/offline-wallpapers
+          if ($LASTEXITCODE -ne 0) { throw 'The native Windows wallpaper capture failed offline visual acceptance.' }
+          $observed = Get-Content -Raw artifacts/desktop-layout/offline-wallpapers/comparison.json | ConvertFrom-Json
+          if ($observed.releaseAssemblySHA256 -ne $candidateAssemblyHash) { throw 'Offline frame evidence belongs to a different product.' }
       - name: Render a separate Release build with a displaced History button
         if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
         shell: pwsh
@@ -244,15 +257,6 @@ jobs:
         run: |
           python Scripts/desktop-layout/verify.py "$env:RUNNER_TEMP/desktop-layout/positive" --negative "$env:RUNNER_TEMP/desktop-layout/negative" --report artifacts/desktop-layout/comparison.json
           if ($LASTEXITCODE) { throw 'Native desktop layout failed; see the per-scene report.' }
-      - name: Compare animated offline wallpapers to native Mac frames and reject frozen playback
-        shell: pwsh
-        run: |
-          $contracts = 'windows/Skybridge.WinClient.ContractTests/Skybridge.WinClient.ContractTests.csproj'
-          $runner = dotnet msbuild $contracts -nologo -property:Configuration=Release -getProperty:TargetPath
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the Release wallpaper test runner' }
-          $product = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.dll'
-          dotnet $runner --native-offline-wallpapers $product Scripts/desktop-layout/mac-offline-wallpapers.json.gz artifacts/desktop-layout/offline-wallpapers
-          if ($LASTEXITCODE -ne 0) { throw 'The native Windows wallpaper capture failed offline visual acceptance.' }
       - name: Collect measured bounds and seal optional desktop photos
         if: ${{ !cancelled() }}
         shell: pwsh

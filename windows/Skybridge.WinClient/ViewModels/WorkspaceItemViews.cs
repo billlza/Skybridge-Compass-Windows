@@ -387,6 +387,8 @@ public sealed record WorkspaceActionItemView(
     string AutomationId,
     ICommand? Command = null)
 {
+    public int? ExtendedSearchSeconds { get; init; }
+
     public static WorkspaceActionItemView FromItem(
         WorkspaceActionSurface surface,
         WorkspaceActionItem item,

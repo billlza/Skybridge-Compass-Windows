@@ -2037,7 +2037,7 @@
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>驱动无法列出物理显卡</value></data>
   <data name="SidebarHide" xml:space="preserve"><value>隐藏侧边栏</value></data>
   <data name="SidebarShow" xml:space="preserve"><value>显示侧边栏</value></data>
-  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>扩展搜索 15 秒</value></data>
+  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>扩展搜索 {0} 秒</value></data>
   <data name="DesktopActionManualConnect" xml:space="preserve"><value>手动连接</value></data>
   <data name="DesktopActionStartScan" xml:space="preserve"><value>开始扫描</value></data>
   <data name="DesktopActionStopScan" xml:space="preserve"><value>停止扫描</value></data>

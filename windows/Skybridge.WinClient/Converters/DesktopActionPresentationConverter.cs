@@ -19,7 +19,10 @@ public sealed class DesktopActionPresentationConverter : IValueConverter
 
         if (value is not WorkspaceActionItemView action) return string.Empty;
         var title = _resources.GetString("DesktopAction" + action.Key);
-        return string.IsNullOrEmpty(title) ? action.Title : title;
+        if (string.IsNullOrEmpty(title)) return action.Title;
+        return action.ExtendedSearchSeconds is { } seconds
+            ? string.Format(System.Globalization.CultureInfo.CurrentCulture, title, seconds)
+            : title;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language) =>
