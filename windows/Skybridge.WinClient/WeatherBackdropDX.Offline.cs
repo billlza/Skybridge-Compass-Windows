@@ -12,6 +12,7 @@ namespace Skybridge.WinClient;
 public sealed partial class WeatherBackdropDX
 {
     private const int SceneSrv = 3; // t3 is also the finished image read by the weather / glass shader
+    private static int OfflineSrv(int index) => index == 0 ? SceneSrv : SceneSrv + 1 + index; // t4 contains the material color cube
     private const int SceneRtv = BufferCount + 1;
     private static readonly Format BlurFormat = Format.R16G16B16A16_Float;
     private ID3D12RootSignature? _offlineRoot;
@@ -82,7 +83,7 @@ public sealed partial class WeatherBackdropDX
                 ResourceStates.PixelShaderResource);
             _offlineTextures[index] = texture;
             device.CreateRenderTargetView(texture, null, new CpuDescriptorHandle(rtvs.GetCPUDescriptorHandleForHeapStart(), SceneRtv + index, _rtvDescriptorSize));
-            device.CreateShaderResourceView(texture, null, new CpuDescriptorHandle(srvs.GetCPUDescriptorHandleForHeapStart(), SceneSrv + index, increment));
+            device.CreateShaderResourceView(texture, null, new CpuDescriptorHandle(srvs.GetCPUDescriptorHandleForHeapStart(), OfflineSrv(index), increment));
         }
     }
 
@@ -139,7 +140,7 @@ public sealed partial class WeatherBackdropDX
             }
             // The cloud atlas is a valid read-only descriptor for passes with no sampled source.
             list.SetGraphicsRootDescriptorTable(1,new GpuDescriptorHandle(srv.GetGPUDescriptorHandleForHeapStart(),
-                draw.Source < 0 ? 1 : SceneSrv + draw.Source,increment));
+                draw.Source < 0 ? 1 : OfflineSrv(draw.Source),increment));
             list.SetGraphicsRoot32BitConstant(0,draw.Layer,6);
             Constant(7,draw.Blur);
             list.SetPipelineState(_offlinePsos[(int)draw.Pass]!);

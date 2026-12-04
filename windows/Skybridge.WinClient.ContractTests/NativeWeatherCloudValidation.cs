@@ -109,7 +109,7 @@ internal static class NativeWeatherCloudValidation
             throw new InvalidDataException($"Cloud tile colors diverged from the signed Mac by up to {errors.Max():F2} on the 8-bit scale.");
     }
 
-    private static ID3D11Texture2D Texture(ID3D11Device device, int width, int height, byte[] pixels)
+    internal static ID3D11Texture2D Texture(ID3D11Device device, int width, int height, byte[] pixels)
     {
         var desc = new Texture2DDescription { Width = (uint)width, Height = (uint)height, MipLevels = 1, ArraySize = 1,
             Format = Format.R8G8B8A8_UNorm, SampleDescription = new SampleDescription(1,0),

@@ -40,6 +40,10 @@ internal static class NativeOfflineWallpaperValidation
         D3D11.D3D11CreateDevice(null,DriverType.Warp,DeviceCreationFlags.BgraSupport,[FeatureLevel.Level_11_0],
             out ID3D11Device device,out ID3D11DeviceContext context).CheckError();
         using var ownedDevice=device; using var ownedContext=context;
+        var material=Resource("Skybridge.Weather.ClassicMaterial.rgba");
+        if (material.Length!=289*34*4) throw new InvalidDataException("Wrong native material calibration size.");
+        using var materialTexture=NativeWeatherCloudValidation.Texture(device,289,34,material);
+        using var materialView=device.CreateShaderResourceView(materialTexture);
         using var fullVertex=device.CreateVertexShader(Stage("VSMain"));
         using var starVertex=device.CreateVertexShader(Stage("WallpaperStarVS"));
         var passes=Enum.GetValues<OfflineWallpaperScene.Pass>();
@@ -104,7 +108,11 @@ internal static class NativeOfflineWallpaperValidation
                         context.DrawInstanced(draw.Vertices,draw.Instances,0,0);
                     }
                     using var finalTarget=device.CreateRenderTargetView(finished);
-                    var weather=new byte[96+16*48];
+                    const int end=96+16*48;
+                    var weather=new byte[end+16];
+                    BitConverter.TryWriteBytes(weather.AsSpan(end),(float)w);
+                    BitConverter.TryWriteBytes(weather.AsSpan(end+4),(float)h);
+                    BitConverter.TryWriteBytes(weather.AsSpan(end+8),1f);
                     BitConverter.TryWriteBytes(weather.AsSpan(0),f.Time);
                     BitConverter.TryWriteBytes(weather.AsSpan(4),(float)w);
                     BitConverter.TryWriteBytes(weather.AsSpan(8),(float)h);
@@ -115,7 +123,7 @@ internal static class NativeOfflineWallpaperValidation
                     context.PSUnsetShaderResource(0);
                     context.OMSetRenderTargets(finalTarget);context.OMSetBlendState(null);
                     context.RSSetViewport(0,0,w,h);context.VSSetShader(fullVertex);context.PSSetShader(finalPixel);
-                    context.PSSetShaderResource(3,sources[0]);context.PSSetConstantBuffer(0,finalUniform);
+                    context.PSSetShaderResource(3,sources[0]);context.PSSetShaderResource(4,materialView);context.PSSetConstantBuffer(0,finalUniform);
                     context.Draw(3,0);
                     context.PSUnsetShaderResource(3);
                     context.CopyResource(readback,finished);

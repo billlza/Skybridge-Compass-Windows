@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Skybridge.WinClient.Services;
 using Vortice.Direct3D12;
 using Vortice.DXGI;
@@ -31,12 +32,28 @@ public sealed partial class WeatherBackdropDX
 
     private void CreateWallpaperTexture(WallpaperPixels? image)
     {
-        if (_device is null || _queue is null || _commandList is null || _srvHeap is null || _allocators[0] is null)
-            throw new InvalidOperationException("Wallpaper upload requires an initialized graphics device.");
+        var next = UploadRgbaTexture(2,image?.Width ?? 1,image?.Height ?? 1,image?.Rgba ?? [0,0,0,255]);
+        _wallpaperTexture?.Dispose();
+        _wallpaperTexture = next;
+    }
 
-        var allocator = _allocators[0] ?? throw new InvalidOperationException("Wallpaper command allocator is unavailable.");
-        int width = image?.Width ?? 1, height = image?.Height ?? 1;
-        byte[] pixels = image?.Rgba ?? [0, 0, 0, 255];
+    private ID3D12Resource? _classicMaterial;
+    private void CreateClassicMaterial()
+    {
+        const int width = 17*17, height = 2*17;
+        using var resource = typeof(WeatherBackdropDX).Assembly.GetManifestResourceStream("Skybridge.Weather.ClassicMaterial.rgba")
+            ?? throw new InvalidDataException("Missing native Classic material calibration.");
+        if (resource.Length != width*height*4) throw new InvalidDataException("Invalid Classic material calibration dimensions.");
+        var pixels = new byte[width*height*4];
+        resource.ReadExactly(pixels);
+        _classicMaterial = UploadRgbaTexture(4,width,height,pixels);
+    }
+
+    private ID3D12Resource UploadRgbaTexture(int slot, int width, int height, byte[] pixels)
+    {
+        if (_device == null || _queue == null || _commandList == null || _srvHeap == null)
+            throw new InvalidOperationException("Texture upload requires an initialized graphics device.");
+        var allocator = _allocators[0] ?? throw new InvalidOperationException("Texture command allocator is unavailable.");
         int rowBytes = checked(width * 4), rowPitch = (rowBytes + 255) & ~255;
         int uploadBytes = checked(rowPitch * height);
         // This wait happens only on a user-requested image change/device creation.
@@ -66,9 +83,8 @@ public sealed partial class WeatherBackdropDX
             _queue.ExecuteCommandList(_commandList);
             WaitForGpuIdle();
             uint increment = _device.GetDescriptorHandleIncrementSize(DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView);
-            _device.CreateShaderResourceView(next, null, new CpuDescriptorHandle(_srvHeap.GetCPUDescriptorHandleForHeapStart(), 2, increment));
-            _wallpaperTexture?.Dispose();
-            _wallpaperTexture = next;
+            _device.CreateShaderResourceView(next, null, new CpuDescriptorHandle(_srvHeap.GetCPUDescriptorHandleForHeapStart(), slot, increment));
+            return next;
         }
         catch { next.Dispose(); throw; }
     }

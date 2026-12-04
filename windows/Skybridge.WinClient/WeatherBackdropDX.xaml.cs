@@ -487,6 +487,7 @@ public sealed partial class WeatherBackdropDX : UserControl
             CreateGlassSource();
             CreateCloudDensityAtlas();
             CreateWallpaperTexture(_backgroundImage);
+            CreateClassicMaterial();
             CreateOfflinePipeline();
             CreateOfflineTargets();
             _shaderReady = true;
@@ -647,7 +648,7 @@ public sealed partial class WeatherBackdropDX : UserControl
         }
 
         if (Marshal.SizeOf<WeatherConstants>() != 96 || Marshal.SizeOf<GlassSurfaceConstants>() != 48 ||
-            WeatherGlassGeometry.ConstantSlotBytes < 96 + WeatherGlassGeometry.MaximumSurfaceCount * 48)
+            WeatherGlassGeometry.ConstantSlotBytes < 96 + WeatherGlassGeometry.MaximumSurfaceCount * 48 + 16)
         {
             throw new InvalidOperationException("Weather constant layout does not match the shader ABI.");
         }
@@ -664,7 +665,7 @@ public sealed partial class WeatherBackdropDX : UserControl
                 RootParameterType.ConstantBufferView, cbvDescriptor, ShaderVisibility.All);
             // Data-volatile: the table stays bound while pass 0 writes the glass source (pass 0 never
             // samples it; the barriers order the write before pass 1's reads).
-            var glassRange = new DescriptorRange1(DescriptorRangeType.ShaderResourceView, 4, 0, 0, 0, DescriptorRangeFlags.DataVolatile);
+            var glassRange = new DescriptorRange1(DescriptorRangeType.ShaderResourceView, 5, 0, 0, 0, DescriptorRangeFlags.DataVolatile);
             var glassParam = new RootParameter1(new RootDescriptorTable1(glassRange), ShaderVisibility.Pixel);
             var glassSampler = new StaticSamplerDescription(SamplerDescription.LinearClamp, ShaderVisibility.Pixel, 0, 0);
             var rsDesc = new RootSignatureDescription1(
@@ -701,7 +702,7 @@ public sealed partial class WeatherBackdropDX : UserControl
 
         // 5. Shader-visible heap for the glass-source and immutable cloud density SRVs.
         _srvHeap = _device.CreateDescriptorHeap(new DescriptorHeapDescription(
-            DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView, SceneSrv + 3, DescriptorHeapFlags.ShaderVisible));
+            DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView, SceneSrv + 4, DescriptorHeapFlags.ShaderVisible));
     }
 
     // Byte offset of a pass's constant slot for the frame that renders into the current back buffer.
@@ -765,6 +766,9 @@ public sealed partial class WeatherBackdropDX : UserControl
     private void WriteWeatherConstants(Span<byte> slot, in WeatherConstants header)
     {
         MemoryMarshal.Write(slot, in header);
+        var wallpaper = new Vector4((float)Math.Max(1,Panel.ActualWidth),(float)Math.Max(1,Panel.ActualHeight),
+            ActualTheme == ElementTheme.Dark ? 1 : 0,0);
+        MemoryMarshal.Write(slot[(96 + WeatherGlassGeometry.MaximumSurfaceCount*48)..], in wallpaper);
         for (int index = 0; index < _glassSurfaceCount; index++)
         {
             MemoryMarshal.Write(slot.Slice(96 + index * 48, 48), in _glassSurfaces[index]);
@@ -921,6 +925,8 @@ public sealed partial class WeatherBackdropDX : UserControl
 
         _wallpaperTexture?.Dispose();
         _wallpaperTexture = null;
+        _classicMaterial?.Dispose();
+        _classicMaterial = null;
         _cloudDensityAtlas?.Dispose();
         _cloudDensityAtlas = null;
 
@@ -1376,6 +1382,7 @@ cbuffer WeatherCB : register(b0)
     float wallpaperAspect;
     float cloudQuality;
     PanelGlassSurface glassSurfaces[16]; // byte96; matches the packed C# surface records
+    float4 wallpaperGeometry; // logical points and the material appearance
 };
 
 float3 wallpaperLinear(float2 uv);
@@ -2382,11 +2389,30 @@ float3 wetGlassColor(float3 color, float2 uv, int panelIndex)
 
 Texture2D wallpaperTexture : register(t2);
 Texture2D offlineScene : register(t3);
+Texture2D classicMaterial : register(t4);
+
+// The chart was measured on solid P3 swatches in the native Mac material in light and dark
+// appearance. It contains no wallpaper pixels. The live fluid field supplies every lookup.
+float3 classicSurface(float3 scene, float2 uv)
+{
+    float3 v=saturate(scene)*16;
+    float z=floor(v.z);
+    float2 base=float2(v.x+.5,v.y+.5+(wallpaperGeometry.z>.5 ? 17 : 0));
+    float2 dims=float2(289,34);
+    float3 lo=classicMaterial.SampleLevel(glassSampler,(base+float2(17*z,0))/dims,0).rgb;
+    float3 hi=classicMaterial.SampleLevel(glassSampler,(base+float2(17*min(16,z+1),0))/dims,0).rgb;
+    float3 material=lerp(lo,hi,frac(v.z));
+    float2 p=uv*wallpaperGeometry.xy;
+    float2 gap=abs(frac((p+20)/40)-.5)*40;
+    float2 aa=max(wallpaperGeometry.xy/max(resolution,1),.01);
+    float2 grid=saturate((.5-gap)/aa+.5);
+    return lerp(material,1,.03*max(grid.x,grid.y));
+}
 
 // The offline surface carries encoded Display P3 Canvas colors. The swap chain is sRGB.
 float3 wallpaperSRGB(float3 p3)
 {
-    float3 v=lerp(p3/12.92,pow((p3+.055)/1.055,2.4),step(.04045,p3));
+    float3 v=lerp(p3/12.92,pow(saturate((p3+.055)/1.055),2.4),step(.04045,p3));
     float3 s=saturate(float3(dot(v,float3(1.224940,-.224940,0)),dot(v,float3(-.042057,1.042057,0)),
         dot(v,float3(-.019638,-.078636,1.098274))));
     return lerp(12.92*s,1.055*pow(s,1/2.4)-.055,step(.0031308,s));
@@ -2405,7 +2431,9 @@ float3 wallpaperLinear(float2 uv)
     }
     else
     {
-        backgroundLight = pow(wallpaperSRGB(offlineScene.SampleLevel(glassSampler, uv, 0).rgb), 2.2);
+        float3 scene=offlineScene.SampleLevel(glassSampler,uv,0).rgb;
+        if (backgroundMode==4) scene=classicSurface(scene,uv);
+        backgroundLight = pow(saturate(wallpaperSRGB(scene)), 2.2);
     }
     return backgroundLight;
 }

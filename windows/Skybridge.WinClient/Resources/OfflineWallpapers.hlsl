@@ -16,7 +16,7 @@ struct Full { float4 position : SV_POSITION; float2 uv : TEXCOORD0; };
 
 // SwiftUI resolves standard colors in sRGB, then composites these Canvas layers in
 // extended Display P3. Screen blending encoded sRGB directly loses red in blue/cyan glows.
-float3 toLinear(float3 v) { return lerp(v/12.92, pow((v+.055)/1.055,2.4), step(.04045,v)); }
+float3 toLinear(float3 v) { return lerp(v/12.92, pow(saturate((v+.055)/1.055),2.4), step(.04045,v)); }
 float3 fromLinear(float3 v) { return lerp(12.92*v, 1.055*pow(max(0,v),1/2.4)-.055, step(.0031308,v)); }
 float3 canvasColor(float3 srgb)
 {
@@ -221,13 +221,6 @@ float4 WallpaperStarPS(Star s) : SV_TARGET
 float4 WallpaperOverlayPS(Full f) : SV_TARGET
 {
     float2 p=f.uv*points;
-    if(theme==4){
-        float2 gap=abs(frac((p+20)/40)-.5)*40;
-        float2 aa=max(fwidth(p),.01);
-        float2 grid=saturate((.5-gap)/aa+.5);
-        float a=.03*max(grid.x,grid.y);
-        return float4(a,a,a,a);
-    }
     float cycle=theme==1?7:6;
     // Swift remainder(dividingBy:) uses the nearest even integral quotient, not truncation.
     float phase=seconds-round(seconds/cycle)*cycle;

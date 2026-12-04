@@ -31,7 +31,7 @@ internal static class OfflineWallpaperScene
         uint[] counts = theme switch { 1 => [350,120,40], 2 => [200,100,40], 3 => [50], _ => [] };
         for (uint i = 0; i < counts.Length; i++)
             draws.Add(new(i == 2 ? Pass.StarsAdd : Pass.StarsOver, 0, -1, i, 0, 6, counts[i]));
-        if (theme != 3) draws.Add(new(theme == 2 ? Pass.OverlayAdd : Pass.Overlay, 0, -1, 0, 0));
+        if (theme is 1 or 2) draws.Add(new(theme == 2 ? Pass.OverlayAdd : Pass.Overlay, 0, -1, 0, 0));
         return draws.ToArray();
     }
 
