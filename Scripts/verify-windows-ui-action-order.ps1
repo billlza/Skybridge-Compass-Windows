@@ -29,13 +29,6 @@ function Assert-WindowsHostForWinUiBuild {
 Assert-WindowsHostForWinUiBuild -ScriptName "windows UI action-order smoke"
 
 $servicesProject = [System.Security.SecurityElement]::Escape((Resolve-Path -LiteralPath (Join-Path $RepoRoot "windows/WinClientSmokeServices.props")).Path)
-$sourceFiles = @()
-$sourceFiles += Join-Path $RepoRoot "windows/Skybridge.WinClient/ViewModels/WorkspaceItemViews.cs"
-
-foreach ($sourceFile in $sourceFiles) {
-    Assert-True -Condition (Test-Path -LiteralPath $sourceFile) -Message "Missing Windows UI action-order source file: $sourceFile"
-}
-
 $tempParent = [System.IO.Path]::GetTempPath()
 $tempRoot = Join-Path $tempParent ("skybridge-win-ui-action-order-" + [guid]::NewGuid().ToString("N"))
 $testProject = Join-Path $tempRoot "Skybridge.WinUiActionOrder.csproj"
@@ -45,13 +38,6 @@ try {
     New-Item -ItemType Directory -Path $tempRoot | Out-Null
 
     $programXml = [System.Security.SecurityElement]::Escape($testProgram)
-    $compileItems = @("    <Compile Include=""$programXml"" />")
-    foreach ($sourceFile in $sourceFiles) {
-        $sourceFileXml = [System.Security.SecurityElement]::Escape($sourceFile)
-        $compileItems += "    <Compile Include=""$sourceFileXml"" />"
-    }
-    $compileItemText = $compileItems -join "`r`n"
-
     Set-Content -LiteralPath $testProject -Encoding UTF8 -Value @"
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -66,7 +52,7 @@ try {
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-$compileItemText
+    <Compile Include="$programXml" />
   </ItemGroup>
   <Import Project="$servicesProject" />
 </Project>

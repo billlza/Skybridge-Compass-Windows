@@ -129,14 +129,20 @@ def compare(folder, width, scene, reference):
     if (nav_reference["signedMacCDHash"] != reference["mac"]["CDHash"] or
             nav["sourceSHA256"][page] != reference["windows"][size_key]["scenes"][page]["imageSHA256"]):
         raise ValueError("Navigation ink is tied to a different signed Mac capture")
+    scale = min(1, (width - 16) / (1280 - 16))
+    # WinUI can report a transient double-height list item immediately after resizing.
+    # Sample the same signed-Mac interior coordinates, including its measured row pitch.
+    sample_x = 8 + (nav["sampleX"] - 8) * scale
+    sample_y = 1 + (nav["firstRowY"] + list(FEATURES).index(page) * nav["rowStep"] - 1) * scale
     x, y, w, h = bounds(data, "selectedNavigation")
+    if not (x <= sample_x <= x + w and y <= sample_y <= y + h):
+        problems["selectedNavigation.position"] = [x,y,w,h]
     with Image.open(photo) as img:
-        # The trailing interior contains no label, indicator or glyph. Check the painted fill.
         patch = img.convert("RGB").crop(tuple(round(v * dpi) for v in
-            (x + w * .81, y + h * .42, x + w * .86, y + h * .58)))
-        actual = ImageStat.Stat(patch).median
-        if max(abs(a-b) for a,b in zip(actual, nav["sRGB"])) > 6:
-            problems["selectedNavigation.color"] = {"expected": nav["sRGB"], "actual": actual}
+            (sample_x - 5 * scale, sample_y - 5 * scale, sample_x + 5 * scale, sample_y + 5 * scale)))
+        extrema = patch.getextrema()
+        if any(max(abs(lo-target), abs(hi-target)) > 6 for (lo,hi), target in zip(extrema, nav["sRGB"])):
+            problems["selectedNavigation.color"] = {"expected": nav["sRGB"], "channelRanges": extrema}
     if page == "settings":
         selection = CATEGORIES.index(scene[9:]) if scene.startswith("settings-") else 0
         if data["selectedCategory"] != selection:
@@ -144,7 +150,6 @@ def compare(folder, width, scene, reference):
     if page in ("devices", "transfers") and data["rail"] != "refracted":
         problems["glass"] = {"expected": "refracted", "actual": data["rail"]}
     # Native resize frames remain physical. Only their client content is uniformly scaled.
-    scale = (width - 16) / (1280 - 16) if width < 1280 else 1
     if page == "devices":
         ink = read(Path(__file__).with_name("signed-mac-discovery-ink.json"))
         for size in ("1280", "1440"):

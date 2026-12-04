@@ -447,11 +447,17 @@ foreach ($commandGateSmokeSignal in @(
     Assert-Contains -Text $commandGateSmoke -Needle $commandGateSmokeSignal -Message "Windows command gate smoke missing signal: $commandGateSmokeSignal"
 }
 
+[xml]$smokeSources = Get-Content -Raw (Join-Path $RepoRoot "windows/WinClientSmokeServices.props")
+$actionViewSource = @($smokeSources.Project.ItemGroup.Compile | Where-Object {
+    $_.Include -ceq '$(MSBuildThisFileDirectory)Skybridge.WinClient/ViewModels/WorkspaceItemViews.cs'
+})
+Assert-True ($actionViewSource.Count -eq 1) "Every smoke project using the presentation converters must compile the shared workspace item views exactly once."
+
 foreach ($uiActionOrderSmokeSignal in @(
     "windows-ui-action-order: ok",
     "FeatureCatalogClient",
     "WorkspaceActionCatalogClient",
-    "WorkspaceItemViews.cs",
+    "WinClientSmokeServices.props",
     "navigation feature ids",
     "navigation feature titles",
     "initial action surfaces",

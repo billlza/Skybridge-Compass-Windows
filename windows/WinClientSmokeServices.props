@@ -2,6 +2,7 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)Skybridge.WinClient/Services/**/*.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Skybridge.WinClient/Converters/*.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Skybridge.WinClient/ViewModels/WorkspaceItemViews.cs" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Skybridge.WinClient/Resources/qperiapt-production-trust-root.json" LogicalName="Skybridge.QPeriapt.ProductionTrustRoot.json" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Skybridge.WinClient/Resources/account-device-apple-models.json" LogicalName="Skybridge.AccountDevices.AppleModels.json" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
