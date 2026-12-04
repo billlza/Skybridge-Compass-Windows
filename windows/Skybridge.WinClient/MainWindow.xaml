@@ -1792,7 +1792,7 @@
                                 <Border Height="3" Background="{StaticResource DiscoveryAccountInk}" VerticalAlignment="Bottom" />
                             </Grid>
                             <StackPanel Spacing="6" Padding="8,12" HorizontalAlignment="Center">
-                                <ContentPresenter Content="{Binding ElementName=DesktopViewport, Path=DiscoveryStroke}" ContentTemplate="{StaticResource DiscoveryAccountGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
+                                <ContentPresenter Content="{Binding ElementName=DesktopViewport, Path=DiscoveryOutlineStroke}" ContentTemplate="{StaticResource DiscoveryAccountGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
                                 <TextBlock x:Name="DiscoveryAccountDevicesLabel" x:Uid="DiscoveryModeAccountDevicesTitle" Text="Account devices" FontSize="10" FontWeight="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                 <TextBlock x:Uid="DiscoveryModeAccountDevicesSubtitle" Text="Same account" FontSize="10" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                             </StackPanel>
@@ -1818,7 +1818,7 @@
                                 <Border Height="3" Background="{StaticResource DiscoveryQRInk}" VerticalAlignment="Bottom" />
                             </Grid>
                             <StackPanel Spacing="6" Padding="8,12" HorizontalAlignment="Center">
-                                <ContentPresenter Content="{Binding ElementName=DesktopViewport, Path=DiscoveryViewfinderStroke}" ContentTemplate="{StaticResource DiscoveryQRGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
+                                <ContentPresenter Content="{Binding ElementName=DesktopViewport, Path=DiscoveryOutlineStroke}" ContentTemplate="{StaticResource DiscoveryQRGlyph}" HorizontalAlignment="Center" IsHitTestVisible="False" />
                                 <TextBlock x:Name="DiscoveryQrLabel" x:Uid="DiscoveryModeQrTitle" Text="Scan QR" FontSize="10" FontWeight="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource SegmentSelectionConverter}, ConverterParameter=Weight}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                 <TextBlock x:Uid="DiscoveryModeQrSubtitle" Text="Scan" FontSize="10" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                             </StackPanel>

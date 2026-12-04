@@ -83,12 +83,25 @@ public sealed partial class MainWindow
                 visual.Opacity = opacity;
                 return;
             }
-            // These are the response and damping of the native Mac discovery mode picker.
-            var spring = visual.Compositor.CreateSpringScalarAnimation();
-            spring.Period = TimeSpan.FromSeconds(0.3);
-            spring.DampingRatio = 0.825f;
-            spring.FinalValue = opacity;
-            visual.StartAnimation("Opacity", spring);
+            // SwiftUI's 0.3 second response is the undamped period, not WinUI's
+            // time-to-settle. Sample its step response on the compositor's wall clock.
+            var curve = visual.Compositor.CreateScalarKeyFrameAnimation();
+            curve.Duration = TimeSpan.FromMilliseconds(300);
+            curve.SetScalarParameter("target", opacity);
+            var linear = visual.Compositor.CreateLinearEasingFunction();
+            curve.InsertExpressionKeyFrame(0, "this.StartingValue", linear);
+            const double damping = 0.825;
+            double oscillation = Math.Sqrt(1 - damping * damping);
+            for (int step = 1; step < 12; step++)
+            {
+                double phase = Math.Tau * step / 12;
+                float weight = (float)(1 - Math.Exp(-damping * phase) *
+                    (Math.Cos(oscillation * phase) + damping / oscillation * Math.Sin(oscillation * phase)));
+                string expression = FormattableString.Invariant($"Lerp(this.StartingValue, target, {weight:R})");
+                curve.InsertExpressionKeyFrame(step / 12f, expression, linear);
+            }
+            curve.InsertKeyFrame(1, opacity, linear);
+            visual.StartAnimation("Opacity", curve);
         }
     }
 

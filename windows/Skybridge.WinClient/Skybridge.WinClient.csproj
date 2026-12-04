@@ -144,6 +144,16 @@
     <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\VSMain.cso" LogicalName="Skybridge.Weather.VSMain.cso" />
     <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\PSMain.cso" LogicalName="Skybridge.Weather.PSMain.cso" />
     <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\weather-shader-source.sha256" LogicalName="Skybridge.Weather.Source.sha256" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\WallpaperBasePS.cso" LogicalName="Skybridge.Weather.WallpaperBasePS.cso" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\WallpaperPaintPS.cso" LogicalName="Skybridge.Weather.WallpaperPaintPS.cso" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\WallpaperBlurXPS.cso" LogicalName="Skybridge.Weather.WallpaperBlurXPS.cso" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\WallpaperBlurYPS.cso" LogicalName="Skybridge.Weather.WallpaperBlurYPS.cso" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\WallpaperCompositePS.cso" LogicalName="Skybridge.Weather.WallpaperCompositePS.cso" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\WallpaperStarVS.cso" LogicalName="Skybridge.Weather.WallpaperStarVS.cso" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\WallpaperStarPS.cso" LogicalName="Skybridge.Weather.WallpaperStarPS.cso" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\WallpaperOverlayPS.cso" LogicalName="Skybridge.Weather.WallpaperOverlayPS.cso" />
+    <EmbeddedResource Include="obj\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\wallpaper-shader-source.sha256" LogicalName="Skybridge.Weather.Offline.sha256" />
+    <EmbeddedResource Include="Resources\OfflineWallpapers.hlsl" LogicalName="Skybridge.Weather.Offline.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\..\LICENSE" Link="Licenses\SkyBridge-Compass.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

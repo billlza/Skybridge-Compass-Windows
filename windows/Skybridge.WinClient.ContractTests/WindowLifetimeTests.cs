@@ -72,6 +72,15 @@ internal static class WindowLifetimeTests
         Check(!WeatherPresentationPolicy.ShouldAnimate(false, true, true), "Disabled weather is still ticking.");
         Check(!WeatherPresentationPolicy.ShouldAnimate(true, false, true), "Hidden windows are still ticking.");
         Check(!WeatherPresentationPolicy.ShouldAnimate(true, true, false), "System reduced motion was ignored.");
+        Check(WeatherPresentationPolicy.Background(0, false) == 1, "No forecast must show the default starry wallpaper.");
+        for (int mode = 1; mode <= 4; mode++)
+        {
+            Check(WeatherPresentationPolicy.Background(mode, false) == mode, "Disabling weather replaced the chosen theme.");
+            Check(WeatherPresentationPolicy.ShouldAnimateScene(false, mode, true, true), "Offline wallpaper was frozen.");
+            Check(!WeatherPresentationPolicy.ShouldAnimateScene(false, mode, false, true), "A hidden wallpaper kept rendering.");
+            Check(!WeatherPresentationPolicy.ShouldAnimateScene(false, mode, true, false), "An offline wallpaper ignored reduced motion.");
+        }
+        Check(!WeatherPresentationPolicy.ShouldAnimateScene(false, 5, true, true), "A static custom photo kept the GPU clock running.");
         return Task.CompletedTask;
     }
 

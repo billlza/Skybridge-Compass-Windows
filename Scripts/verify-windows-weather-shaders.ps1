@@ -80,6 +80,15 @@ try {
     try { $shaderHash = ([BitConverter]::ToString($hashAlgorithm.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() }
     finally { $hashAlgorithm.Dispose() }
     [IO.File]::WriteAllText((Join-Path $compiledDirectory 'weather-shader-source.sha256'), $shaderHash, [Text.Encoding]::ASCII)
+    $offline = Join-Path ([IO.Path]::GetDirectoryName($sourceFile)) 'Resources/OfflineWallpapers.hlsl'
+    $offlineBytes = [IO.File]::ReadAllBytes($offline)
+    foreach ($entry in @('WallpaperBasePS','WallpaperPaintPS','WallpaperBlurXPS','WallpaperBlurYPS','WallpaperCompositePS','WallpaperStarVS','WallpaperStarPS','WallpaperOverlayPS')) {
+        $profile = if ($entry.EndsWith('VS')) { 'vs_5_0' } else { 'ps_5_0' }
+        $receipt.stages += [SkybridgeWeatherBuild.Compiler]::Compile($offlineBytes, $offline, $entry, $profile, (Join-Path $compiledDirectory ($entry + '.cso')))
+    }
+    $offlineHash = (Get-FileHash -LiteralPath $offline -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText((Join-Path $compiledDirectory 'wallpaper-shader-source.sha256'), $offlineHash, [Text.Encoding]::ASCII)
+    $receipt.offlineShaderSha256 = $offlineHash
     $receipt.shaderSha256 = $shaderHash
     $receipt.status = 'passed'
     Write-Output 'Weather shaders: VSMain and PSMain passed native FXC with warnings as errors.'

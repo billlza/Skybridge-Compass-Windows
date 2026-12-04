@@ -26,7 +26,7 @@ public sealed partial class WeatherBackdropDX
         if (_ready && !ReferenceEquals(image, _backgroundImage)) CreateWallpaperTexture(image);
         _backgroundImage = image;
         _backgroundMode = mode;
-        RequestFrame();
+        RefreshScene();
     }
 
     private void CreateWallpaperTexture(WallpaperPixels? image)

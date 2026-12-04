@@ -169,7 +169,7 @@ public sealed partial class WeatherBackdropDX : UserControl
     private int _targetFramesPerSecond = 30;
     private double _lastPresentationSeconds = double.NegativeInfinity;
 
-    private bool ShouldAnimate => WeatherPresentationPolicy.ShouldAnimate(IsAnimationEnabled, _surfaceActive, _systemAnimationsEnabled);
+    private bool ShouldAnimate => WeatherPresentationPolicy.ShouldAnimateScene(IsAnimationEnabled, EffectiveBackground, _surfaceActive, _systemAnimationsEnabled);
 
     public void SetAnimationEnvironment(bool surfaceActive, bool systemAnimationsEnabled, int framesPerSecond)
     {
@@ -260,10 +260,10 @@ public sealed partial class WeatherBackdropDX : UserControl
     }
 
     private static void OnConditionChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
-        ((WeatherBackdropDX)sender).RequestFrame();
+        ((WeatherBackdropDX)sender).RefreshScene();
 
     private static void OnAnimationEnabledChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
-        ((WeatherBackdropDX)sender).RequestFrame();
+        ((WeatherBackdropDX)sender).RefreshScene();
 
     private void RequestFrame()
     {
@@ -313,6 +313,7 @@ public sealed partial class WeatherBackdropDX : UserControl
         }
 
         _clock.Reset();
+        Array.Clear(_themeEpochs);
         _lastPresentationSeconds = double.NegativeInfinity;
         _lastFrameSeconds = 0.0;
 
@@ -458,7 +459,7 @@ public sealed partial class WeatherBackdropDX : UserControl
         // 5. RTV descriptor heap + per-buffer RTVs.
         //    One RTV per back buffer plus one for the glass source (index BufferCount).
         _rtvHeap = _device.CreateDescriptorHeap(
-            new DescriptorHeapDescription(DescriptorHeapType.RenderTargetView, BufferCount + 1));
+            new DescriptorHeapDescription(DescriptorHeapType.RenderTargetView, SceneRtv + 3));
         _rtvDescriptorSize = _device.GetDescriptorHandleIncrementSize(DescriptorHeapType.RenderTargetView);
         CreateRenderTargetViews();
 
@@ -486,6 +487,8 @@ public sealed partial class WeatherBackdropDX : UserControl
             CreateGlassSource();
             CreateCloudDensityAtlas();
             CreateWallpaperTexture(_backgroundImage);
+            CreateOfflinePipeline();
+            CreateOfflineTargets();
             _shaderReady = true;
             RefreshGlassSurfaces();
         }
@@ -614,11 +617,16 @@ public sealed partial class WeatherBackdropDX : UserControl
     // Dispose() statement that followed it.
     private static byte[] LoadCompiledWeatherShader(string entryPoint)
     {
-        using var sourceHash = typeof(WeatherBackdropDX).Assembly.GetManifestResourceStream("Skybridge.Weather.Source.sha256")
+        bool offline = entryPoint.StartsWith("Wallpaper", StringComparison.Ordinal);
+        using var sourceHash = typeof(WeatherBackdropDX).Assembly.GetManifestResourceStream(offline ? "Skybridge.Weather.Offline.sha256" : "Skybridge.Weather.Source.sha256")
             ?? throw new InvalidDataException("The compiled weather shader source binding is missing.");
         using var reader = new StreamReader(sourceHash, System.Text.Encoding.ASCII);
         var expected = reader.ReadToEnd().Trim();
-        var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(WeatherHlsl)));
+        using var source = offline
+            ? typeof(WeatherBackdropDX).Assembly.GetManifestResourceStream("Skybridge.Weather.Offline.hlsl")
+                ?? throw new InvalidDataException("Missing offline wallpaper source.")
+            : new MemoryStream(System.Text.Encoding.ASCII.GetBytes(WeatherHlsl));
+        var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
         if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The compiled weather shader does not match the packaged source.");
         using var resource = typeof(WeatherBackdropDX).Assembly.GetManifestResourceStream("Skybridge.Weather." + entryPoint + ".cso")
@@ -656,7 +664,7 @@ public sealed partial class WeatherBackdropDX : UserControl
                 RootParameterType.ConstantBufferView, cbvDescriptor, ShaderVisibility.All);
             // Data-volatile: the table stays bound while pass 0 writes the glass source (pass 0 never
             // samples it; the barriers order the write before pass 1's reads).
-            var glassRange = new DescriptorRange1(DescriptorRangeType.ShaderResourceView, 3, 0, 0, 0, DescriptorRangeFlags.DataVolatile);
+            var glassRange = new DescriptorRange1(DescriptorRangeType.ShaderResourceView, 4, 0, 0, 0, DescriptorRangeFlags.DataVolatile);
             var glassParam = new RootParameter1(new RootDescriptorTable1(glassRange), ShaderVisibility.Pixel);
             var glassSampler = new StaticSamplerDescription(SamplerDescription.LinearClamp, ShaderVisibility.Pixel, 0, 0);
             var rsDesc = new RootSignatureDescription1(
@@ -693,7 +701,7 @@ public sealed partial class WeatherBackdropDX : UserControl
 
         // 5. Shader-visible heap for the glass-source and immutable cloud density SRVs.
         _srvHeap = _device.CreateDescriptorHeap(new DescriptorHeapDescription(
-            DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView, 3, DescriptorHeapFlags.ShaderVisible));
+            DescriptorHeapType.ConstantBufferViewShaderResourceViewUnorderedAccessView, SceneSrv + 3, DescriptorHeapFlags.ShaderVisible));
     }
 
     // Byte offset of a pass's constant slot for the frame that renders into the current back buffer.
@@ -717,7 +725,7 @@ public sealed partial class WeatherBackdropDX : UserControl
             ResolutionX = _width,
             ResolutionY = _height,
             Condition = WeatherPresentationPolicy.Condition(IsAnimationEnabled, Condition),
-            BackgroundMode = _backgroundMode == 0 && !IsAnimationEnabled ? 1 : _backgroundMode,
+            BackgroundMode = EffectiveBackground,
             WallpaperAspect = _backgroundImage is { } image ? (float)image.Width / image.Height : 1f,
             CloudQuality = _targetFramesPerSecond >= 60 ? 1f : 0.45f,
             PointerU = _pointerUV.X,
@@ -894,6 +902,14 @@ public sealed partial class WeatherBackdropDX : UserControl
     private void DisposeGraphicsPipeline()
     {
         RestoreGlassSurfaceBackings();
+        ReleaseOfflineTargets();
+        for (int i = 0; i < _offlinePsos.Length; i++)
+        {
+            _offlinePsos[i]?.Dispose();
+            _offlinePsos[i] = null;
+        }
+        _offlineRoot?.Dispose();
+        _offlineRoot = null;
         _pipelineState?.Dispose();
         _pipelineState = null;
 
@@ -993,14 +1009,15 @@ public sealed partial class WeatherBackdropDX : UserControl
             }
 
             UpdateConstantBuffer();
+            _commandList.SetDescriptorHeaps(_srvHeap);
+            _commandList.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+            DrawOfflineTheme((float)_clock.Elapsed.TotalSeconds);
 
             // Bindings shared by both passes, the glass-source table included (its range is
             // data-volatile, see CreateGraphicsPipeline).
             _commandList.SetGraphicsRootSignature(_rootSignature);
             _commandList.SetPipelineState(_pipelineState);
-            _commandList.SetDescriptorHeaps(_srvHeap);
             _commandList.SetGraphicsRootDescriptorTable(1, _srvHeap.GetGPUDescriptorHandleForHeapStart());
-            _commandList.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
 
             RenderGlassSource();   // pass 0, before the back buffer is touched
         }
@@ -1191,6 +1208,7 @@ public sealed partial class WeatherBackdropDX : UserControl
         if (_shaderReady)
         {
             CreateGlassSource();
+            CreateOfflineTargets();
         }
         _backBufferIndex = _swapChain.CurrentBackBufferIndex;
 
@@ -1214,8 +1232,8 @@ public sealed partial class WeatherBackdropDX : UserControl
 
         float sx = _scaleX <= 0f ? 1f : _scaleX;
         float sy = _scaleY <= 0f ? 1f : _scaleY;
-        float fx = 1f / (sx * RenderScale);
-        float fy = 1f / (sy * RenderScale);
+        float fx = 1f / (sx * BackBufferScale);
+        float fy = 1f / (sy * BackBufferScale);
         var transform = new Matrix3x2(fx, 0f, 0f, fy, 0f, 0f);
         // Vortice maps the DXGI Get/SetMatrixTransform pair to a property.
         _swapChain2.MatrixTransform = transform;
@@ -1241,8 +1259,8 @@ public sealed partial class WeatherBackdropDX : UserControl
         // Physical pixels covering the FULL panel, then reduced by RenderScale. The composition
         // swap chain (Scaling.Stretch) + MatrixTransform stretches this smaller buffer back over
         // the full panel DIP rect (see ApplyDpiTransform).
-        double w = dipWidth * _scaleX * RenderScale;
-        double h = dipHeight * _scaleY * RenderScale;
+        double w = dipWidth * _scaleX * BackBufferScale;
+        double h = dipHeight * _scaleY * BackBufferScale;
 
         // Clamp to >= 1 so a valid (>0 DIP) panel never produces a 0-size buffer after the
         // RenderScale multiply rounds a thin sliver down; 0 only when the panel is truly unsized.
@@ -1278,6 +1296,7 @@ public sealed partial class WeatherBackdropDX : UserControl
         }
 
         _clock.Reset();
+        Array.Clear(_themeEpochs);
 
         ReleaseRenderTargetViews();
         ReleaseGlassSource();
@@ -2336,7 +2355,7 @@ float4 finishFrame(float3 col, float2 uv, float frost)
     col = pow(saturate(col), 1.0 / 2.2);
     float2 vd = uv - 0.5;
     float vig = smoothstep(1.05, 0.45, length(vd) * 1.25);
-    col *= lerp(0.92, 1.0, vig);
+    if (condition >= 0 || backgroundMode == 5) col *= lerp(0.92, 1.0, vig);
     col += (hash21(uv * resolution) - 0.5) * GLASS_GRAIN * frost;
     return float4(col, 1.0);
 }
@@ -2362,6 +2381,7 @@ float3 wetGlassColor(float3 color, float2 uv, int panelIndex)
 }
 
 Texture2D wallpaperTexture : register(t2);
+Texture2D offlineScene : register(t3);
 
 // Sample the selected wallpaper inside the existing atmospheric and glass passes.
 float3 wallpaperLinear(float2 uv)
@@ -2376,17 +2396,7 @@ float3 wallpaperLinear(float2 uv)
     }
     else
     {
-    float3 color = lerp(float3(0.05, 0.05, 0.15), float3(0.15, 0.10, 0.25), saturate(uv.y));
-    if (backgroundMode == 2) color = lerp(float3(0.02, 0.02, 0.10), float3(0.08, 0.05, 0.20), saturate(uv.y));
-    if (backgroundMode == 3)
-    {
-        color = lerp(float3(0.05, 0.10, 0.18), float3(0.12, 0.20, 0.28), saturate(uv.y));
-        float curtain = 0.27 + 0.09 * sin(uv.x * 6.0 + time * 0.04) + 0.035 * sin(uv.x * 15.0 - time * 0.025);
-        color += float3(0.03, 0.42, 0.24) * exp(-abs(uv.y - curtain) * 28.0) * smoothstep(0.0, 0.25, uv.x);
-    }
-    if (backgroundMode == 4) color = lerp(float3(0.11, 0.15, 0.32), float3(0.22, 0.30, 0.50), saturate(uv.y));
-    backgroundLight = pow(saturate(color), 2.2);
-    if (backgroundMode == 1 || backgroundMode == 2) backgroundLight += starfield(uv) * (backgroundMode == 2 ? 0.8 : 0.55);
+        backgroundLight = pow(saturate(offlineScene.SampleLevel(glassSampler, uv, 0).rgb), 2.2);
     }
     return backgroundLight;
 }

@@ -14,12 +14,12 @@ public sealed class DesktopViewportPanel : Panel
     private readonly ScaleTransform _transform = new();
     public static readonly DependencyProperty DiscoveryStrokeProperty = DependencyProperty.Register(
         nameof(DiscoveryStroke), typeof(double), typeof(DesktopViewportPanel), new PropertyMetadata(1.65d));
-    public static readonly DependencyProperty DiscoveryViewfinderStrokeProperty = DependencyProperty.Register(
-        nameof(DiscoveryViewfinderStroke), typeof(double), typeof(DesktopViewportPanel), new PropertyMetadata(1.65d));
+    public static readonly DependencyProperty DiscoveryOutlineStrokeProperty = DependencyProperty.Register(
+        nameof(DiscoveryOutlineStroke), typeof(double), typeof(DesktopViewportPanel), new PropertyMetadata(1.65d));
 
     public double ContentScale => _transform.ScaleX;
     public double DiscoveryStroke => (double)GetValue(DiscoveryStrokeProperty);
-    public double DiscoveryViewfinderStroke => (double)GetValue(DiscoveryViewfinderStrokeProperty);
+    public double DiscoveryOutlineStroke => (double)GetValue(DiscoveryOutlineStrokeProperty);
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -31,10 +31,10 @@ public sealed class DesktopViewportPanel : Panel
         double pixelsPerUnit = (XamlRoot?.RasterizationScale ?? 1) * scale;
         double stroke = Math.Max(1.65, 2d / pixelsPerUnit);
         if (DiscoveryStroke != stroke) SetValue(DiscoveryStrokeProperty, stroke);
-        // The four isolated scan corners are filtered once more when the compact viewport
-        // is composited. Keep their stroke optically stable without filling the QR cells.
+        // The isolated scan corners and the short account-card strokes are filtered once more when the compact viewport
+        // is composited. Keep their strokes optically stable without filling the QR cells.
         double viewfinder = Math.Max(1.65, 2d / (pixelsPerUnit * scale));
-        if (DiscoveryViewfinderStroke != viewfinder) SetValue(DiscoveryViewfinderStrokeProperty, viewfinder);
+        if (DiscoveryOutlineStroke != viewfinder) SetValue(DiscoveryOutlineStrokeProperty, viewfinder);
         _transform.ScaleX = scale;
         _transform.ScaleY = scale;
         if (!ReferenceEquals(child.RenderTransform, _transform)) child.RenderTransform = _transform;
