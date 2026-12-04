@@ -113,7 +113,7 @@ float4 fluid(float2 p)
         float4 b=blob[i];
         float2 center=(.5+.4*float2(sin(seconds*b.w+b.x),cos(seconds*b.w*.8+b.y)))*points;
         float coverage=ellipse(p,center,.5*min(points.x,points.y)*b.z);
-        outColor=lerp(outColor,float4(ink[i],1),coverage);
+        outColor=lerp(outColor,float4(canvasColor(ink[i]),1),coverage);
     }
     return outColor;
 }
@@ -173,9 +173,7 @@ float4 WallpaperBlurYPS(Full f) : SV_TARGET { return convolve(f.uv,float2(0,1));
 float4 WallpaperCompositePS(Full f) : SV_TARGET
 {
     float opacity=theme==1 ? (layer==0?.4:.5) : theme==2 ? .7 : theme==3 ? (layer==0?.7:layer==1?.5:.4) : .8;
-    float4 c=paint.SampleLevel(linearClamp,f.uv,0);
-    if (theme==4 && c.a>0) c.rgb=canvasColor(saturate(c.rgb/c.a))*c.a;
-    return c*opacity;
+    return paint.SampleLevel(linearClamp,f.uv,0)*opacity;
 }
 struct Star { float4 pos:SV_POSITION; float2 offset:TEXCOORD0; nointerpolation float radius:TEXCOORD1; nointerpolation float4 ink:COLOR0; };
 Star WallpaperStarVS(uint vertex:SV_VertexID,uint instance:SV_InstanceID)
