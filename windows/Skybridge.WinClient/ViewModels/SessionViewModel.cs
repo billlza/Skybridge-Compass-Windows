@@ -668,6 +668,18 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         FileTransferActions = collections.FileTransferActions;
         RemoteDesktopHeaderActions = collections.RemoteDesktopHeaderActions;
         RemoteDesktopActions = collections.RemoteDesktopActions;
+        DeviceDiscoveryScanActions.CollectionChanged += (_, _) => UpdateVisibleScanActions();
+        FileTransferActions.CollectionChanged += (_, _) =>
+        {
+            ProjectActions(FileSelectionActions, FileTransferActions, action => action.Key is "SelectFiles" or "SelectFolder");
+            ProjectActions(FileSharingActions, FileTransferActions, action => action.Key == "GenerateQr");
+        };
+        RemoteDesktopActions.CollectionChanged += (_, _) =>
+        {
+            ProjectActions(RemoteConnectionActions, RemoteDesktopActions, action => action.Key is "RecommendedConnect" or "AdvancedConnect");
+            ProjectActions(RemoteNewConnectionActions, RemoteDesktopActions, action => action.Key == "RecommendedConnect");
+            ProjectActions(RemoteSessionActions, RemoteDesktopActions, action => action.Key is not ("RecommendedConnect" or "AdvancedConnect"));
+        };
         QuantumDiagnosticsHeaderActions = collections.QuantumDiagnosticsHeaderActions;
         SettingsHeaderActions = collections.SettingsHeaderActions;
         SettingsToolbarActions = collections.SettingsToolbarActions;
@@ -924,6 +936,21 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     public ObservableCollection<WorkspaceActionItemView> RemoteDesktopHeaderActions { get; }
 
     public ObservableCollection<WorkspaceActionItemView> RemoteDesktopActions { get; }
+
+    public ObservableCollection<WorkspaceActionItemView> VisibleScanActions { get; } = new();
+    public ObservableCollection<WorkspaceActionItemView> FileSelectionActions { get; } = new();
+    public ObservableCollection<WorkspaceActionItemView> FileSharingActions { get; } = new();
+    public ObservableCollection<WorkspaceActionItemView> RemoteConnectionActions { get; } = new();
+    public ObservableCollection<WorkspaceActionItemView> RemoteNewConnectionActions { get; } = new();
+    public ObservableCollection<WorkspaceActionItemView> RemoteSessionActions { get; } = new();
+
+    private static void ProjectActions(ObservableCollection<WorkspaceActionItemView> target,
+        IEnumerable<WorkspaceActionItemView> source, Func<WorkspaceActionItemView, bool> include) =>
+        WorkspaceCollectionProjector.Replace(target, source.Where(include), action => action);
+
+    private void UpdateVisibleScanActions() => ProjectActions(VisibleScanActions, DeviceDiscoveryScanActions,
+        action => action.Key != (IsDiscoveryScanning ? "StartScan" : "StopScan"));
+
 
     public ObservableCollection<WorkspaceActionItemView> QuantumDiagnosticsHeaderActions { get; }
 
@@ -2075,7 +2102,10 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     public bool IsDiscoveryScanning
     {
         get => _isDiscoveryScanning;
-        private set => SetField(ref _isDiscoveryScanning, value);
+        private set
+        {
+            if (SetField(ref _isDiscoveryScanning, value)) UpdateVisibleScanActions();
+        }
     }
 
     public bool IsDiscoveryCompatibilityModeEnabled

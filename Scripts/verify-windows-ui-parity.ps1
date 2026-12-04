@@ -1006,7 +1006,7 @@ foreach ($binding in @(
     "ConnectionPreflightStatus",
     "ConnectionPreflightFacts",
     "DeviceDiscoveryPrimaryActions",
-    "DeviceDiscoveryScanActions",
+    "VisibleScanActions",
     "CrossNetworkQrActions",
     "CrossNetworkCodePrimaryActions",
     "CrossNetworkCodeConnectActions",
@@ -1029,7 +1029,7 @@ foreach ($binding in @(
     "UsbDevices",
     "IsUsbManagementSelected",
     "FileTransferHeaderActions",
-    "FileTransferActions",
+    "FileSelectionActions",
     "FileTransferStatus",
     "FileTransferQueue",
     "FileTransferHistory",
@@ -1040,7 +1040,7 @@ foreach ($binding in @(
     "IsFileTransferTransferTabSelected",
     "IsFileTransferHistoryTabSelected",
     "RemoteDesktopHeaderActions",
-    "RemoteDesktopActions",
+    "RemoteConnectionActions",
     "RemoteDesktopStatus",
     "RemoteDesktopSessions",
     "RemoteDesktopControlFacts",
@@ -1196,13 +1196,11 @@ Assert-True -Condition (-not $mainWindow.Contains("<ListView.ItemTemplate>")) -M
 
 foreach ($actionBinding in @(
     "DeviceDiscoveryPrimaryActions",
-    "DeviceDiscoveryScanActions",
     "CrossNetworkQrActions",
     "CrossNetworkCodePrimaryActions",
     "UsbManagementHeaderActions",
     "FileTransferHeaderActions",
     "RemoteDesktopHeaderActions",
-    "RemoteDesktopActions",
     "QuantumDiagnosticsHeaderActions",
     "SystemMonitorHeaderActions",
     "SystemMonitorActions",
@@ -1214,7 +1212,10 @@ foreach ($actionBinding in @(
 }
 
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "CrossNetworkCodeConnectActions" -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonWithDetailTemplate"
-Assert-ActionItemsControlResources -Text $mainWindow -Binding "FileTransferActions" -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
+foreach ($actions in @("VisibleScanActions","FileSelectionActions","FileSharingActions","RemoteConnectionActions","RemoteNewConnectionActions","RemoteSessionActions")) {
+    Assert-ActionItemsControlResources -Text $mainWindow -Binding $actions -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "DesktopWorkspaceActionTemplate"
+}
+Assert-ActionItemsControlResources -Text $mainWindow -Binding "FileSelectionActions" -ItemsPanel "DesktopVerticalItemsPanel" -ItemTemplate "DesktopWorkspaceActionTemplate"
 Assert-ActionItemsControlResources -Text $mainWindow -Binding "SessionControlActions" -ItemsPanel "SessionWorkspaceActionItemsPanel" -ItemTemplate "WorkspaceActionButtonTemplate"
 
 foreach ($automationSignal in @(
@@ -3609,9 +3610,11 @@ Assert-True -Condition (-not $sessionViewModel.Contains("!string.IsNullOrWhiteSp
 
 Assert-Ordered -Text $mainWindow -Context "Device Discovery action order" -Needles @(
     'Visibility="{Binding IsDeviceDiscoverySelected',
+    'IsOn="{Binding IsDiscoveryCompatibilityModeEnabled, Mode=TwoWay}"',
+    'AutomationProperties.AutomationId="Skybridge.Discovery.ScanToolbar"',
+    'ItemsSource="{Binding VisibleScanActions}"',
+    'AutomationProperties.AutomationId="Skybridge.Discovery.ThisDevice"',
     'ItemsSource="{Binding DeviceDiscoveryPrimaryActions}"',
-    'Content="Compatibility Mode"',
-    'ItemsSource="{Binding DeviceDiscoveryScanActions}"',
     'PlaceholderText="Search devices"',
     'x:Uid="ManualConnectionHostLabel" Text="Manual Host / IP"',
     'x:Uid="ManualConnectionPortLabel" Text="Port"',
@@ -3691,10 +3694,12 @@ Assert-Ordered -Text $workspaceActionCatalog -Context "USB Management header act
 
 Assert-Ordered -Text $mainWindow -Context "File Transfer action order" -Needles @(
     'Visibility="{Binding IsFileTransferSelected',
-    'ItemsSource="{Binding FileTransferHeaderActions}"',
-    'ItemsSource="{Binding FileTransferActions}"',
+    'ItemsSource="{Binding FileSelectionActions}"',
+    'AutomationProperties.AutomationId="Skybridge.FileTransfer.Recipient"',
     'x:Uid="FileTransferQueueHeader" Text="Transfer Queue"',
     'x:Uid="FileTransferHistoryHeader" Text="Transfer History"',
+    'ItemsSource="{Binding FileTransferHeaderActions}"',
+    'ItemsSource="{Binding FileSharingActions}"',
     'x:Uid="FileTransferSecurityHeader" Text="File Transfer Security"'
 )
 
@@ -3722,8 +3727,10 @@ Assert-Ordered -Text $workspaceActionCatalog -Context "File Transfer action cata
 Assert-Ordered -Text $mainWindow -Context "Remote Desktop action order" -Needles @(
     'Visibility="{Binding IsRemoteDesktopSelected',
     'x:Uid="RemoteDesktopActiveSessionsHeader" Text="Active Sessions"',
+    'ItemsSource="{Binding RemoteNewConnectionActions}"',
+    'ItemsSource="{Binding RemoteConnectionActions}"',
     'ItemsSource="{Binding RemoteDesktopHeaderActions}"',
-    'ItemsSource="{Binding RemoteDesktopActions}"'
+    'ItemsSource="{Binding RemoteSessionActions}"'
 )
 
 Assert-Ordered -Text $workspaceActionCatalog -Context "Remote Desktop header action catalog order" -Needles @(

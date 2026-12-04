@@ -71,6 +71,15 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
             $controls.active='Skybridge.RemoteDesktop.PrimaryHeading'; $controls.preview='Skybridge.RemoteDesktop.PreviewHeading'
         }
     }
+    if ($Scene -eq 'devices') {
+        $controls.scanTitle='Skybridge.Discovery.ScanHeading'
+        $controls.myDevice='Skybridge.Discovery.ThisDeviceHeading'
+    } elseif ($Scene -eq 'transfers') {
+        $controls.statusHeading='Skybridge.FileTransfer.StatusHeading'
+        $controls.recipientHeading='Skybridge.FileTransfer.RecipientHeading'
+    } elseif ($Scene -eq 'remote') {
+        $controls.emptyHeading='Skybridge.RemoteDesktop.EmptyHeading'
+    }
     $selected = -1
     $bounds = [ordered]@{}
     if ($Feature -eq 'Settings') {
@@ -118,6 +127,23 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
     Assert-True ($shot.width -eq [int]$frame.Width -and $shot.height -eq [int]$frame.Height) "Frame dimensions differ for $Scene."
     $appearance = Find-ByAutomationId -Root $Window -AutomationId 'WorkspaceAction.TopBarActions.Theme'
     $observation = [ordered]@{scene=$Scene;feature=$Feature;selectedCategory=$selected;dpi=$dpi;frame=@($shot.width,$shot.height);bounds=$bounds;rail=$railStatus;theme=$appearance.Current.ItemStatus;sha256=(Get-FileHash $path).Hash.ToLowerInvariant()}
+    $groups = switch ($Scene) {
+        'devices'   { 'Skybridge.Discovery.ScanToolbar' }
+        'transfers' { 'Skybridge.FileTransfer.DropPickers'; 'Skybridge.FileTransfer.QuickPickers' }
+        'remote'    { 'Skybridge.RemoteDesktop.SessionChoices'; 'Skybridge.RemoteDesktop.PreviewChoices' }
+    }
+    if ($groups) {
+        $observation.actionRows = [ordered]@{}
+        $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+        foreach ($group in $groups) {
+            $hostRow = Find-ByAutomationId -Root $Window -AutomationId $group
+            Assert-True ($null -ne $hostRow) "Missing workspace action group $group"
+            $buttons = $hostRow.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
+            $observation.actionRows[$group] = @($buttons | Where-Object { $_.Current.AutomationId -like 'WorkspaceAction.*' } | ForEach-Object {
+                @{id=$_.Current.AutomationId; named=![string]::IsNullOrWhiteSpace($_.Current.Name); rect=@(Get-Rect $_ $frame ($dpi/96.0))}
+            })
+        }
+    }
     $observation | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Folder "$Scene.json")
     Write-Host "Captured $Scene; missing landmarks [$($missing -join ',')]; glass '$railStatus'."
 }

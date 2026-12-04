@@ -161,6 +161,16 @@
         <Setter Property="CornerRadius" Value="12" />
     </Style>
 
+    <Style x:Key="DesktopWorkspaceQuietAction" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource SkyBridgeShellSurfaceFillBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource SkyBridgeTextPrimaryBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style x:Key="DesktopWorkspacePrimaryAction" TargetType="Button" BasedOn="{StaticResource DesktopWorkspaceQuietAction}">
+        <Setter Property="Background" Value="{StaticResource SkyBridgeFileBlueBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+    </Style>
+
     <Style x:Key="GlassCard" TargetType="Border">
         <Setter Property="local:WeatherGlassSurface.IsEnabled" Value="True" />
         <Setter Property="Background" Value="{StaticResource SkyBridgeCardFillBrush}" />

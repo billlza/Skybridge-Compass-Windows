@@ -476,17 +476,20 @@ Assert-Ordered -Text $mainWindow -Context "MainWindow global shell anchor order"
 
 Assert-Ordered -Text $mainWindow -Context "MainWindow action binding order" -Needles @(
     'ItemsSource="{Binding DashboardQuickActions}"',
+    'ItemsSource="{Binding VisibleScanActions}"',
     'ItemsSource="{Binding DeviceDiscoveryPrimaryActions}"',
-    'ItemsSource="{Binding DeviceDiscoveryScanActions}"',
     'ItemsSource="{Binding DeviceDiscoveryManualConnectFinalActions}"',
     'ItemsSource="{Binding CrossNetworkQrActions}"',
     'ItemsSource="{Binding CrossNetworkCodePrimaryActions}"',
     'ItemsSource="{Binding CrossNetworkCodeConnectActions}"',
     'ItemsSource="{Binding UsbManagementHeaderActions}"',
+    'ItemsSource="{Binding FileSelectionActions}"',
     'ItemsSource="{Binding FileTransferHeaderActions}"',
-    'ItemsSource="{Binding FileTransferActions}"',
+    'ItemsSource="{Binding FileSharingActions}"',
+    'ItemsSource="{Binding RemoteNewConnectionActions}"',
+    'ItemsSource="{Binding RemoteConnectionActions}"',
     'ItemsSource="{Binding RemoteDesktopHeaderActions}"',
-    'ItemsSource="{Binding RemoteDesktopActions}"',
+    'ItemsSource="{Binding RemoteSessionActions}"',
     'ItemsSource="{Binding SystemMonitorHeaderActions}"',
     'ItemsSource="{Binding SystemMonitorActions}"',
     'ItemsSource="{Binding QuantumDiagnosticsHeaderActions}"',
@@ -631,6 +634,15 @@ Assert-True -Condition ($stop.GetAttribute("Click") -eq "OnEndCodeSessionClicked
     $stop.ParentNode.OuterXml.Contains('ItemsSource="{Binding CrossNetworkCodePrimaryActions}"') -and
     $stop.ParentNode.OuterXml.Contains('ItemsSource="{Binding CrossNetworkCodeConnectActions}"')) -Message "The localized stop operation must belong to the live code panel."
 [void]$stop.ParentNode.RemoveChild($stop)
+$labeledTemplate = $actionTemplateDocument.SelectSingleNode("//*[local-name()='DataTemplate' and @*[local-name()='Key']='DesktopWorkspaceActionTemplate']")
+$labeledButtons = @($labeledTemplate.SelectNodes(".//*[local-name()='Button']"))
+Assert-True ($labeledButtons.Count -eq 1) "The shared workspace action must be a single native button."
+$action = $labeledButtons[0]
+Assert-True ($action.GetAttribute('Command') -eq '{Binding Command}' -and $action.GetAttribute('IsEnabled') -eq '{Binding IsEnabled}' -and
+    $action.GetAttribute('AutomationProperties.AutomationId') -eq '{Binding AutomationId}' -and
+    $action.GetAttribute('AutomationProperties.Name') -eq '{Binding Converter={StaticResource DesktopActionPresentation}}' -and
+    $action.SelectSingleNode("./*[local-name()='TextBlock']").GetAttribute('Text') -eq $action.GetAttribute('AutomationProperties.Name')) "The clickable label, command gate and accessibility name must belong to the same button."
+[void]$action.ParentNode.RemoveChild($action)
 Assert-Count -Text $actionTemplateDocument.OuterXml -Pattern '<Button\b' -ExpectedCount 5 -Message "MainWindow must retain three shared action templates and two weather refresh buttons without extra sidebar/session controls."
 
 Assert-Ordered -Text $mainWindow -Context "MainWindow shared action template usage" -Needles @(

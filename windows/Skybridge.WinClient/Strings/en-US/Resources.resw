@@ -2082,4 +2082,25 @@
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>The graphics driver could not enumerate physical adapters</value></data>
   <data name="SidebarHide" xml:space="preserve"><value>Hide sidebar</value></data>
   <data name="SidebarShow" xml:space="preserve"><value>Show sidebar</value></data>
+  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>Extended search · 15 s</value></data>
+  <data name="DesktopActionManualConnect" xml:space="preserve"><value>Manual connection</value></data>
+  <data name="DesktopActionStartScan" xml:space="preserve"><value>Start scanning</value></data>
+  <data name="DesktopActionStopScan" xml:space="preserve"><value>Stop scanning</value></data>
+  <data name="DesktopActionRefresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="DesktopActionSelectFiles" xml:space="preserve"><value>Choose files</value></data>
+  <data name="DesktopActionSelectFolder" xml:space="preserve"><value>Choose from folder</value></data>
+  <data name="DesktopActionGenerateQr" xml:space="preserve"><value>Share via QR code</value></data>
+  <data name="DesktopActionRecommendedConnect" xml:space="preserve"><value>Connect from discovery</value></data>
+  <data name="DesktopActionAdvancedConnect" xml:space="preserve"><value>Advanced connection</value></data>
+  <data name="DesktopActionPerformanceOverlay" xml:space="preserve"><value>Performance</value></data>
+  <data name="DesktopActionQuality" xml:space="preserve"><value>Quality</value></data>
+  <data name="DesktopActionSettings" xml:space="preserve"><value>Settings</value></data>
+  <data name="DesktopActionFullScreen" xml:space="preserve"><value>Full screen</value></data>
+  <data name="DesktopActionDisconnectSession" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="DiscoveryThisDeviceHeading.Text" xml:space="preserve"><value>My device</value></data>
+  <data name="DiscoveryCompatibilitySwitch.OnContent" xml:space="preserve"><value>Compatibility</value></data>
+  <data name="DiscoveryCompatibilitySwitch.OffContent" xml:space="preserve"><value>Compatibility</value></data>
+  <data name="FileRecipientHeading.Text" xml:space="preserve"><value>Receiving device</value></data>
+  <data name="FileConnectionOptions.Header" xml:space="preserve"><value>Connection and sharing</value></data>
+  <data name="RemoteSessionCommands.Header" xml:space="preserve"><value>Session controls</value></data>
 </root>

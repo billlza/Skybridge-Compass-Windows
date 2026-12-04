@@ -177,6 +177,17 @@
                     Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
             </Grid>
         </DataTemplate>
+        <conv:DesktopActionPresentationConverter x:Key="DesktopActionPresentation" />
+        <ItemsPanelTemplate x:Key="DesktopVerticalItemsPanel"><StackPanel Spacing="6" /></ItemsPanelTemplate>
+        <DataTemplate x:Key="DesktopWorkspaceActionTemplate">
+            <Button AutomationProperties.AutomationId="{Binding AutomationId}"
+                    AutomationProperties.Name="{Binding Converter={StaticResource DesktopActionPresentation}}"
+                    Command="{Binding Command}" IsEnabled="{Binding IsEnabled}"
+                    Style="{Binding Key, Converter={StaticResource DesktopActionPresentation}, ConverterParameter=Style}"
+                    Padding="10,3" MinWidth="0" MinHeight="26" CornerRadius="12">
+                <TextBlock Text="{Binding Converter={StaticResource DesktopActionPresentation}}" TextTrimming="CharacterEllipsis" FontSize="12" />
+            </Button>
+        </DataTemplate>
         <DataTemplate x:Key="WorkspaceActionButtonTemplate">
             <Button
                 AutomationProperties.AutomationId="{Binding AutomationId}"
@@ -2190,52 +2201,6 @@
 
                     <Border Padding="0" Visibility="{Binding IsDeviceDiscoverySelected, Converter={StaticResource BoolToVisibilityConverter}}" BorderThickness="0">
                         <StackPanel Spacing="14">
-                            <Grid ColumnSpacing="16" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="4">
-                                    <TextBlock x:Uid="DashboardDeviceDiscoveryPanelTitle" Text="Device Discovery" FontSize="18" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding DiscoveryStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <!-- Live discovered-peer count badge (Mac "discovery.onlineDevices(n)").
-                                     Bound to DiscoveredPeerCount (change-notified via
-                                     WorkspaceCountNotifier). -->
-                                <Border Grid.Column="1" Style="{StaticResource Badge}" VerticalAlignment="Center" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <FontIcon Glyph="&#xE772;" FontSize="12" Foreground="{StaticResource SkyBridgeAccentSecondaryBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding DiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Border>
-                                <ItemsControl
-                                    Grid.Column="2"
-                                    ItemsSource="{Binding DeviceDiscoveryPrimaryActions}"
-                                    Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                    ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
-                                    VerticalAlignment="Center" />
-                            </Grid>
-
-                            <Expander x:Uid="AudioReceiveExpander" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" Header="Audio reception" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                                <StackPanel Spacing="10">
-                                    <TextBlock x:Uid="AudioReceiveDescription" Text="Play audio from authenticated connected devices through an output you choose. Each request needs your approval." TextWrapping="Wrap" />
-                                    <ComboBox x:Name="AudioNetworkPicker" x:Uid="AudioNetworkPicker" PlaceholderText="Choose a local network" HorizontalAlignment="Stretch"
-                                              SelectionChanged="OnAudioOutputChanged" AutomationProperties.AutomationId="Skybridge.Audio.Network" />
-                                    <ComboBox x:Name="AudioOutputPicker" x:Uid="AudioOutputPicker" PlaceholderText="Choose an audio output" HorizontalAlignment="Stretch"
-                                              SelectionChanged="OnAudioOutputChanged" AutomationProperties.AutomationId="Skybridge.Audio.Output" />
-                                    <CommandBar DefaultLabelPosition="Right" HorizontalAlignment="Left">
-                                        <AppBarButton x:Name="AudioOutputRefresh" x:Uid="AudioOutputRefresh" Icon="Refresh" Label="Refresh outputs" Click="OnAudioOutputsRefresh" AutomationProperties.AutomationId="Skybridge.Audio.RefreshOutputs" />
-                                        <AppBarButton x:Name="AudioReceiveStart" x:Uid="AudioReceiveStart" Icon="Play" Label="Enable reception" Click="OnAudioReceiveStart" AutomationProperties.AutomationId="Skybridge.Audio.EnableReception" />
-                                        <AppBarButton x:Name="AudioReceiveStop" x:Uid="AudioReceiveStop" Icon="Stop" Label="Stop reception" Click="OnAudioReceiveStop" AutomationProperties.AutomationId="Skybridge.Audio.StopReception" />
-                                        <AppBarButton x:Name="AudioConnectionCopy" x:Uid="AudioConnectionCopy" Icon="Copy" Label="Copy connection info" Click="OnAudioConnectionCopy" AutomationProperties.AutomationId="Skybridge.Audio.CopyConnectionInfo" />
-                                    </CommandBar>
-                                    <InfoBar x:Name="AudioReceiveStatus" IsOpen="True" IsClosable="False" AutomationProperties.AutomationId="Skybridge.Audio.ReceiveStatus" />
-                                </StackPanel>
-                            </Expander>
-
-                            <!-- Five native mode buttons, matching the Mac discovery entry order. -->
 
                             <local:AccountDevicesView x:Name="AccountDevicesDiscovery"
                                 Visibility="{Binding IsDiscoveryAccountDevicesModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" />
@@ -2246,7 +2211,7 @@
                                  card r12, 1px stroke). Orientation card for the local-scan surface.
                                  Visible only when the Local Scan mode tab is selected (Mac
                                  connectionMode = .localScan body swap). -->
-                            <Border Style="{StaticResource GlassCard}"
+                            <Border Style="{StaticResource GlassCard}" Margin="20,0" AutomationProperties.AutomationId="Skybridge.Discovery.ScanBanner"
                                 BorderBrush="{StaticResource SkyBridgeCardStrokeBrush}"
                                 BorderThickness="1"
                                 CornerRadius="12"
@@ -2257,9 +2222,9 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE701;" FontSize="26" Foreground="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Center" />
+                                    <ContentPresenter Content="{Binding ElementName=DesktopViewport, Path=DiscoveryStroke}" ContentTemplate="{StaticResource DiscoveryNearbyGlyph}" Width="44" HorizontalContentAlignment="Center" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                                        <TextBlock x:Uid="DiscoveryLocalScanBannerTitle" Text="LAN Device Discovery" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                        <TextBlock AutomationProperties.AutomationId="Skybridge.Discovery.ScanHeading" x:Uid="DiscoveryLocalScanBannerTitle" Text="LAN Device Discovery" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                                         <TextBlock x:Uid="DiscoveryLocalScanBannerBody" Text="Devices broadcasting via DNS-SD on the same network appear below." FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Grid>
@@ -2289,90 +2254,35 @@
                                 </Grid>
                             </Border>
 
-                            <StackPanel Spacing="16" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <Grid ColumnSpacing="12" RowSpacing="10">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <CheckBox
-                                    x:Uid="DiscoveryCompatibilityModeCheckBox"
-                                    Content="Compatibility Mode"
-                                    IsChecked="{Binding IsDiscoveryCompatibilityModeEnabled, Mode=TwoWay}"
-                                    VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                                    <ItemsControl
-                                        ItemsSource="{Binding DeviceDiscoveryScanActions}"
-                                        ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                        ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
-                                    <!-- Scanning spinner (Mac scanToolbar ProgressView "扫描中…"):
-                                         active+visible only while the real IsDiscoveryScanning flag
-                                         is set (the same flag that gates Start/Stop). -->
-                                    <ProgressRing
-                                        Width="18"
-                                        Height="18"
-                                        VerticalAlignment="Center"
-                                        IsActive="{Binding IsDiscoveryScanning}"
-                                        Visibility="{Binding IsDiscoveryScanning, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <TextBlock Text="{Binding ExtendedSearchCountdown}" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <!-- ===================================================================
-                                     Labeled scan-toolbar legend — gives the icon-only scan buttons the
-                                     Mac's clear LABELED row (Mac scanToolbar: 扩展搜索 15s / 手动连接 /
-                                     停止扫描·开始扫描 / refresh, all carry visible text). The buttons
-                                     themselves are gate-locked to the compact icon-only
-                                     WorkspaceActionButtonTemplate (Scripts/verify-windows-ui-parity.ps1
-                                     pins DeviceDiscoveryScanActions to that shared template + the
-                                     HorizontalWorkspaceActionItemsPanel), and the template is shared by
-                                     ~19 other action surfaces that intentionally stay compact — so the
-                                     labels are surfaced here as a NON-INTERACTIVE legend (FontIcon +
-                                     TextBlock pairs, ZERO button elements) directly beneath the icons,
-                                     in the exact left-to-right order of DeviceDiscoveryScanActions
-                                     (Extended Search / Manual Connect / Start Scan / Stop Scan /
-                                     Refresh). Each glyph matches its button's glyph so the mapping is
-                                     unambiguous. Adds no button element; the gated button count is unchanged. -->
-                                <StackPanel
-                                    Grid.Row="1"
-                                    Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Spacing="14"
-                                    VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon Glyph="&#xE7B3;" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Uid="DiscoveryScanLegendExtendedSearch" Text="Extended Search" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
+                            <StackPanel Spacing="16" Margin="20,0" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Border Style="{StaticResource GlassCard}" Padding="12,6" CornerRadius="8">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <ProgressRing Width="16" Height="16" IsActive="{Binding IsDiscoveryScanning}" Visibility="{Binding IsDiscoveryScanning, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                            <TextBlock Text="{Binding ExtendedSearchCountdown}" Visibility="{Binding ExtendedSearchCountdown, Converter={StaticResource CountToVisibilityConverter}}" FontSize="12" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding DiscoveryBrowserStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="1" x:Uid="DiscoveryCompatibilitySwitch" OffContent="Compatibility Mode" OnContent="Compatibility Mode"
+                                                      IsOn="{Binding IsDiscoveryCompatibilityModeEnabled, Mode=TwoWay}" MinWidth="0" VerticalAlignment="Center" />
+                                        <ItemsControl Grid.Column="2" AutomationProperties.AutomationId="Skybridge.Discovery.ScanToolbar" ItemsSource="{Binding VisibleScanActions}" VerticalAlignment="Center"
+                                                      ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}" ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                    </Grid>
+                                </Border>
+                                <Border Style="{StaticResource GlassCard}" Padding="16" CornerRadius="12" AutomationProperties.AutomationId="Skybridge.Discovery.ThisDevice">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock AutomationProperties.AutomationId="Skybridge.Discovery.ThisDeviceHeading" x:Uid="DiscoveryThisDeviceHeading" Text="My device" FontWeight="SemiBold" />
+                                        <Border Padding="16" BorderThickness="1" BorderBrush="{StaticResource SkyBridgeNavDashboardBrush}" CornerRadius="10">
+                                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                                <FontIcon Glyph="&#xE770;" FontSize="30" Foreground="{StaticResource SkyBridgeNavDashboardBrush}" />
+                                                <StackPanel Spacing="3">
+                                                    <TextBlock Text="{Binding LocalDeviceName}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding LocalDeviceSummary}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon Glyph="&#xE8D7;" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Uid="DiscoveryScanLegendManualConnect" Text="Manual Connect" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon Glyph="&#xE768;" FontSize="12" Foreground="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Uid="DiscoveryScanLegendStartScan" Text="Start Scan" FontSize="12" Foreground="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon Glyph="&#xE71A;" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Uid="DiscoveryScanLegendStopScan" Text="Stop Scan" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon Glyph="&#xE72C;" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Uid="DiscoveryScanLegendRefresh" Text="Refresh" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </StackPanel>
-                                <TextBox
-                                    x:Uid="DiscoverySearchBox"
-                                    Grid.Row="2"
-                                    Grid.ColumnSpan="2"
-                                    Text="{Binding DiscoverySearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                    PlaceholderText="Search devices"
-                                    HorizontalAlignment="Stretch" />
-                            </Grid>
-
-                            <TextBlock Text="{Binding DiscoveryBrowserStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Border>
                             <Border Style="{StaticResource GlassCard}"
                                 BorderBrush="{StaticResource SkyBridgeSuccessBrush}"
                                 BorderThickness="1"
@@ -2411,6 +2321,55 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
+
+                            <Grid ColumnSpacing="16" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Uid="DashboardDeviceDiscoveryPanelTitle" Text="Device Discovery" FontSize="18" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding DiscoveryStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <!-- Live discovered-peer count badge (Mac "discovery.onlineDevices(n)").
+                                     Bound to DiscoveredPeerCount (change-notified via
+                                     WorkspaceCountNotifier). -->
+                                <Border Grid.Column="1" Style="{StaticResource Badge}" VerticalAlignment="Center" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon Glyph="&#xE772;" FontSize="12" Foreground="{StaticResource SkyBridgeAccentSecondaryBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding DiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <ItemsControl
+                                    Grid.Column="2"
+                                    ItemsSource="{Binding DeviceDiscoveryPrimaryActions}"
+                                    Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                    ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+                                <TextBox
+                                    x:Uid="DiscoverySearchBox"
+                                    Text="{Binding DiscoverySearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    PlaceholderText="Search devices"
+                                    HorizontalAlignment="Stretch" />
+                            <Expander x:Uid="AudioReceiveExpander" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" Header="Audio reception" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel Spacing="10">
+                                    <TextBlock x:Uid="AudioReceiveDescription" Text="Play audio from authenticated connected devices through an output you choose. Each request needs your approval." TextWrapping="Wrap" />
+                                    <ComboBox x:Name="AudioNetworkPicker" x:Uid="AudioNetworkPicker" PlaceholderText="Choose a local network" HorizontalAlignment="Stretch"
+                                              SelectionChanged="OnAudioOutputChanged" AutomationProperties.AutomationId="Skybridge.Audio.Network" />
+                                    <ComboBox x:Name="AudioOutputPicker" x:Uid="AudioOutputPicker" PlaceholderText="Choose an audio output" HorizontalAlignment="Stretch"
+                                              SelectionChanged="OnAudioOutputChanged" AutomationProperties.AutomationId="Skybridge.Audio.Output" />
+                                    <CommandBar DefaultLabelPosition="Right" HorizontalAlignment="Left">
+                                        <AppBarButton x:Name="AudioOutputRefresh" x:Uid="AudioOutputRefresh" Icon="Refresh" Label="Refresh outputs" Click="OnAudioOutputsRefresh" AutomationProperties.AutomationId="Skybridge.Audio.RefreshOutputs" />
+                                        <AppBarButton x:Name="AudioReceiveStart" x:Uid="AudioReceiveStart" Icon="Play" Label="Enable reception" Click="OnAudioReceiveStart" AutomationProperties.AutomationId="Skybridge.Audio.EnableReception" />
+                                        <AppBarButton x:Name="AudioReceiveStop" x:Uid="AudioReceiveStop" Icon="Stop" Label="Stop reception" Click="OnAudioReceiveStop" AutomationProperties.AutomationId="Skybridge.Audio.StopReception" />
+                                        <AppBarButton x:Name="AudioConnectionCopy" x:Uid="AudioConnectionCopy" Icon="Copy" Label="Copy connection info" Click="OnAudioConnectionCopy" AutomationProperties.AutomationId="Skybridge.Audio.CopyConnectionInfo" />
+                                    </CommandBar>
+                                    <InfoBar x:Name="AudioReceiveStatus" IsOpen="True" IsClosable="False" AutomationProperties.AutomationId="Skybridge.Audio.ReceiveStatus" />
+                                </StackPanel>
+                            </Expander>
 
                             <Expander
                                 x:Uid="DiscoveryDiagnostics"
@@ -2882,9 +2841,10 @@
                                 </Grid.ColumnDefinitions>
 
                                 <!-- LEFT SIDEBAR -->
-                                <StackPanel Grid.Column="0" Spacing="14">
+                                <Border Grid.Column="0" Style="{StaticResource GlassCard}" CornerRadius="20" Padding="16" VerticalAlignment="Top" MinHeight="{Binding ElementName=WorkspaceScroll, Path=ViewportHeight}" AutomationProperties.AutomationId="Skybridge.FileTransfer.Sidebar">
+                                    <StackPanel Spacing="16">
                                     <!-- Connection Status card (Mac connectionStatusCard) -->
-                                    <Border Style="{StaticResource GlassCard}">
+                                    <Border Padding="0">
                                         <StackPanel Spacing="12">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <!-- Filled circle enclosing the wifi glyph — mirrors the Mac
@@ -2892,10 +2852,10 @@
                                                 <Border Width="26" Height="26" CornerRadius="13" Background="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Center">
                                                     <FontIcon Glyph="&#xE701;" FontSize="14" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 </Border>
-                                                <TextBlock x:Uid="FileTransferConnectionStatusHeader" Text="Connection Status" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBlock AutomationProperties.AutomationId="Skybridge.FileTransfer.StatusHeading" x:Uid="FileTransferConnectionStatusHeader" Text="Connection Status" FontWeight="SemiBold" VerticalAlignment="Center" />
                                             </StackPanel>
                                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <Ellipse Style="{StaticResource StatusDot}" Fill="{StaticResource SkyBridgeSuccessBrush}" />
+                                                <Ellipse Style="{StaticResource StatusDot}" Fill="{StaticResource SkyBridgeTextMutedBrush}" />
                                                 <TextBlock
                                                     Text="{Binding FileTransferStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}"
                                                     FontSize="13"
@@ -2905,42 +2865,21 @@
                                             </StackPanel>
                                         </StackPanel>
                                     </Border>
-                                    <Grid ColumnSpacing="16">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="4">
-                                            <TextBlock x:Uid="FileTransferPageTitle" Text="File Transfer" FontSize="18" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding FileTransferStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </StackPanel>
-                                        <ItemsControl
-                                            Grid.Column="1"
-                                            ItemsSource="{Binding FileTransferHeaderActions}"
-                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
-                                            VerticalAlignment="Center" />
-                                    </Grid>
-
                                     <!-- Quick Actions card (Mac quickActionsCard) — shared action surface -->
-                                    <Border Style="{StaticResource GlassCard}">
+                                    <Border Padding="0">
                                         <StackPanel Spacing="12">
                                             <TextBlock x:Uid="FileTransferQuickActionsHeader" Text="Quick Actions" FontWeight="SemiBold" />
+                                            <ItemsControl AutomationProperties.AutomationId="Skybridge.FileTransfer.QuickPickers"
+                                                          ItemsSource="{Binding FileSelectionActions}"
+                                                          ItemsPanel="{StaticResource DesktopVerticalItemsPanel}"
+                                                          ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                             <Button x:Name="FileReceiveButton" x:Uid="FileReceiveStartButton" Content="Receive files / pair a device" Click="OnFileReceiveClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Receive" />
-                                            <Button x:Name="FileTransferConnectButton" x:Uid="FileTransferLiveConnectButton" Content="Connect device" Click="OnFileTransferConnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Connect" />
-                                            <Button x:Name="FileTransferDisconnectButton" x:Uid="FileTransferLiveDisconnectButton" Content="Disconnect" Click="OnFileTransferDisconnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Disconnect" />
-
-                                            <TextBlock
-                                                x:Uid="FileTransferQuickActionsHint"
-                                                Text="Connect a device here to approve incoming files."
-                                                FontSize="11"
-                                                TextWrapping="Wrap"
-                                                Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                                         </StackPanel>
                                     </Border>
 
+                                    <Border Height="1" Background="{StaticResource SkyBridgeCardStrokeBrush}" />
                                     <!-- Recent Transfers card (Mac recentTransfersCard — last completed) -->
-                                    <Border Style="{StaticResource GlassCard}">
+                                    <Border Padding="0">
                                         <StackPanel Spacing="12">
                                             <TextBlock x:Uid="FileTransferRecentTransfersHeader" Text="Recent Transfers" FontWeight="SemiBold" />
                                             <!-- Empty state (Mac fileTransfer.recent.empty) -->
@@ -2970,6 +2909,7 @@
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
+                                </Border>
 
                                 <!-- RIGHT MAIN CONTENT -->
                                 <StackPanel Grid.Column="1" Spacing="14">
@@ -3012,8 +2952,8 @@
                                         <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.FileTransfer.DropZone"
                                                              AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
                                                              AllowDrop="True" DragOver="OnFileTransferDragOver" Drop="OnFileTransferDrop"
-                                                             Margin="16,24,16,0">
-                                            <Border Style="{StaticResource GlassCard}" Padding="24,48,24,40" MinHeight="240">
+                                                             Margin="16,2,16,0">
+                                            <Border Style="{StaticResource GlassCard}" Padding="24" MinHeight="316" CornerRadius="18">
                                                 <StackPanel Spacing="16" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                 <local:DesktopRegion AutomationProperties.AutomationId="Skybridge.FileTransfer.DropSymbol"
                                                                      AutomationProperties.LabeledBy="{Binding ElementName=DropTargetTitle}"
@@ -3035,16 +2975,21 @@
                                                     MaxWidth="420"
                                                     Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
                                                     HorizontalAlignment="Center" />
-                                                <ItemsControl HorizontalAlignment="Center"
-                                                    ItemsSource="{Binding FileTransferActions}"
-                                                    ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                    ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                                <ItemsControl HorizontalAlignment="Center" AutomationProperties.AutomationId="Skybridge.FileTransfer.DropPickers"
+                                                              ItemsSource="{Binding FileSelectionActions}"
+                                                              ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                              ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                             </StackPanel>
                                             </Border>
                                         </local:DesktopRegion>
 
-                                        <TextBlock x:Uid="FileTransferQrUnavailableHint" Text="QR sharing is unavailable for this LAN session. Select files or a folder to send to a device."
-                                            AutomationProperties.AutomationId="FileTransfer.QrUnavailableReason" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                        <Border Style="{StaticResource GlassCard}" Padding="34,16" MinHeight="92" Margin="16,10,16,8" CornerRadius="16" AutomationProperties.AutomationId="Skybridge.FileTransfer.Recipient">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <TextBlock AutomationProperties.AutomationId="Skybridge.FileTransfer.RecipientHeading" x:Uid="FileRecipientHeading" Text="Receiving device" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <Button Grid.Column="1" x:Name="FileTransferConnectButton" x:Uid="FileTransferLiveConnectButton" Content="Choose device" Click="OnFileTransferConnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Connect" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
 
                                         <!-- QR preview (gated by IsFileTransferShareQrCodeVisible) -->
                                         <Border
@@ -3076,7 +3021,7 @@
 
                                     <!-- Transfer Queue section (Mac activeTransfersSection) — revealed
                                          when the Transfer tab (index 0) is active. -->
-                                    <Border Style="{StaticResource GlassCard}" Visibility="{Binding SelectedFileTransferTab, Converter={StaticResource IntEqualsToVisibilityConverter}, ConverterParameter=0}">
+                                    <Border Style="{StaticResource GlassCard}" Margin="16,0" Visibility="{Binding SelectedFileTransferTab, Converter={StaticResource IntEqualsToVisibilityConverter}, ConverterParameter=0}">
                                         <StackPanel Spacing="8">
                                             <TextBlock x:Uid="FileTransferQueueHeader" Text="Transfer Queue" FontWeight="SemiBold" />
                                             <ListView
@@ -3097,7 +3042,7 @@
 
                                     <!-- Transfer History section (Mac enhancedTransferHistoryTab) —
                                          revealed when the History tab (index 1) is active. -->
-                                    <Border Style="{StaticResource GlassCard}" Visibility="{Binding SelectedFileTransferTab, Converter={StaticResource IntEqualsToVisibilityConverter}, ConverterParameter=1}">
+                                    <Border Style="{StaticResource GlassCard}" Margin="16,0" Visibility="{Binding SelectedFileTransferTab, Converter={StaticResource IntEqualsToVisibilityConverter}, ConverterParameter=1}">
                                         <StackPanel Spacing="8">
                                             <TextBlock x:Uid="FileTransferHistoryHeader" Text="Transfer History" AutomationProperties.AutomationId="Skybridge.FileTransfer.HistoryHeading" FontWeight="SemiBold" />
                                             <ListView
@@ -3116,6 +3061,35 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <Expander x:Uid="FileConnectionOptions" Header="Connection and sharing" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="16,0">
+                                        <StackPanel Spacing="12">
+                                    <Grid ColumnSpacing="16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="4">
+                                            <TextBlock x:Uid="FileTransferPageTitle" Text="File Transfer" FontSize="18" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding FileTransferStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                        <ItemsControl
+                                            Grid.Column="1"
+                                            ItemsSource="{Binding FileTransferHeaderActions}"
+                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
+                                            VerticalAlignment="Center" />
+                                    </Grid>
+
+                                            <Button x:Name="FileTransferDisconnectButton" x:Uid="FileTransferLiveDisconnectButton" Content="Disconnect" Click="OnFileTransferDisconnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Disconnect" />
+
+                                            <ItemsControl
+                                                          ItemsSource="{Binding FileSharingActions}"
+                                                          ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                          ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                        <TextBlock x:Uid="FileTransferQrUnavailableHint" Text="QR sharing is unavailable for this LAN session. Select files or a folder to send to a device."
+                                            AutomationProperties.AutomationId="FileTransfer.QrUnavailableReason" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                        </StackPanel>
+                                    </Expander>
                                     <!-- File Transfer Security facts -->
                                     <Border Style="{StaticResource GlassCard}">
                                         <StackPanel Spacing="8">
@@ -3148,15 +3122,17 @@
                          =================================================================== -->
                     <Border Visibility="{Binding IsRemoteDesktopSelected, Converter={StaticResource BoolToVisibilityConverter}}" Padding="0">
                         <StackPanel Spacing="14">
-                            <Grid ColumnSpacing="14" AutomationProperties.AutomationId="Skybridge.RemoteDesktop.Workspace">
+                            <Grid ColumnSpacing="20" AutomationProperties.AutomationId="Skybridge.RemoteDesktop.Workspace">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="280" />
+                                    <ColumnDefinition Width="272" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
                                 <!-- ===== LEFT PANE — session sidebar (Mac sessionSidebar) ===== -->
-                                <Border Grid.Column="0" Style="{StaticResource GlassCard}" VerticalAlignment="Stretch">
-                                    <StackPanel Spacing="12">
+                                <Border Grid.Column="0" Style="{StaticResource GlassCard}" CornerRadius="20" Padding="16" VerticalAlignment="Top">
+                                    <Grid MinHeight="{Binding ElementName=WorkspaceScroll, Path=ViewportHeight}">
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                        <StackPanel Spacing="12">
                                         <!-- Search field (Mac searchBar): magnifier + plain
                                              text field over a glass surface. Filters the
                                              session rows by target name via RemoteDesktopSearchText. -->
@@ -3245,15 +3221,8 @@
                                             SelectionMode="None"
                                             IsEnabled="{Binding IsRemoteDesktopSelected}"
                                             Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
-                                        <StackPanel
-                                            Spacing="6"
-                                            Padding="0,18"
-                                            HorizontalAlignment="Center"
-                                            Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}">
-                                            <FontIcon Glyph="&#xE7F4;" FontSize="26" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
-                                            <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.NoActiveSessions" x:Uid="RemoteDesktopEmptyTitle" Text="No active sessions" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
-                                            <TextBlock x:Uid="RemoteDesktopEmptySubtitle" Text="Trusted sessions appear here once verified" FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextAlignment="Center" HorizontalAlignment="Center" />
-                                        </StackPanel>
+                                            <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.NoActiveSessions" x:Uid="RemoteDesktopEmptyTitle" Text="No active sessions"
+                                                       FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}" />
 
                                         <!-- Recent Connections section (Mac sessionList "Recent
                                              Connections"). A7 — read-only partition of the REAL
@@ -3272,26 +3241,16 @@
                                             SelectionMode="None"
                                             IsEnabled="{Binding IsRemoteDesktopSelected}"
                                             Visibility="{Binding RemoteDesktopRecentSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
-                                        <TextBlock
-                                            x:Uid="RemoteDesktopRecentConnectionsNote"
-                                            Text="Recent peers reconnect only after a verified peer key is provided."
-                                            FontSize="12"
-                                            TextWrapping="Wrap"
-                                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-
-                                        <!-- Bottom New Connection action (Mac bottomActionBar).
-                                             Reuses the data-driven RemoteDesktopActions row so no
-                                             inline button element is added; the Recommended/Advanced
-                                             connect actions live here for the sidebar footer. -->
-                                        <ItemsControl
-                                            ItemsSource="{Binding RemoteDesktopActions}"
-                                            ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
-                                    </StackPanel>
+                                            </StackPanel>
+                                        <ItemsControl Grid.Row="2" Margin="0,6,0,26" AutomationProperties.AutomationId="Skybridge.RemoteDesktop.NewConnection"
+                                                      ItemsSource="{Binding RemoteNewConnectionActions}"
+                                                      ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                      ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                    </Grid>
                                 </Border>
 
                                 <!-- ===== RIGHT PANE — workspace content (Mac remoteWorkspaceContent) ===== -->
-                                <StackPanel Grid.Column="1" Spacing="8" Margin="0,22,0,0">
+                                <StackPanel Grid.Column="1" Spacing="16" Margin="0,20,20,0">
                                     <!-- "Trusted Active Sessions" card (Mac trustedActiveSessionsPanel):
                                          header + count/"No active session" trailing + descriptive
                                          text + the two connect actions. -->
@@ -3342,12 +3301,10 @@
                                                 ItemsSource="{Binding RemoteDesktopSessions}"
                                                 ItemTemplate="{StaticResource RemoteDesktopSessionCardTemplate}"
                                                 Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
-                                            <!-- The two connect actions (Recommended / Advanced) —
-                                                 reuses RemoteDesktopActions, no inline button element. -->
-                                            <ItemsControl
-                                                ItemsSource="{Binding RemoteDesktopActions}"
-                                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                            <ItemsControl AutomationProperties.AutomationId="Skybridge.RemoteDesktop.SessionChoices"
+                                                          ItemsSource="{Binding RemoteConnectionActions}"
+                                                          ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                          ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                         </StackPanel>
                                     </Border>
 
@@ -3370,12 +3327,12 @@
                                             <Border
                                                 Background="{StaticResource SkyBridgeIdleScreenBackdropBrush}"
                                                 CornerRadius="14"
-                                                MinHeight="320"
+                                                MinHeight="420"
                                                 Padding="24">
                                                 <StackPanel Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="400">
-                                                    <FontIcon Glyph="&#xE7F4;" FontSize="56" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                    <FontIcon Glyph="&#xE7F4;" FontSize="64" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
                                                     <TextBlock
-                                                        x:Uid="RemoteDesktopPreviewEmptyTitle"
+                                                        AutomationProperties.AutomationId="Skybridge.RemoteDesktop.EmptyHeading" x:Uid="RemoteDesktopPreviewEmptyTitle"
                                                         Text="Select a session to start Remote Desktop"
                                                         FontSize="18"
                                                         FontWeight="SemiBold"
@@ -3391,14 +3348,10 @@
                                                         TextWrapping="Wrap"
                                                         Foreground="{StaticResource SkyBridgeTextSecondaryBrush}"
                                                         HorizontalAlignment="Center" />
-                                                    <!-- The same two actions, large, in the idle
-                                                         preview (Mac controlSize(.large)) — reuses
-                                                         RemoteDesktopActions, no inline button element. -->
-                                                    <ItemsControl
-                                                        ItemsSource="{Binding RemoteDesktopActions}"
-                                                        ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                                        ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
-                                                        HorizontalAlignment="Center" />
+                                                    <ItemsControl HorizontalAlignment="Center" AutomationProperties.AutomationId="Skybridge.RemoteDesktop.PreviewChoices"
+                                                                  ItemsSource="{Binding RemoteConnectionActions}"
+                                                                  ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
+                                                                  ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                                 </StackPanel>
                                             </Border>
 
@@ -3441,15 +3394,9 @@
                                     VerticalAlignment="Center" />
                             </Grid>
 
-                            <!-- The canonical Remote Desktop action row (Recommended /
-                                 Advanced Connect / Performance Overlay / Quality / Settings /
-                                 Full Screen / Disconnect). Kept here, directly under the
-                                 header, to preserve the gate-required action order. These ARE
-                                 the Mac "+ menu / refresh / gear / connect" actions. -->
-                            <ItemsControl
-                                ItemsSource="{Binding RemoteDesktopActions}"
-                                ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                            <Expander x:Uid="RemoteSessionCommands" Header="Session controls" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <ItemsControl ItemsSource="{Binding RemoteSessionActions}" ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}" ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                            </Expander>
 
 
                             <!-- Windows host controls remain available below the session workspace. -->

@@ -83,6 +83,29 @@ def check_discovery_selection(folder, width, scene, selected, ink):
             raise ValueError(f"{scene} selected underline expected {selected}, observed {active}")
 
 
+def check_workspace_actions(page, data, scale):
+    expected = {
+        "devices": {"Skybridge.Discovery.ScanToolbar": ("DeviceDiscoveryScan", ("ExtendedSearch", "ManualConnect", "scan", "Refresh"))},
+        "transfers": {f"Skybridge.FileTransfer.{area}": ("FileTransfer", ("SelectFiles", "SelectFolder"))
+                      for area in ("QuickPickers", "DropPickers")},
+        "remote": {f"Skybridge.RemoteDesktop.{area}": ("RemoteDesktop", ("RecommendedConnect", "AdvancedConnect"))
+                   for area in ("SessionChoices", "PreviewChoices")},
+    }[page]
+    issues = {}
+    for group, (surface, keys) in expected.items():
+        buttons = data.get("actionRows", {}).get(group, [])
+        actual = [b["id"].removeprefix("WorkspaceAction." + surface + ".") for b in buttons]
+        order = tuple("scan" if k in ("StartScan", "StopScan") else k for k in actual)
+        if order != keys:
+            issues[group] = {"expected": keys, "actual": actual}
+            continue
+        for button in buttons:
+            rect = button.get("rect", [])
+            if not button["named"] or len(rect) != 4 or min(rect[2:]) < 20 * scale:
+                issues[button["id"]] = "Missing accessible label or clickable area"
+    return issues
+
+
 def compare(folder, width, scene, reference):
     data = read(folder / f"{scene}.json")
     photo = folder / f"{scene}.png"
@@ -115,7 +138,17 @@ def compare(folder, width, scene, reference):
                     ink["sourceDeviceScreenshots"][size] != reference["windows"][size]["scenes"]["devices"]["imageSHA256"]):
                 raise ValueError("Discovery glyph reference does not match the signed Mac photos.")
         problems.update(check_discovery_ink(photo, data, scale, ink))
-    expected = reference["windows"][str(max(width, 1280))]["scenes"][scene]["anchors"]
+    ref_width = str(max(width, 1280))
+    mac_scene = reference["windows"][ref_width]["scenes"][scene]
+    expected = dict(mac_scene["anchors"])
+    if page in ("devices", "transfers", "remote"):
+        content = read(Path(__file__).with_name("signed-mac-workspace-content.json"))
+        native = content["windows"][ref_width][scene]
+        if content["signedMacCDHash"] != reference["mac"]["CDHash"] or native["sourceSHA256"] != mac_scene["imageSHA256"]:
+            raise ValueError(f"{scene}: content bounds belong to another signed product")
+        expected.update(native["anchors"])
+        problems.update(check_workspace_actions(page, data, scale))
+
 
     def check(key, val, target, tolerance):
         if abs(val - target) > tolerance:

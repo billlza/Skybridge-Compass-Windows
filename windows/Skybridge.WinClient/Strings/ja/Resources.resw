@@ -2037,4 +2037,25 @@
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>ドライバーが物理 GPU を列挙できません</value></data>
   <data name="SidebarHide" xml:space="preserve"><value>サイドバーを隠す</value></data>
   <data name="SidebarShow" xml:space="preserve"><value>サイドバーを表示</value></data>
+  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>拡張検索 15 秒</value></data>
+  <data name="DesktopActionManualConnect" xml:space="preserve"><value>手動接続</value></data>
+  <data name="DesktopActionStartScan" xml:space="preserve"><value>スキャン開始</value></data>
+  <data name="DesktopActionStopScan" xml:space="preserve"><value>スキャン停止</value></data>
+  <data name="DesktopActionRefresh" xml:space="preserve"><value>更新</value></data>
+  <data name="DesktopActionSelectFiles" xml:space="preserve"><value>ファイルを選択</value></data>
+  <data name="DesktopActionSelectFolder" xml:space="preserve"><value>フォルダーから選択</value></data>
+  <data name="DesktopActionGenerateQr" xml:space="preserve"><value>QR コードで共有</value></data>
+  <data name="DesktopActionRecommendedConnect" xml:space="preserve"><value>デバイス検出から接続</value></data>
+  <data name="DesktopActionAdvancedConnect" xml:space="preserve"><value>詳細な手動接続</value></data>
+  <data name="DesktopActionPerformanceOverlay" xml:space="preserve"><value>パフォーマンス</value></data>
+  <data name="DesktopActionQuality" xml:space="preserve"><value>画質</value></data>
+  <data name="DesktopActionSettings" xml:space="preserve"><value>設定</value></data>
+  <data name="DesktopActionFullScreen" xml:space="preserve"><value>全画面</value></data>
+  <data name="DesktopActionDisconnectSession" xml:space="preserve"><value>切断</value></data>
+  <data name="DiscoveryThisDeviceHeading.Text" xml:space="preserve"><value>自分のデバイス</value></data>
+  <data name="DiscoveryCompatibilitySwitch.OnContent" xml:space="preserve"><value>互換モード</value></data>
+  <data name="DiscoveryCompatibilitySwitch.OffContent" xml:space="preserve"><value>互換モード</value></data>
+  <data name="FileRecipientHeading.Text" xml:space="preserve"><value>受信デバイス</value></data>
+  <data name="FileConnectionOptions.Header" xml:space="preserve"><value>接続と共有</value></data>
+  <data name="RemoteSessionCommands.Header" xml:space="preserve"><value>セッション操作</value></data>
 </root>

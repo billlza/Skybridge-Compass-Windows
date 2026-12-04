@@ -2037,4 +2037,25 @@
   <data name="MonitorReadTheGraphicsDriverCouldNotEnumeratePhysicalAdapters" xml:space="preserve"><value>驱动无法列出物理显卡</value></data>
   <data name="SidebarHide" xml:space="preserve"><value>隐藏侧边栏</value></data>
   <data name="SidebarShow" xml:space="preserve"><value>显示侧边栏</value></data>
+  <data name="DesktopActionExtendedSearch" xml:space="preserve"><value>扩展搜索 15 秒</value></data>
+  <data name="DesktopActionManualConnect" xml:space="preserve"><value>手动连接</value></data>
+  <data name="DesktopActionStartScan" xml:space="preserve"><value>开始扫描</value></data>
+  <data name="DesktopActionStopScan" xml:space="preserve"><value>停止扫描</value></data>
+  <data name="DesktopActionRefresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="DesktopActionSelectFiles" xml:space="preserve"><value>选择文件</value></data>
+  <data name="DesktopActionSelectFolder" xml:space="preserve"><value>从文件夹选择文件</value></data>
+  <data name="DesktopActionGenerateQr" xml:space="preserve"><value>扫码分享</value></data>
+  <data name="DesktopActionRecommendedConnect" xml:space="preserve"><value>从设备发现连接</value></data>
+  <data name="DesktopActionAdvancedConnect" xml:space="preserve"><value>高级：手动连接</value></data>
+  <data name="DesktopActionPerformanceOverlay" xml:space="preserve"><value>性能叠层</value></data>
+  <data name="DesktopActionQuality" xml:space="preserve"><value>画质</value></data>
+  <data name="DesktopActionSettings" xml:space="preserve"><value>设置</value></data>
+  <data name="DesktopActionFullScreen" xml:space="preserve"><value>全屏</value></data>
+  <data name="DesktopActionDisconnectSession" xml:space="preserve"><value>断开</value></data>
+  <data name="DiscoveryThisDeviceHeading.Text" xml:space="preserve"><value>我的设备</value></data>
+  <data name="DiscoveryCompatibilitySwitch.OnContent" xml:space="preserve"><value>兼容/更多设备</value></data>
+  <data name="DiscoveryCompatibilitySwitch.OffContent" xml:space="preserve"><value>兼容/更多设备</value></data>
+  <data name="FileRecipientHeading.Text" xml:space="preserve"><value>收件设备</value></data>
+  <data name="FileConnectionOptions.Header" xml:space="preserve"><value>连接与共享</value></data>
+  <data name="RemoteSessionCommands.Header" xml:space="preserve"><value>会话控制</value></data>
 </root>

@@ -1,0 +1,99 @@
+{
+  "signedMacCDHash": "b8c3b8f1b52ff43418a4c88d53b8438db7de62b9",
+  "windows": {
+    "1280": {
+      "devices": {
+        "sourceSHA256": "8a648552403b5c2d822d1c64f06cec0e5f171227d4736facef32621999979dbd",
+        "anchors": {
+          "scanTitle": [
+            414.5,
+            266,
+            77.5,
+            16
+          ],
+          "myDevice": [
+            356,
+            411,
+            52,
+            16
+          ]
+        }
+      },
+      "transfers": {
+        "sourceSHA256": "f3abf016b0523e688ec8d7a9ed13218744bb1fe32c74cd7b5abe2944afba63bd",
+        "anchors": {
+          "statusHeading": [
+            368,
+            163,
+            52,
+            16
+          ],
+          "recipientHeading": [
+            612,
+            599.5,
+            52,
+            16
+          ]
+        }
+      },
+      "remote": {
+        "sourceSHA256": "1f1aeb990434283d255e81c83a1a380a0255d5ec2da451df089e30f29b40e8a4",
+        "anchors": {
+          "emptyHeading": [
+            818.75,
+            557,
+            202.5,
+            20.5
+          ]
+        }
+      }
+    },
+    "1440": {
+      "devices": {
+        "sourceSHA256": "c63cdb14b0dff63eda157b685061704827ee3f340b524302d6e59e6603b54841",
+        "anchors": {
+          "scanTitle": [
+            414.5,
+            266,
+            77.5,
+            16
+          ],
+          "myDevice": [
+            356,
+            411,
+            52,
+            16
+          ]
+        }
+      },
+      "transfers": {
+        "sourceSHA256": "62065d2633eee4125fcc0fab9f92b8e06f902193e5ae50920e2b3e8ccdf8d0d2",
+        "anchors": {
+          "statusHeading": [
+            368,
+            163,
+            52,
+            16
+          ],
+          "recipientHeading": [
+            612,
+            599.5,
+            52,
+            16
+          ]
+        }
+      },
+      "remote": {
+        "sourceSHA256": "7d5b5375800bd630b4b9513863378810ac902714925b053f6569c36d1a495088",
+        "anchors": {
+          "emptyHeading": [
+            898.75,
+            557,
+            202.5,
+            20.5
+          ]
+        }
+      }
+    }
+  }
+}
