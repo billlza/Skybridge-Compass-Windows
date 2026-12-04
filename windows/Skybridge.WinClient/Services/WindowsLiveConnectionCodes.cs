@@ -242,6 +242,11 @@ internal sealed class WindowsLiveConnectionCodes(
                     try
                     {
                         Enter("six-digit confirmation");
+                        if (await Task.WhenAny(secure.PairingApproved, lifetime).WaitAsync(token).ConfigureAwait(false) == lifetime)
+                        {
+                            await lifetime.ConfigureAwait(false);
+                            throw new IOException("The authenticated control channel ended before six-digit comparison.");
+                        }
                         var admitted = await secure.PairingApproved.WaitAsync(token).ConfigureAwait(false);
                         lock (_gate)
                         {
@@ -274,7 +279,7 @@ internal sealed class WindowsLiveConnectionCodes(
         {
             string detail = error is OperationCanceledException or TimeoutException ? "Timed out." : SafeFailure(error);
             string status = $"Connection stopped at {stage}. {detail}";
-            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "WebRTC", $"role={role} {status}");
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "WebRTC", $"role={role} {status} check={ControlFailureClass(error)}");
             op.Started.TrySetException(new IOException(status, error));
             if (IsCurrent(op)) Changed?.Invoke(op, status, true);
         }
@@ -284,6 +289,41 @@ internal sealed class WindowsLiveConnectionCodes(
             op.Ended.TrySetResult();
         }
     }
+
+    // Only fixed stage labels leave this boundary. Runtime exceptions can contain
+    // untrusted JSON, device identifiers or wire bytes and must not enter the log.
+    internal static string ControlFailureClass(Exception error) => error switch
+    {
+        InvalidDataException data => data.Message switch
+        {
+            "Remote-control identity must be a stable device ID, not an endpoint alias." => "device-id-syntax",
+            "A current authenticated peer is required." => "session-owner",
+            "Heartbeat has no sender." => "heartbeat-sender-absent",
+            "Heartbeat sender does not match the paired session." => "heartbeat-sender-binding",
+            "AppMessage must contain exactly one object discriminator." => "identity-envelope",
+            "Authenticated AppMessage identity does not match the expected peer." => "identity-fields",
+            "AppMessage identity key arrays cannot contain null values." => "identity-null-key",
+            "AppMessage protocol public key conflicts with the paired identity." => "identity-signing-key",
+            "The peer did not publish its existing ML-KEM-768 identity material." => "identity-required-kem",
+            "The peer published invalid service capabilities." => "identity-services",
+            "Invalid number of peer KEM keys." => "identity-kem-count",
+            "The peer has missing or conflicting ML-KEM public keys." => "identity-kem-aliases",
+            "The authenticated identity changed." => "identity-signer-binding",
+            "The authenticated KEM keys conflict with the connection identity." => "identity-kem-binding",
+            "The pairing identity changed within this secure session." => "identity-in-session-replacement",
+            "This device must support comparing the six digits." => "sas-capability",
+            "The pairing decision does not match the current signed handshake." => "sas-transcript",
+            "The peer changed its pairing decision." => "sas-vote-changed",
+            _ => "invalid-data"
+        },
+        System.Text.Json.JsonException => "control-json-shape",
+        KeyNotFoundException => "control-field-absent",
+        WebRtcAppSecureEnvelopeException => "secure-envelope",
+        WebRtcAppSecureReplayException => "secure-replay",
+        WebRtcPairingDeclinedException => "comparison-declined",
+        TimeoutException or OperationCanceledException => "deadline",
+        _ => "connection"
+    };
 
     private static string SafeFailure(Exception error) => error switch
     {

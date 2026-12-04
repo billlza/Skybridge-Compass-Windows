@@ -103,8 +103,71 @@ internal static class ProductControlTransport
         }
     }
 
+    // Data may arrive with the peer's onopen callback, before late ICE bookkeeping
+    // finishes or a local IPC client authenticates. Subscribe when the channel is published.
+    internal sealed class PeerInbox : IDisposable
+    {
+        private readonly Channel<byte[]> _messages = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(InboundQueueCapacity)
+        {
+            SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait
+        });
+        private readonly CancellationTokenSource _abort = new();
+        private readonly object _gate = new();
+        private RTCDataChannel? _channel;
+        private bool _disposed;
+        internal Exception? Failure { get; private set; }
+        internal CancellationToken Aborted => _abort.Token;
+        internal ChannelReader<byte[]> Reader => _messages.Reader;
+
+        internal void Attach(RTCDataChannel channel)
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_channel is not null || channel.label != DataChannelLabel)
+                    throw new InvalidDataException("Expected one product-control data channel.");
+                _channel = channel;
+                channel.onmessage += Receive;
+            }
+        }
+
+        private void Receive(RTCDataChannel channel, DataChannelPayloadProtocols protocol, byte[] data)
+        {
+            lock (_gate)
+            {
+                if (_disposed || Failure != null) return;
+                try
+                {
+                    ValidateMessage(data, "peer product-control message");
+                    if (!_messages.Writer.TryWrite(data))
+                        throw new InvalidDataException("The bounded product-control inbox is full.");
+                }
+                catch (InvalidDataException error)
+                {
+                    Failure = error;
+                    _messages.Writer.TryComplete(error);
+                    _abort.Cancel();
+                }
+            }
+        }
+
+        internal void Complete() => _messages.Writer.TryComplete();
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                if (_channel != null) _channel.onmessage -= Receive;
+                Complete();
+                _abort.Dispose();
+            }
+        }
+    }
+
     public static async Task RunSessionAsync(
         RTCDataChannel dc,
+        PeerInbox inbox,
         int loopbackPort,
         Action<int> reportBoundPort,
         string tag,
@@ -117,55 +180,8 @@ internal static class ProductControlTransport
                 $"product-control transport requires DataChannel label '{DataChannelLabel}', got '{dc.label}'.");
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var failureLock = new object();
-        Exception? fatalError = null;
-
-        void FailSession(Exception ex)
-        {
-            lock (failureLock)
-            {
-                fatalError ??= ex;
-            }
-
-            linked.Cancel();
-        }
-
-        var inbound = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(InboundQueueCapacity)
-        {
-            SingleReader = true,
-            SingleWriter = false,
-            FullMode = BoundedChannelFullMode.Wait,
-        });
-
-        dc.onmessage += (_, _, data) =>
-        {
-            try
-            {
-                ValidateMessage(data, "peer product-control message");
-            }
-            catch (InvalidDataException ex)
-            {
-                Console.Error.WriteLine($"[{tag}] rejecting peer product-control message: {ex.Message}");
-                inbound.Writer.TryComplete(ex);
-                FailSession(ex);
-                return;
-            }
-
-            if (!inbound.Writer.TryWrite(data))
-            {
-                var message = $"peer->app product-control queue is full ({InboundQueueCapacity} messages); closing transport";
-                Console.Error.WriteLine($"[{tag}] {message}");
-                var error = new InvalidOperationException(message);
-                inbound.Writer.TryComplete(error);
-                FailSession(error);
-                return;
-            }
-
-            Console.WriteLine($"[{tag}] <- peer product-control bytes={data.Length}");
-        };
-
-        _ = Task.Run(async () =>
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, inbox.Aborted);
+        var observeClose = Task.Run(async () =>
         {
             try
             {
@@ -180,19 +196,19 @@ internal static class ProductControlTransport
             finally
             {
                 Console.WriteLine($"[{tag}] DataChannel state={dc.readyState}; completing product-control inbound");
-                inbound.Writer.TryComplete();
+                inbox.Complete();
             }
         }, ct);
 
         var listener = new TcpListener(IPAddress.Loopback, loopbackPort);
-        listener.Start();
-        var actualPort = ((IPEndPoint)listener.LocalEndpoint).Port;
-        reportBoundPort(actualPort);
-        Console.WriteLine($"[{tag}] product-control IPC listening on 127.0.0.1:{actualPort} (u32-be length-prefixed raw messages)");
-        Console.WriteLine($"SKYBRIDGE_PRODUCT_CONTROL_PORT={actualPort}");
-
         try
         {
+            listener.Start();
+            var actualPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+            reportBoundPort(actualPort);
+            Console.WriteLine($"[{tag}] product-control IPC listener ready (u32-be length-prefixed raw messages)");
+            Console.WriteLine($"SKYBRIDGE_PRODUCT_CONTROL_PORT={actualPort}");
+
             while (!linked.IsCancellationRequested)
             {
                 TcpClient client;
@@ -228,7 +244,7 @@ internal static class ProductControlTransport
                     }
 
                     var appToPeer = PumpAppToPeerAsync(stream, dc, tag, sessionCts.Token);
-                    var peerToApp = PumpPeerToAppAsync(stream, inbound.Reader, tag, sessionCts.Token);
+                    var peerToApp = PumpPeerToAppAsync(stream, inbox.Reader, tag, sessionCts.Token);
                     var finished = await Task.WhenAny(appToPeer, peerToApp).ConfigureAwait(false);
                     try
                     {
@@ -252,9 +268,11 @@ internal static class ProductControlTransport
         finally
         {
             listener.Stop();
+            linked.Cancel();
+            await observeClose.ConfigureAwait(false);
         }
 
-        if (fatalError is not null)
+        if (inbox.Failure is { } fatalError)
         {
             throw new InvalidOperationException("WebRTC helper product-control transport failed.", fatalError);
         }

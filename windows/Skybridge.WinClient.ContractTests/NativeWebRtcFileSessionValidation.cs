@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using SIPSorcery.Net;
 using System.Globalization;
 using System.Security.Cryptography;
 using Skybridge.WinClient.Services;
@@ -13,6 +14,7 @@ internal static class NativeWebRtcFileSessionValidation
         var root = Directory.CreateTempSubdirectory("skybridge-webrtc-test-").FullName;
         try
         {
+            await VerifyFirstPacketAtOpen(helper, root, token);
             var offer = Path.Combine(root, "offer.json"); var answer = Path.Combine(root, "answer.json");
             await using var left = Start(helper, "offer", offer, answer, root);
             await using var right = Start(helper, "answer", offer, answer, root);
@@ -25,6 +27,50 @@ internal static class NativeWebRtcFileSessionValidation
             await WindowsWebRtcFileSessionTests.TransferOverHelpers(a, b);
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    // A native peer sends one ordered SCTP message in its data-channel-open callback.
+    // Do not wait for either the answer helper's late-ICE loop or its local IPC listener.
+    private static async Task VerifyFirstPacketAtOpen(string helper, string root, CancellationToken token)
+    {
+        string offer = Path.Combine(root, "early-offer.json"), answer = Path.Combine(root, "early-answer.json");
+        await using var receiver = Start(helper, "answer", offer, answer, root);
+        using var sender = new RTCPeerConnection(new RTCConfiguration { X_ICEIncludeAllInterfaceAddresses = true });
+        var dc = await sender.createDataChannel("skybridge");
+        var packet = "first ordered application packet"u8.ToArray();
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dc.onopen += () =>
+        {
+            try { dc.send(packet); sent.TrySetResult(); }
+            catch (Exception error) { sent.TrySetException(error); }
+        };
+        var candidates = new System.Collections.Concurrent.ConcurrentQueue<WebRtcSignalDocument.SignalCandidate>();
+        sender.onicecandidate += c =>
+        {
+            if (c != null) candidates.Enqueue(new() { Candidate = $"candidate:{c}", SdpMid = c.sdpMid,
+                SdpMLineIndex = c.sdpMLineIndex, UsernameFragment = c.usernameFragment });
+        };
+        var gathered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sender.onicegatheringstatechange += state => { if (state == RTCIceGatheringState.complete) gathered.TrySetResult(); };
+        var description = sender.createOffer(null);
+        await sender.setLocalDescription(description);
+        if (sender.iceGatheringState != RTCIceGatheringState.complete) await gathered.Task.WaitAsync(token);
+        WebRtcSignalDocument.Write(offer, "offer", description.sdp, candidates);
+        while (!File.Exists(answer)) await Task.Delay(20, token);
+        var reply = WebRtcSignalDocument.Read(answer, "answer");
+        if (sender.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.answer, sdp = reply.Sdp }) != SetDescriptionResultEnum.OK)
+            throw new InvalidDataException("Early-frame test peer rejected the real helper answer.");
+        foreach (var c in reply.Candidates)
+            sender.addIceCandidate(new RTCIceCandidateInit { candidate = c.Candidate, sdpMid = c.SdpMid,
+                sdpMLineIndex = c.SdpMLineIndex, usernameFragment = c.UsernameFragment });
+        await sent.Task.WaitAsync(token);
+        int port = await receiver.ReadPortAsync(token);
+        await using var client = new WebRtcProductControlPlaneClient(port, ipcAuthToken: receiver.IpcSecret);
+        var first = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.MessageReceived += frame => first.TrySetResult(frame);
+        await client.StartAsync(token);
+        var actual = await first.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        if (!actual.AsSpan().SequenceEqual(packet)) throw new InvalidDataException("The first ordered SCTP frame was changed or lost.");
     }
 
     private static void RequireWireCandidates(string path, string role)

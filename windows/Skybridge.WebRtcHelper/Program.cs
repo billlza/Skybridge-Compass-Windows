@@ -631,6 +631,8 @@ internal static class Program
             pc.onicecandidate += c => { if (c != null) cands.Add(Cand.From(c)); };
 
             var dc = await pc.createDataChannel(ProductControlTransport.DataChannelLabel);
+            using var inbox = new ProductControlTransport.PeerInbox();
+            inbox.Attach(dc);
             var opened = NewTcs();
             dc.onopen += () => opened.TrySetResult();
 
@@ -661,7 +663,7 @@ internal static class Program
             if (dc.readyState != RTCDataChannelState.open)
                 return Fail("product-control-offer: DataChannel did not open");
 
-            return await PumpProductControlUntilDoneAsync(dc, ipcPort, portOut, holdSeconds, "product-control-offer", ipcAuthToken);
+            return await PumpProductControlUntilDoneAsync(dc, inbox, ipcPort, portOut, holdSeconds, "product-control-offer", ipcAuthToken);
         }
         finally
         {
@@ -688,6 +690,7 @@ internal static class Program
             var cands = new List<Cand>();
             pc.onicecandidate += c => { if (c != null) cands.Add(Cand.From(c)); };
 
+            using var inbox = new ProductControlTransport.PeerInbox();
             var opened = NewTcs<RTCDataChannel>();
             pc.ondatachannel += dc =>
             {
@@ -699,6 +702,13 @@ internal static class Program
                     return;
                 }
 
+                try { inbox.Attach(dc); }
+                catch (Exception failure) when (failure is InvalidDataException or ObjectDisposedException)
+                {
+                    opened.TrySetException(failure);
+                    dc.close();
+                    return;
+                }
                 dc.onopen += () => opened.TrySetResult(dc);
                 if (dc.readyState == RTCDataChannelState.open) opened.TrySetResult(dc);
             };
@@ -729,7 +739,7 @@ internal static class Program
             if (channel.readyState != RTCDataChannelState.open)
                 return Fail("product-control-answer: DataChannel did not open");
 
-            return await PumpProductControlUntilDoneAsync(channel, ipcPort, portOut, holdSeconds, "product-control-answer", ipcAuthToken);
+            return await PumpProductControlUntilDoneAsync(channel, inbox, ipcPort, portOut, holdSeconds, "product-control-answer", ipcAuthToken);
         }
         finally
         {
@@ -769,7 +779,7 @@ internal static class Program
     }
 
     private static async Task<int> PumpProductControlUntilDoneAsync(
-        RTCDataChannel dc, int ipcPort, string portOutPath, int holdSeconds, string tag, byte[]? ipcAuthToken)
+        RTCDataChannel dc, ProductControlTransport.PeerInbox inbox, int ipcPort, string portOutPath, int holdSeconds, string tag, byte[]? ipcAuthToken)
     {
         using var cts = new CancellationTokenSource();
         if (holdSeconds > 0) cts.CancelAfter(TimeSpan.FromSeconds(holdSeconds));
@@ -784,7 +794,7 @@ internal static class Program
 
         try
         {
-            await ProductControlTransport.RunSessionAsync(dc, ipcPort, ReportPort, tag, ipcAuthToken, cts.Token);
+            await ProductControlTransport.RunSessionAsync(dc, inbox, ipcPort, ReportPort, tag, ipcAuthToken, cts.Token);
         }
         catch (OperationCanceledException)
         {
