@@ -159,7 +159,7 @@ internal sealed class WindowsLiveConnectionCodes(
                 peer = pinned is null
                     ? await WaitForPeerAsync(ws, room, local.DeviceId, identity, lookup.InitiatorDeviceId,
                         lookup.InitiatorProtocolPublicKeyFingerprint, setup.Token).ConfigureAwait(false)
-                    : new(lookup.InitiatorDeviceId, pinned, []);
+                    : new(lookup.InitiatorDeviceId, pinned, [], "remembered");
             }
 
             using var connecting = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -167,6 +167,7 @@ internal sealed class WindowsLiveConnectionCodes(
             var sessionToken = hosting ? connecting.Token : setup.Token;
             var remoteId = peer.WireId;
             var paired = peer.Material;
+            WindowsRuntimeLog.Write(WindowsLogLevel.Info, "WebRTC", $"role={role} admission={peer.Source} mlkem={paired.MlKem768PublicKey.Length != 0} q={paired.HasQPeriaptKey}");
             var fingerprint = paired.ProtocolPublicKeyFingerprint;
             var remoteCaps = new PeerCapabilities(CorePeerPlatform.Unknown, false, false, false, true, false, false);
             var path = NetworkPath.CrossNatPath();
@@ -309,7 +310,9 @@ internal sealed class WindowsLiveConnectionCodes(
             "Invalid number of peer KEM keys." => "identity-kem-count",
             "The peer has missing or conflicting ML-KEM public keys." => "identity-kem-aliases",
             "The authenticated identity changed." => "identity-signer-binding",
-            "The authenticated KEM keys conflict with the connection identity." => "identity-kem-binding",
+            "The authenticated ML-KEM key differs from admission." => "identity-mlkem-binding",
+            "The authenticated identity omitted the admitted Q-Periapt key." => "identity-q-omitted",
+            "The authenticated Q-Periapt key differs from admission." => "identity-q-binding",
             "The pairing identity changed within this secure session." => "identity-in-session-replacement",
             "This device must support comparing the six digits." => "sas-capability",
             "The pairing decision does not match the current signed handshake." => "sas-transcript",
@@ -320,10 +323,26 @@ internal sealed class WindowsLiveConnectionCodes(
         KeyNotFoundException => "control-field-absent",
         WebRtcAppSecureEnvelopeException => "secure-envelope",
         WebRtcAppSecureReplayException => "secure-replay",
+        UnauthorizedAccessException access => AccessFailureClass(access),
         WebRtcPairingDeclinedException => "comparison-declined",
         TimeoutException or OperationCanceledException => "deadline",
         _ => "connection"
     };
+
+    private static string AccessFailureClass(UnauthorizedAccessException error)
+    {
+        string category = "session-access";
+        foreach (var frame in new System.Diagnostics.StackTrace(error, false).GetFrames())
+        {
+            var type = frame.GetMethod()?.DeclaringType;
+            if (type?.IsNested == true) type = type.DeclaringType;
+            if (type == typeof(WebRtcArtifactFileWriter)) return "signal-artifact-access";
+            if (type == typeof(WebRtcSignalDocument)) return "signal-read-access";
+            if (type == typeof(Directory)) category = "session-directory-access";
+            else if (type == typeof(File) && category == "session-access") category = "file-access";
+        }
+        return category;
+    }
 
     private static string SafeFailure(Exception error) => error switch
     {
@@ -358,7 +377,7 @@ internal sealed class WindowsLiveConnectionCodes(
             platform: "Windows", osVersion: Environment.OSVersion.Version.ToString());
     }
 
-    private sealed record Candidate(string WireId, RemoteControlPairingMaterial Material, IReadOnlyList<CurrentPathSignalingInboundMessage> Early);
+    private sealed record Candidate(string WireId, RemoteControlPairingMaterial Material, IReadOnlyList<CurrentPathSignalingInboundMessage> Early, string Source);
 
     private static async Task<Candidate> WaitForPeerAsync(CurrentPathWebSocketSignalingClient socket, string room,
         string localId, RemoteControlIdentityStore identity, string? expectedId, string? expectedFingerprint, CancellationToken token)
@@ -387,10 +406,12 @@ internal sealed class WindowsLiveConnectionCodes(
             var known = identity.FindWebRtcIdentity(join.From, expectedFingerprint ?? fp);
             var pinned = known.Compared ?? known.PreviouslyTrusted;
             RemoteControlPairingMaterial material;
+            string source;
             if (payload?.ProtocolSigningAlgorithm == null && fp == null && payload?.ProtocolPublicKeyBytes == null)
             {
                 if (pinned == null || pinned.IsProtocolIdentityOnly) continue;
                 material = pinned;
+                source = "remembered";
             }
             else
             {
@@ -402,8 +423,9 @@ internal sealed class WindowsLiveConnectionCodes(
                     !pinned.HasSameAuthority(received) && !pinned.CanAddKemMaterial(received)))
                     throw new InvalidDataException("The joining keys conflict with the pinned device.");
                 material = received;
+                source = "join";
             }
-            return new(join.From, material, early.Where(m => m.Envelope?.From == join.From).ToArray());
+            return new(join.From, material, early.Where(m => m.Envelope?.From == join.From).ToArray(), source);
         }
     }
 

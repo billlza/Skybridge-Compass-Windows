@@ -37,7 +37,13 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
         if (!candidate.HasSameProtocolIdentity(confirmed)) throw new InvalidDataException("The authenticated identity changed.");
         bool supports = peer.Capabilities?.Contains(Capability, StringComparer.Ordinal) == true;
         if (supports && !candidate.HasSameAuthority(confirmed) && !candidate.CanAddKemMaterial(confirmed))
-            throw new InvalidDataException("The authenticated KEM keys conflict with the connection identity.");
+        {
+            if (!candidate.MlKem768PublicKey.Span.SequenceEqual(confirmed.MlKem768PublicKey.Span))
+                throw new InvalidDataException("The authenticated ML-KEM key differs from admission.");
+            if (candidate.HasQPeriaptKey && !confirmed.HasQPeriaptKey)
+                throw new InvalidDataException("The authenticated identity omitted the admitted Q-Periapt key.");
+            throw new InvalidDataException("The authenticated Q-Periapt key differs from admission.");
+        }
         if (!_identity.TrySetResult((confirmed, supports)))
         {
             var previous = _identity.Task.GetAwaiter().GetResult();
