@@ -122,6 +122,12 @@ if (args.SequenceEqual(["--lan-main-responder"]))
     return;
 }
 
+if (args.Length == 4 && args[0] == "--native-offline-wallpapers")
+{
+    NativeOfflineWallpaperValidation.Run(args[1], args[2], args[3]);
+    return;
+}
+
 if (args.Length == 4 && args[0] == "--native-weather-cloud")
 {
     NativeWeatherCloudValidation.Run(args[1], args[2], args[3]);

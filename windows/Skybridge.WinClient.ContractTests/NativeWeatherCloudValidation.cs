@@ -14,7 +14,7 @@ internal static class NativeWeatherCloudValidation
     private sealed record Reference(string SignedMacCDHash, string AtlasSHA256, int Width, int Height, CloudFrame[] Frames);
 
     // Read the exact blobs embedded in the release without activating WinUI or loading the client's dependencies.
-    private static byte[] Resource(PEReader pe, string name)
+    internal static byte[] Resource(PEReader pe, string name)
     {
         var md = pe.GetMetadataReader();
         var item = md.ManifestResources.Select(md.GetManifestResource).Single(r => r.Implementation.IsNil && md.GetString(r.Name) == name);
