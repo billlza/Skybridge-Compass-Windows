@@ -14,7 +14,18 @@ Texture2D paint : register(t0);
 SamplerState linearClamp : register(s0);
 struct Full { float4 position : SV_POSITION; float2 uv : TEXCOORD0; };
 
-float3 systemInk(uint index)
+// SwiftUI resolves standard colors in sRGB, then composites these Canvas layers in
+// extended Display P3. Screen blending encoded sRGB directly loses red in blue/cyan glows.
+float3 toLinear(float3 v) { return lerp(v/12.92, pow((v+.055)/1.055,2.4), step(.04045,v)); }
+float3 fromLinear(float3 v) { return lerp(12.92*v, 1.055*pow(max(0,v),1/2.4)-.055, step(.0031308,v)); }
+float3 canvasColor(float3 srgb)
+{
+    float3 v=toLinear(srgb);
+    return fromLinear(float3(dot(v,float3(.822462,.177538,0)),dot(v,float3(.033194,.966806,0)),
+        dot(v,float3(.017083,.072397,.910520))));
+}
+
+float3 systemSRGB(uint index)
 {
     // sRGB values resolved from the corresponding SwiftUI Color in each appearance.
     if (index == 0) return (darkAppearance != 0 ? float3(48,209,88) : float3(52,199,89))/255;
@@ -23,6 +34,8 @@ float3 systemInk(uint index)
     if (index == 3) return (darkAppearance != 0 ? float3(0,145,255) : float3(0,136,255))/255;
     return (darkAppearance != 0 ? float3(109,124,255) : float3(97,85,245))/255;
 }
+
+float3 systemInk(uint index) { return canvasColor(systemSRGB(index)); }
 
 // The two 32-bit limbs implement Swift's wrapping UInt64 LCG, including the carry from +1.
 uint highProduct(uint a, uint b)
@@ -41,6 +54,7 @@ float nextRandom(inout uint2 state)
 }
 float3 fourStops(float t, float3 a, float3 b, float3 c, float3 d)
 {
+    a=canvasColor(a); b=canvasColor(b); c=canvasColor(c); d=canvasColor(d);
     t = saturate(t) * 3;
     return t < 1 ? lerp(a,b,t) : (t < 2 ? lerp(b,c,t-1) : lerp(c,d,t-2));
 }
@@ -52,13 +66,13 @@ float4 WallpaperBasePS(Full f) : SV_TARGET
         float diagonal=dot(f.uv*points,points)/dot(points,points);
         return float4(fourStops(diagonal,float3(.02,.02,.10),float3(.05,.02,.15),float3(.08,.05,.20),float3(.03,.03,.12)),1);
     }
-    if (theme==3) return float4(y<.5 ? lerp(float3(.05,.10,.18),float3(.08,.16,.24),2*y)
-                                        : lerp(float3(.08,.16,.24),float3(.12,.20,.28),2*y-1),1);
-    return float4(.05,.08,.15,1);
+    if (theme==3) return float4(y<.5 ? lerp(canvasColor(float3(.05,.10,.18)),canvasColor(float3(.08,.16,.24)),2*y)
+                                        : lerp(canvasColor(float3(.08,.16,.24)),canvasColor(float3(.12,.20,.28)),2*y-1),1);
+    return float4(canvasColor(float3(.05,.08,.15)),1);
 }
-float ellipse(float2 point, float2 center, float2 radius)
+float ellipse(float2 samplePos, float2 center, float2 radius)
 {
-    return dot((point-center)/radius,(point-center)/radius)<=1 ? 1 : 0;
+    return dot((samplePos-center)/radius,(samplePos-center)/radius)<=1 ? 1 : 0;
 }
 float4 galaxy(float2 p)
 {
@@ -66,7 +80,7 @@ float4 galaxy(float2 p)
     const float c=.906307787, s=.422618262;
     float2 q=float2(c*v.x-s*v.y,s*v.x+c*v.y)+points*.5;
     float r=saturate(length(q-points*.5)/(points.x*.8));
-    float3 ink=lerp(float3(.3,.1,.5),float3(.1,.1,.4),saturate(r*2));
+    float3 ink=lerp(canvasColor(float3(.3,.1,.5)),canvasColor(float3(.1,.1,.4)),saturate(r*2));
     float a=(.3+.1*sin(seconds*.3))*(1-saturate(2*r-1))*ellipse(q,points*float2(.5,.7),points*float2(.7,.4));
     return float4(ink*a,a);
 }
@@ -81,7 +95,7 @@ float4 nebula(float2 p)
         float angle=seconds*b.w*(theme==1?1:.5)+2*i;
         float2 pos=b.xy+float2(sin(angle),cos(angle*(theme==1?.7:.8)))*(theme==1?.1:.15);
         float a=ellipse(p,pos*points,points.x*b.z*.5)*( (theme==1?.3:.4)+.2*sin(seconds*.5+i));
-        float3 ink=theme==1?systemInk(i==0?1:i==1?3:i==2?2:4):deepInks[i];
+        float3 ink=theme==1?systemInk(i==0?1:i==1?3:i==2?2:4):canvasColor(deepInks[i]);
         sum+=float4(ink*a,a);
     }
     return saturate(sum);
@@ -95,7 +109,7 @@ float4 fluid(float2 p)
         float4 b=blob[i];
         float2 center=(.5+.4*float2(sin(seconds*b.w+b.x),cos(seconds*b.w*.8+b.y)))*points;
         float coverage=ellipse(p,center,.5*min(points.x,points.y)*b.z);
-        outColor=lerp(outColor,float4(ink[i],1),coverage);
+        outColor=lerp(outColor,float4(canvasColor(ink[i]),1),coverage);
     }
     return outColor;
 }

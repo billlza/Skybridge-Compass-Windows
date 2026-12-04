@@ -2383,6 +2383,15 @@ float3 wetGlassColor(float3 color, float2 uv, int panelIndex)
 Texture2D wallpaperTexture : register(t2);
 Texture2D offlineScene : register(t3);
 
+// The offline surface carries encoded Display P3 Canvas colors. The swap chain is sRGB.
+float3 wallpaperSRGB(float3 p3)
+{
+    float3 v=lerp(p3/12.92,pow((p3+.055)/1.055,2.4),step(.04045,p3));
+    float3 s=saturate(float3(dot(v,float3(1.224940,-.224940,0)),dot(v,float3(-.042057,1.042057,0)),
+        dot(v,float3(-.019638,-.078636,1.098274))));
+    return lerp(12.92*s,1.055*pow(s,1/2.4)-.055,step(.0031308,s));
+}
+
 // Sample the selected wallpaper inside the existing atmospheric and glass passes.
 float3 wallpaperLinear(float2 uv)
 {
@@ -2396,7 +2405,7 @@ float3 wallpaperLinear(float2 uv)
     }
     else
     {
-        backgroundLight = pow(saturate(offlineScene.SampleLevel(glassSampler, uv, 0).rgb), 2.2);
+        backgroundLight = pow(wallpaperSRGB(offlineScene.SampleLevel(glassSampler, uv, 0).rgb), 2.2);
     }
     return backgroundLight;
 }
