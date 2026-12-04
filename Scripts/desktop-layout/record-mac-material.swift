@@ -3,20 +3,21 @@ import SwiftUI
 import Foundation
 
 // Sample the native material on uniform colors, independently of any wallpaper or frame.
-// Each center is surrounded by 80 horizontal and 75 vertical points of that same color.
+// Each page holds one blue slice. Red and green vary smoothly along orthogonal axes,
+// with a replicated border, so the native backdrop blur does not mix unrelated swatches.
 @main @MainActor struct MaterialSwatches {
-    static let n = 17, cols = 8, rows = 5
+    static let n = 17, cols = 19, rows = 19
     static func main() {
         let destination = URL(fileURLWithPath: CommandLine.arguments[1])
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        let rect = NSRect(x: 48, y: 60, width: 1280, height: 750)
+        let rect = NSRect(x: 48, y: 60, width: 1444, height: 798)
         let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
         window.hasShadow = false
         window.isOpaque = true
         window.backgroundColor = .black
-        window.colorSpace = .displayP3
-        let pages = (n*n*n+rows*cols-1)/(rows*cols)
+        window.colorSpace = .sRGB
+        let pages = n
         var index = 0
         func next() {
             if index == pages*2 { app.terminate(nil); return }
@@ -26,9 +27,8 @@ import Foundation
             let chart = ZStack {
                 Canvas { context, size in
                     for row in 0..<rows { for col in 0..<cols {
-                        let i = min(n*n*n-1, page*cols*rows+row*cols+col)
-                        let r=Double(i%n)/16, g=Double(i/n%n)/16, b=Double(i/(n*n))/16
-                        let cell = CGRect(x:col*160,y:row*150,width:160,height:150)
+                        let r=Double(min(16,max(0,col-1)))/16, g=Double(min(16,max(0,row-1)))/16, b=Double(page)/16
+                        let cell = CGRect(x:col*76,y:row*42,width:76,height:42)
                         context.fill(Path(cell),with:.color(Color(.displayP3,red:r,green:g,blue:b)))
                     } }
                 }
