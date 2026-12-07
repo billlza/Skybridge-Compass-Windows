@@ -22,6 +22,8 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     private Pending? _waiting;
     private ulong _counter;
     private long _lastHeartbeat = Stopwatch.GetTimestamp();
+    private long _lastAuthenticatedFrame;
+    private int _receivedHeartbeats, _receivedFileFrames;
     private readonly WindowsWebRtcIncomingFiles? _incoming;
     private readonly WindowsWebRtcPairing _pairing;
     internal Task<RemoteControlPairingMaterial> PairingApproved => _pairing.Approved;
@@ -100,10 +102,23 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             // Pairing has its own deadline. Once admitted, require a bound heartbeat within twelve seconds.
             if (PairingApproved.IsCompletedSuccessfully &&
                 Stopwatch.GetElapsedTime(Math.Max(_pairing.ApprovedAt, Interlocked.Read(ref _lastHeartbeat))) > TimeSpan.FromSeconds(12))
+            {
+                LogHeartbeatExpiry();
                 throw new IOException("The remote authenticated heartbeat timed out.");
+            }
             var heartbeat = new LanProductHeartbeat(LanProductControlMessages.Timestamp(DateTimeOffset.UtcNow), _local.DeviceId);
             await SendAsync(WebRtcAppSecurePacketType.AppControl, LanProductControlMessages.Encode(LanControlMessageKind.Heartbeat, heartbeat), token).ConfigureAwait(false);
         } while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
+    }
+
+    private void LogHeartbeatExpiry()
+    {
+        static long Age(long timestamp) => timestamp == 0 ? -1 : (long)Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds;
+        var progress = (_plane as WebRtcProductFramedPlane)?.ReceiveProgress();
+        WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "WebRTC",
+            $"event=peer-heartbeat-expired heartbeatCount={Volatile.Read(ref _receivedHeartbeats)} fileFrames={Volatile.Read(ref _receivedFileFrames)} " +
+            $"heartbeatAgeMs={Age(Interlocked.Read(ref _lastHeartbeat))} authenticatedAgeMs={Age(Interlocked.Read(ref _lastAuthenticatedFrame))} " +
+            $"chunkAgeMs={Age(progress?.LastChunkAt ?? 0)} bufferedBytes={progress?.Buffered ?? -1} expectedBytes={progress?.Expected ?? -1}");
     }
 
     private async Task ControlAsync(CancellationToken token)
@@ -115,6 +130,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             try
             {
                 _replay.ValidateAndRecord(clear);
+                Interlocked.Exchange(ref _lastAuthenticatedFrame, Stopwatch.GetTimestamp());
                 if (clear.PacketType is not (WebRtcAppSecurePacketType.AppControl or WebRtcAppSecurePacketType.FileTransfer)) continue;
                 using var doc = JsonDocument.Parse(clear.Payload, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 16 });
                 var root = doc.RootElement;
@@ -126,6 +142,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                         string id = beat.GetProperty("deviceId").GetString() ?? throw new InvalidDataException("Heartbeat has no sender.");
                         if (RemoteControlHandshakeBinding.CanonicalDeviceId(id) != _peer.DeviceId)
                             throw new InvalidDataException("Heartbeat sender does not match the paired session.");
+                        Interlocked.Increment(ref _receivedHeartbeats);
                         Interlocked.Exchange(ref _lastHeartbeat, Stopwatch.GetTimestamp());
                     }
                     else if (root.TryGetProperty("pairingIdentityExchange", out _))
@@ -143,6 +160,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                 if (!Guid.TryParseExact(idText, "D", out var identifier) || identifier.ToString("D") != idText)
                     throw new InvalidDataException("Invalid transfer identifier.");
                 var op = root.GetProperty("op").GetString();
+                Interlocked.Increment(ref _receivedFileFrames);
                 if (op is "metadata" or "chunk" or "complete" or "cancel")
                 {
                     if (PairingApproved.IsCompletedSuccessfully && _incoming is not null) { _incoming.Enqueue(root); continue; }

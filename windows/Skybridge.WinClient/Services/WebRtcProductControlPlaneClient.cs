@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -476,6 +477,7 @@ internal sealed class WebRtcProductFramedPlane : IWebRtcProductControlPlane
     private readonly byte[] _header = new byte[4];
     private readonly Queue<byte[]> _pending = new();
     private int _pendingBytes, _headerBytes, _bodyBytes;
+    private long _lastChunkAt;
     private byte[]? _body;
     private Action<byte[]>? _consumer;
     private volatile bool _failed;
@@ -486,6 +488,12 @@ internal sealed class WebRtcProductFramedPlane : IWebRtcProductControlPlane
         raw.MessageReceived += ReceiveChunk;
     }
     public bool IsConnected => !_failed && _raw.IsConnected;
+
+    internal (long LastChunkAt, int Buffered, int Expected) ReceiveProgress()
+    {
+        lock (_input)
+            return (_lastChunkAt, _body is null ? _headerBytes : _bodyBytes, _body?.Length ?? 4);
+    }
 
     public event Action<byte[]> MessageReceived
     {
@@ -530,6 +538,7 @@ internal sealed class WebRtcProductFramedPlane : IWebRtcProductControlPlane
         lock (_input)
         {
             if (_failed) return;
+            if (chunk.Length != 0) _lastChunkAt = Stopwatch.GetTimestamp();
             try
             {
                 var input = chunk.AsSpan();

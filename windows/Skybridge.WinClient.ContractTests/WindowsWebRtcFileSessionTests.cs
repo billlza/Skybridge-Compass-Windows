@@ -828,7 +828,16 @@ internal static class WindowsWebRtcFileSessionTests
     private static Task Framing()
     {
         var wire = new Wire(); var plane = new WebRtcProductFramedPlane(wire);
-        wire.Inject([0,0]); wire.Inject([0,3,1,2]); wire.Inject([3,0,0,0,1,4]);
+        wire.Inject([]);
+        Require(plane.ReceiveProgress() == (0L, 0, 4), "An empty callback fabricated transport activity.");
+        wire.Inject([0,0]);
+        var header = plane.ReceiveProgress();
+        Require(header.LastChunkAt > 0 && header.Buffered == 2 && header.Expected == 4, "Fragmented header progress was lost.");
+        wire.Inject([0,3,1,2]);
+        var body = plane.ReceiveProgress();
+        Require(body.LastChunkAt >= header.LastChunkAt && body.Buffered == 2 && body.Expected == 3, "Incomplete payload progress was lost.");
+        wire.Inject([3,0,0,0,1,4]);
+        Require(plane.ReceiveProgress().Buffered == 0, "Completed frames were reported as partial.");
         var data = new List<byte[]>(); plane.MessageReceived += data.Add;
         Require(data.Count == 2 && data[0].SequenceEqual(new byte[]{1,2,3}) && data[1].SequenceEqual(new byte[]{4}), "Framing lost the initial handoff or message boundary.");
         try { wire.Inject([255,255,255,255]); throw new Exception("Oversized payload accepted."); }
