@@ -473,7 +473,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         if (error is TimeoutException) return AudioStreamingStopReason.TimedOut;
         if (error is AudioWavePcmFileException or AudioFlacMetadataException or AudioFlacDecodeException or AudioOriginalFilePreparationException or AudioFlacComponentException)
             return AudioStreamingStopReason.UnsupportedSource;
-        if (error is AudioMembershipException) return AudioStreamingStopReason.AccountRevoked;
+        if (error is AudioMembershipException or AudioAccountRevokedException) return AudioStreamingStopReason.AccountRevoked;
         if (error is AudioPlaybackApprovalException approval)
             return approval.Reason switch
             {

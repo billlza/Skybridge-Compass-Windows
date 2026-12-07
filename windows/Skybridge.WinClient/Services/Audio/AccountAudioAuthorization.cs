@@ -8,6 +8,8 @@ internal sealed record AudioAccountScope(SessionAuthority Authority, string Subj
         new(authentication.Authority, authentication.Subject, authentication.TenantId);
 }
 
+internal sealed class AudioAccountRevokedException() : InvalidOperationException("The audio account authorization has ended.");
+
 /// <summary>One local authenticated-account publication. Token refresh may preserve it; sign-out,
 /// replacement and hard authentication rejection revoke it before any asynchronous cleanup.</summary>
 internal sealed class AccountAudioAuthorization(AudioAccountScope scope)
@@ -18,7 +20,7 @@ internal sealed class AccountAudioAuthorization(AudioAccountScope scope)
     internal void Revoke() => Interlocked.Exchange(ref _revoked, 1);
     internal void RequireCurrent()
     {
-        if (!IsCurrent) throw new InvalidOperationException("The audio account authorization has ended.");
+        if (!IsCurrent) throw new AudioAccountRevokedException();
     }
     internal void RequireAuthentication(AccountDeviceAuthentication authentication)
     {
