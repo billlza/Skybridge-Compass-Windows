@@ -13,7 +13,8 @@ namespace Skybridge.WinClient.Services;
 /// class does not launch the helper and does not prove product AppControl readiness; it only owns
 /// the SDP/ICE exchange needed before the product-control helper can expose its raw IPC port.
 /// </summary>
-public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSignalingPayload? localJoin = null, Action<string>? stage = null)
+public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSignalingPayload? localJoin = null,
+    Action<string>? stage = null, string? publishedAnswererBinding = null)
 {
     internal const string ChangedDescription = "Peer changed its session description during ICE establishment.";
     internal const string OppositeDescription = "Peer sent the opposite description type during ICE establishment.";
@@ -97,13 +98,13 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
         ArgumentNullException.ThrowIfNull(options);
         RequireBound(signalingClient);
 
-        await SendEnvelopeAsync(
-                signalingClient,
-                options,
-                CurrentPathWebRtcSignalingMessageType.Join,
-                localJoin,
-                cancellationToken)
-            .ConfigureAwait(false);
+        // The issuer treats JOIN as a request to publish its offer and all gathered ICE again.
+        // A freshly bound socket still needs its bootstrap. An already advertised binding does not.
+        if (publishedAnswererBinding is null || publishedAnswererBinding != signalingClient.BoundClientId)
+        {
+            await SendEnvelopeAsync(signalingClient, options, CurrentPathWebRtcSignalingMessageType.Join,
+                localJoin, cancellationToken).ConfigureAwait(false);
+        }
 
         var remoteCandidates = new List<WebRtcSignalDocument.SignalCandidate>();
         stage?.Invoke("waiting for peer offer");

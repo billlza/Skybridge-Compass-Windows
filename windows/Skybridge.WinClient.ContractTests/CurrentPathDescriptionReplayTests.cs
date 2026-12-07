@@ -11,6 +11,37 @@ internal static class CurrentPathDescriptionReplayTests
     private const string Candidate = "candidate:1 1 udp 2122260223 192.0.2.8 5000 typ host";
     private const string NextCandidate = "candidate:2 1 udp 2122260222 192.0.2.9 5001 typ host";
 
+    internal static async Task AnswererPublishesOneJoinPerBinding()
+    {
+        foreach (bool alreadyPublished in new[] { false, true })
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var dir = Directory.CreateTempSubdirectory("skybridge-admitted-responder-");
+            try
+            {
+                var frames = new OrderedFrames();
+                frames.Add(JsonSerializer.Serialize(new { type = "bound", sessionId = Room, role = "responder", clientId = "fixture" }));
+                await using var ws = new CurrentPathWebSocketSignalingClient(frames, new(
+                    "https://signaling.example", "/ws", Room, "fixture", Local, "1.0.2", "1"));
+                await ws.ConnectAndBindAsync(deadline.Token);
+                var bootstrap = new CurrentPathWebRtcSignalingPayload(platform: "Windows", osVersion: "10.0.26300");
+                if (alreadyPublished)
+                    await ws.SendAsync(new(Room, Local, Peer, CurrentPathWebRtcSignalingMessageType.Join, bootstrap), deadline.Token);
+                frames.Add(JsonSerializer.Serialize(new CurrentPathWebRtcSignalingEnvelope(
+                    Room, Peer, Local, CurrentPathWebRtcSignalingMessageType.Offer, new(sdp: Sdp))));
+                var options = new CurrentPathWebRtcHelperSignalingBridgeOptions(Room, Local, Peer,
+                    Path.Combine(dir.FullName, "local.json"), Path.Combine(dir.FullName, "peer.json"));
+                WebRtcSignalDocument.Write(options.LocalSignalPath, "answer", Sdp, []);
+                var bridge = new CurrentPathWebRtcHelperSignalingBridge(bootstrap,
+                    publishedAnswererBinding: alreadyPublished ? ws.BoundClientId : "previous-binding");
+                await bridge.ExchangeAnswererAsync(ws, options, deadline.Token);
+                if (!frames.Outbound.SequenceEqual(new[] { ("join", Peer), ("answer", Peer) }))
+                    throw new InvalidDataException("The responder repeated its JOIN or failed to publish its answer to the admitted issuer.");
+            }
+            finally { dir.Delete(recursive: true); }
+        }
+    }
+
     internal static async Task RunAsync()
     {
         foreach (var type in new[] { CurrentPathWebRtcSignalingMessageType.Offer, CurrentPathWebRtcSignalingMessageType.Answer })
@@ -114,12 +145,21 @@ internal static class CurrentPathDescriptionReplayTests
     {
         private readonly Channel<CurrentPathWebSocketReceiveResult> _frames = Channel.CreateUnbounded<CurrentPathWebSocketReceiveResult>();
         internal TaskCompletionSource WaitingForNextFrame { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal List<(string, string)> Outbound { get; } = [];
         internal void Add(string text)
         {
             if (!_frames.Writer.TryWrite(CurrentPathWebSocketReceiveResult.TextMessage(text))) throw new InvalidOperationException();
         }
         public Task ConnectAsync(Uri uri, IReadOnlyDictionary<string, string> headers, CancellationToken token) => Task.CompletedTask;
-        public Task SendTextAsync(string text, CancellationToken token) => Task.CompletedTask;
+        public Task SendTextAsync(string text, CancellationToken token)
+        {
+            using var data = JsonDocument.Parse(text);
+            var message = data.RootElement;
+            if (message.TryGetProperty("to", out var to))
+                Outbound.Add((message.GetProperty("type").GetString() ?? throw new InvalidDataException("Missing signal type."),
+                    to.GetString() ?? throw new InvalidDataException("Missing signal destination.")));
+            return Task.CompletedTask;
+        }
         public Task<CurrentPathWebSocketReceiveResult> ReceiveAsync(int limit, CancellationToken token)
         {
             if (_frames.Reader.TryRead(out var message)) return Task.FromResult(message);

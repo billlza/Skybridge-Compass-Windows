@@ -133,7 +133,7 @@ internal sealed class WindowsLiveConnectionCodes(
             if (ws.BoundRole != (hosting ? "initiator" : "responder"))
                 throw new InvalidDataException("The server did not bind the requested room role.");
             var localJoin = WindowsWebRtcPairing.JoinPayload(local, receiveJoinChallenge: !hosting);
-            await ws.SendAsync(new(room, local.DeviceId, null, CurrentPathWebRtcSignalingMessageType.Join, localJoin,
+            await ws.SendAsync(new(room, local.DeviceId, lookup?.InitiatorDeviceId, CurrentPathWebRtcSignalingMessageType.Join, localJoin,
                 sentAt: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d), setup.Token).ConfigureAwait(false);
 
             Enter("peer identity and KEM keys");
@@ -210,7 +210,8 @@ internal sealed class WindowsLiveConnectionCodes(
                 Enter("starting the data channel");
                 var connector = new CurrentPathWebRtcProductControlSessionConnector(
                     new WebRtcHelperLaunchClient(new(helperPath, directory, iceServersCsv: "stun:stun.l.google.com:19302",
-                        launchTimeout: TimeSpan.FromSeconds(30), iceCredentialsJson: turn.IceConfiguration)), signaling, new CurrentPathWebRtcHelperSignalingBridge(localJoin, Enter),
+                        launchTimeout: TimeSpan.FromSeconds(30), iceCredentialsJson: turn.IceConfiguration)), signaling,
+                    new CurrentPathWebRtcHelperSignalingBridge(localJoin, Enter, publishedAnswererBinding: hosting ? null : ws.BoundClientId),
                     new(room, local.DeviceId, remoteId, fingerprint, CurrentPathProtocolSigningAlgorithm.MLDsa65,
                         TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30)));
                 await using var transport = new WebRtcProductControlTransportProvider(connector, new(!hosting, 0, 15_000, useProductFraming: true));

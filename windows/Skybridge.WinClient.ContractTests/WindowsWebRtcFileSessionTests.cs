@@ -19,6 +19,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("a signed iPad issuer can deliver its exact JOIN receipt challenge", AppleIssuerChallenge),
         ("An identical authenticated-room description preserves later ICE and rejects changed SDP, room or peer", CurrentPathDescriptionReplayTests.RunAsync),
         ("Mac candidate-enriched offer and answer preserve the accepted description and bound ICE generation", CurrentPathDescriptionReplayTests.EnrichedReplayAsync),
+        ("A responder publishes one JOIN per binding and one answer to the admitted issuer", CurrentPathDescriptionReplayTests.AnswererPublishesOneJoinPerBinding),
         ("late WebRTC invites keep valid TURN credentials and renew only the bound room and role", LateTurnLease),
         ("Android's signed WebRTC completion binds the transfer, chunks, receive key and saved bytes", SignedMobileCompletion),
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
