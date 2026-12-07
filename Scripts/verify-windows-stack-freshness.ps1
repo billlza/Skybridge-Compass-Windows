@@ -182,7 +182,7 @@ Assert-Contains -Text $rustToolchain -Needle 'channel = "1.100.1"' -Message "rus
 Assert-Contains -Text $workflow -Needle 'actions/checkout@v7.0.1' -Message "Windows CI must pin actions/checkout v7.0.1."
 Assert-Contains -Text $workflow -Needle 'actions/setup-dotnet@v6.1.0' -Message "Windows CI must pin actions/setup-dotnet v6.1.0."
 Assert-Contains -Text $workflow -Needle 'global-json-file: global.json' -Message "Windows CI must consume the repository .NET SDK pin."
-Assert-Contains -Text $workflow -Needle 'cargo install cargo-llvm-cov --version 0.9.3 --locked' -Message "Windows CI must pin cargo-llvm-cov 0.9.3."
+Assert-Contains -Text $workflow -Needle 'cargo install cargo-llvm-cov --version 0.9.4 --locked' -Message "Windows CI must pin cargo-llvm-cov 0.9.4."
 
 $approvedCargoVersions = [ordered]@{
     "thiserror" = "2.0.21"
@@ -301,7 +301,7 @@ if ($CheckOnline) {
         Assert-True -Condition ($latestCrates[$dependency] -eq $cargoVersions[$dependency]) -Message "Cargo dependency $dependency is not current stable: project=$($cargoVersions[$dependency]) latest=$($latestCrates[$dependency])"
     }
     $latestCargoLlvmCov = Get-LatestStableCrateVersion -CrateName "cargo-llvm-cov"
-    Assert-True -Condition ($latestCargoLlvmCov -eq "0.9.3") -Message "cargo-llvm-cov latest stable changed: $latestCargoLlvmCov"
+    Assert-True -Condition ($latestCargoLlvmCov -eq "0.9.4") -Message "cargo-llvm-cov latest stable changed: $latestCargoLlvmCov"
 
     $checkoutLatest = Invoke-RestMethod -Uri $sourceUris.checkoutLatestRelease
     Assert-True -Condition ($checkoutLatest.tag_name -eq "v7.0.1") -Message "actions/checkout latest stable changed: $($checkoutLatest.tag_name)"
@@ -401,7 +401,7 @@ if (-not [string]::IsNullOrWhiteSpace($EvidencePath)) {
             dotnetLatestSdk = "10.0.404"
             dotnetEolDate = "2028-11-14"
             rustStable = "1.100.1"
-            cargoLlvmCov = "0.9.3"
+            cargoLlvmCov = "0.9.4"
             checkout = "v7.0.1"
             setupDotnet = "v6.1.0"
             sipsorcery = "10.0.21"
