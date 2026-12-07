@@ -55,6 +55,16 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
                 throw new InvalidDataException("The pairing identity changed within this secure session.");
         }
     }
+    internal static CurrentPathWebRtcSignalingPayload JoinPayload(RemoteControlPairingMaterial local, bool receiveJoinChallenge = false)
+    {
+        var kem = new List<CurrentPathBootstrapKemPublicKey> { new(0x0101, local.MlKem768PublicKey.ToArray()) };
+        if (local.HasQPeriaptKey) kem.Add(new(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound, local.QPeriaptPublicKey.ToArray()));
+        return new(protocolSigningAlgorithm: local.ProtocolSigningAlgorithm, protocolPublicKeyFingerprint: local.ProtocolPublicKeyFingerprint,
+            protocolPublicKeyBytes: local.ProtocolPublicKey.ToArray(), kemPublicKeys: kem,
+            platform: "Windows", osVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
+            joinReceiptVersion: receiveJoinChallenge ? (byte)1 : null);
+    }
+
     internal static RemoteControlPairingMaterial Material(string id, string name, byte[] signer, IEnumerable<LanKemPublicKey> keys,
         string? platform, string? osVersion)
     {

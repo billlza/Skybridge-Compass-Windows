@@ -16,6 +16,7 @@ internal static class WindowsWebRtcFileSessionTests
     [
         ("bundled Apple-style video and data answer keeps valid RTX and removes RTX for an unnegotiated format", WebRtcMediaAnswerTests.InactiveBundledVideo),
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
+        ("a signed iPad issuer can deliver its exact JOIN receipt challenge", AppleIssuerChallenge),
         ("An identical authenticated-room description preserves later ICE and rejects changed SDP, room or peer", CurrentPathDescriptionReplayTests.RunAsync),
         ("Mac candidate-enriched offer and answer preserve the accepted description and bound ICE generation", CurrentPathDescriptionReplayTests.EnrichedReplayAsync),
         ("late WebRTC invites keep valid TURN credentials and renew only the bound room and role", LateTurnLease),
@@ -184,6 +185,68 @@ internal static class WindowsWebRtcFileSessionTests
     }
 
     private static Task BothDirections() => Transfer(accept: true);
+
+    private static async Task AppleIssuerChallenge()
+    {
+        var peer = Peer("id:issuer-device", "iPad", 6);
+        var join = new CurrentPathWebRtcSignalingPayload(protocolSigningAlgorithm: "ML-DSA-65",
+            protocolPublicKeyFingerprint: peer.ProtocolPublicKeyFingerprint, protocolPublicKeyBytes: peer.ProtocolPublicKey.ToArray(),
+            kemPublicKeys: [new(0x0101, peer.MlKem768PublicKey.ToArray())], platform: "iOS", osVersion: "26.1");
+        var envelope = new CurrentPathWebRtcSignalingEnvelope("issued-room", peer.DeviceId, "id:windows-receiver",
+            CurrentPathWebRtcSignalingMessageType.Join, join);
+        var wire = System.Text.Json.Nodes.JsonNode.Parse(CurrentPathSignalingFrameCodec.EncodeEnvelope(envelope))!.AsObject();
+        wire["payload"]!["joinReceiptNonce"] = Convert.ToBase64String(Enumerable.Range(0,32).Select(n => (byte)n).ToArray());
+        var result = CurrentPathSignalingFrameCodec.ParseInboundText(wire.ToJsonString()).Envelope;
+        Require(result?.Payload?.ProtocolPublicKeyFingerprint == peer.ProtocolPublicKeyFingerprint, "Lost the signed iPad issuer's JOIN.");
+        var payload = result!.Payload!;
+        var transcript = WebRtcJoinReceipt.Transcript("issued-room", peer.DeviceId, "id:windows-receiver", peer, payload);
+        Require(Convert.ToHexStringLower(SHA256.HashData(transcript)) == "07bcfb88f670bac38955af0ff771888552d0b0cbfcb2072ba3cf602c958ba66e",
+            "The signed receipt transcript differs from the big-endian Apple v1 framing.");
+        static void Reject(Action check)
+        {
+            try { check(); } catch (Exception ex) when (ex is InvalidDataException or JsonException) { return; }
+            throw new InvalidOperationException("An unrelated or malformed JOIN was eligible for a receipt.");
+        }
+        void InvalidField(string field, System.Text.Json.Nodes.JsonNode value)
+        {
+            var changed = wire.DeepClone(); changed["payload"]![field] = value;
+            Reject(() => CurrentPathSignalingFrameCodec.ParseInboundText(changed.ToJsonString()));
+        }
+        InvalidField("joinReceiptVersion", 2);
+        InvalidField("joinReceiptNonce", Convert.ToBase64String(new byte[31]));
+        InvalidField("joinReceiptSignature", Convert.ToBase64String(new byte[64]));
+        InvalidField("undeclaredBootstrapFlag", 1);
+        Reject(() => WebRtcJoinReceipt.Transcript("issued-room", "id:other-issuer", "id:windows-receiver", peer, payload));
+        Reject(() => WebRtcJoinReceipt.Transcript("issued-room", peer.DeviceId, peer.DeviceId, peer, payload));
+        Reject(() => WebRtcJoinReceipt.Transcript("issued-room", peer.DeviceId, "id:windows-receiver", Peer(peer.DeviceId,"Other",7), payload));
+        foreach (var replaced in new [] { "duplicate", "key" })
+        {
+            var changed = wire.DeepClone();
+            var keys = changed["payload"]!["kemPublicKeys"]!.AsArray();
+            if (replaced == "duplicate") keys.Add(keys[0]!.DeepClone());
+            else keys[0]!["publicKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)3,1184).ToArray());
+            Reject(() => WebRtcJoinReceipt.Transcript("issued-room", peer.DeviceId, "id:windows-receiver", peer,
+                CurrentPathSignalingFrameCodec.ParseInboundText(changed.ToJsonString()).Envelope!.Payload!));
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            var folder = Directory.CreateTempSubdirectory("sbwc-join-receipt-").FullName;
+            try
+            {
+                using var receiver = await RemoteControlIdentityStore.LoadOrCreateAsync(folder, "Windows");
+                var local = receiver.PublicMaterial;
+                var sig = receiver.SignInstalledWebRtcJoin("issued-room", peer.DeviceId, peer, payload);
+                var reply = WindowsWebRtcPairing.JoinPayload(local, receiveJoinChallenge: true).WithJoinReceipt(sig);
+                using var verifier = MLDsa.ImportMLDsaPublicKey(MLDsaAlgorithm.MLDsa65, local.ProtocolPublicKey.Span);
+                var original = WebRtcJoinReceipt.Transcript("issued-room", peer.DeviceId, local.DeviceId, peer, payload);
+                var other = WebRtcJoinReceipt.Transcript("different-room", peer.DeviceId, local.DeviceId, peer, payload);
+                Require(reply.JoinReceiptVersion == 1 && reply.JoinReceiptNonce is null &&
+                    verifier.VerifyData(original, reply.JoinReceiptSignature!) && !verifier.VerifyData(other, sig),
+                    "Windows did not sign the original room and double-bound device inventory.");
+            }
+            finally { Directory.Delete(folder,true); }
+        }
+    }
     private static Task Decline() => Transfer(accept: false);
 
     internal static Task TransferOverHelpers(IWebRtcProductControlPlane left, IWebRtcProductControlPlane right) =>

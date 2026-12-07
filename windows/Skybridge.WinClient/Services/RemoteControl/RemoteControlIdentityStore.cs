@@ -160,6 +160,18 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         }
     }
 
+    internal byte[] SignInstalledWebRtcJoin(string room, string issuer, RemoteControlPairingMaterial installed,
+        CurrentPathWebRtcSignalingPayload challenge)
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            var transcript = WebRtcJoinReceipt.Transcript(room, issuer, PublicMaterial.DeviceId, installed, challenge);
+            using var signer = MLDsa.ImportMLDsaPrivateKey(MLDsaAlgorithm.MLDsa65, _signingPrivateKey);
+            return signer.SignData(transcript);
+        }
+    }
+
     public WebRtcProductPqcHandshakeCryptoProvider CreateCryptoProvider()
     {
         lock (_gate)

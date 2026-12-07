@@ -1259,7 +1259,10 @@ public sealed record CurrentPathWebRtcSignalingPayload
         byte[]? protocolPublicKeyBytes = null,
         IReadOnlyList<CurrentPathBootstrapKemPublicKey>? kemPublicKeys = null,
         string? platform = null,
-        string? osVersion = null)
+        string? osVersion = null,
+        byte? joinReceiptVersion = null,
+        byte[]? joinReceiptNonce = null,
+        byte[]? joinReceiptSignature = null)
     {
         Sdp = ValidateBoundedUtf8Text(sdp, MaxSdpBytes, "current-path SDP");
         Candidate = ValidateBoundedUtf8Text(candidate, MaxIceCandidateBytes, "current-path ICE candidate");
@@ -1288,6 +1291,17 @@ public sealed record CurrentPathWebRtcSignalingPayload
         KemPublicKeys = kemPublicKeys?.Select(key => new CurrentPathBootstrapKemPublicKey(key.SuiteWireId, key.PublicKey)).ToArray();
         Platform = ValidateShortMetadata(platform, "current-path platform");
         OsVersion = ValidateShortMetadata(osVersion, "current-path OS version");
+        if (joinReceiptVersion is not (null or 1) ||
+            (joinReceiptNonce is not null && joinReceiptNonce.Length != 32) ||
+            (joinReceiptSignature is not null && (joinReceiptVersion != 1 || joinReceiptNonce is not null ||
+                joinReceiptSignature.Length != MLDsaAlgorithm.MLDsa65.SignatureSizeInBytes)))
+            throw new InvalidDataException("Invalid WebRTC JOIN receipt fields.");
+        if ((joinReceiptNonce is not null || joinReceiptSignature is not null) &&
+            (ProtocolSigningAlgorithm != "ML-DSA-65" || ProtocolPublicKeyBytes is null || ProtocolPublicKeyFingerprint is null || KemPublicKeys is not { Count: > 0 }))
+            throw new InvalidDataException("A JOIN receipt requires the complete ML-DSA identity and KEM inventory.");
+        JoinReceiptVersion = joinReceiptVersion;
+        JoinReceiptNonce = joinReceiptNonce?.ToArray();
+        JoinReceiptSignature = joinReceiptSignature?.ToArray();
     }
 
     [JsonPropertyName("sdp")]
@@ -1333,6 +1347,23 @@ public sealed record CurrentPathWebRtcSignalingPayload
     [JsonPropertyName("osVersion")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OsVersion { get; }
+
+    [JsonPropertyName("joinReceiptVersion")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? JoinReceiptVersion { get; }
+
+    [JsonPropertyName("joinReceiptNonce")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? JoinReceiptNonce { get; }
+
+    [JsonPropertyName("joinReceiptSignature")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? JoinReceiptSignature { get; }
+
+    internal CurrentPathWebRtcSignalingPayload WithJoinReceipt(byte[] signature) =>
+        new(protocolSigningAlgorithm: ProtocolSigningAlgorithm, protocolPublicKeyFingerprint: ProtocolPublicKeyFingerprint,
+            protocolPublicKeyBytes: ProtocolPublicKeyBytes, kemPublicKeys: KemPublicKeys, platform: Platform, osVersion: OsVersion,
+            joinReceiptVersion: 1, joinReceiptSignature: signature);
 
     private static string? ValidateBoundedUtf8Text(string? raw, int maxBytes, string label)
     {
@@ -1468,6 +1499,9 @@ public sealed record CurrentPathWebRtcSignalingEnvelope
         CurrentPathWebRtcSignalingMessageType type,
         CurrentPathWebRtcSignalingPayload? payload)
     {
+        if (type != CurrentPathWebRtcSignalingMessageType.Join &&
+            (payload?.JoinReceiptVersion is not null || payload?.JoinReceiptNonce is not null || payload?.JoinReceiptSignature is not null))
+            throw new InvalidDataException("JOIN receipt fields appeared on a different signaling message.");
         switch (type)
         {
             case CurrentPathWebRtcSignalingMessageType.Offer:

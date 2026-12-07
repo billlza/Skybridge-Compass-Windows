@@ -132,7 +132,7 @@ internal sealed class WindowsLiveConnectionCodes(
             await ws.ConnectAndBindAsync(setup.Token).ConfigureAwait(false);
             if (ws.BoundRole != (hosting ? "initiator" : "responder"))
                 throw new InvalidDataException("The server did not bind the requested room role.");
-            var localJoin = JoinPayload(local);
+            var localJoin = WindowsWebRtcPairing.JoinPayload(local, receiveJoinChallenge: !hosting);
             await ws.SendAsync(new(room, local.DeviceId, null, CurrentPathWebRtcSignalingMessageType.Join, localJoin,
                 sentAt: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d), setup.Token).ConfigureAwait(false);
 
@@ -154,12 +154,16 @@ internal sealed class WindowsLiveConnectionCodes(
             {
                 if (lookup!.InitiatorProtocolSigningAlgorithm != CurrentPathProtocolSigningAlgorithm.MLDsa65)
                     throw new InvalidDataException("The advertised device does not meet the ML-DSA identity policy.");
-                var known = identity.FindWebRtcIdentity(lookup.InitiatorDeviceId, lookup.InitiatorProtocolPublicKeyFingerprint);
-                var pinned = known.Compared ?? known.PreviouslyTrusted;
-                peer = pinned is null
-                    ? await WaitForPeerAsync(ws, room, local.DeviceId, identity, lookup.InitiatorDeviceId,
-                        lookup.InitiatorProtocolPublicKeyFingerprint, setup.Token).ConfigureAwait(false)
-                    : new(lookup.InitiatorDeviceId, pinned, [], "remembered");
+                peer = await WaitForPeerAsync(ws, room, local.DeviceId, identity, lookup.InitiatorDeviceId,
+                    lookup.InitiatorProtocolPublicKeyFingerprint, setup.Token).ConfigureAwait(false);
+                if (peer.Challenge is { } challenge)
+                {
+                    setup.Token.ThrowIfCancellationRequested();
+                    var signature = identity.SignInstalledWebRtcJoin(room, peer.WireId, peer.Material, challenge);
+                    localJoin = localJoin.WithJoinReceipt(signature);
+                    await ws.SendAsync(new(room, local.DeviceId, peer.WireId, CurrentPathWebRtcSignalingMessageType.Join, localJoin),
+                        setup.Token).ConfigureAwait(false);
+                }
             }
 
             using var connecting = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -377,16 +381,8 @@ internal sealed class WindowsLiveConnectionCodes(
         }
     }
 
-    internal static CurrentPathWebRtcSignalingPayload JoinPayload(RemoteControlPairingMaterial local)
-    {
-        var kem = new List<CurrentPathBootstrapKemPublicKey> { new(0x0101, local.MlKem768PublicKey.ToArray()) };
-        if (local.HasQPeriaptKey) kem.Add(new(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound, local.QPeriaptPublicKey.ToArray()));
-        return new(protocolSigningAlgorithm: local.ProtocolSigningAlgorithm, protocolPublicKeyFingerprint: local.ProtocolPublicKeyFingerprint,
-            protocolPublicKeyBytes: local.ProtocolPublicKey.ToArray(), kemPublicKeys: kem,
-            platform: "Windows", osVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version));
-    }
-
-    private sealed record Candidate(string WireId, RemoteControlPairingMaterial Material, IReadOnlyList<CurrentPathSignalingInboundMessage> Early, string Source);
+    private sealed record Candidate(string WireId, RemoteControlPairingMaterial Material, IReadOnlyList<CurrentPathSignalingInboundMessage> Early,
+        string Source, CurrentPathWebRtcSignalingPayload? Challenge);
 
     private static async Task<Candidate> WaitForPeerAsync(CurrentPathWebSocketSignalingClient socket, string room,
         string localId, RemoteControlIdentityStore identity, string? expectedId, string? expectedFingerprint, CancellationToken token)
@@ -409,6 +405,8 @@ internal sealed class WindowsLiveConnectionCodes(
                 continue;
             }
             var payload = join.Payload;
+            if (payload?.JoinReceiptSignature is not null || (payload?.JoinReceiptNonce is not null && expectedId is null))
+                throw new InvalidDataException("Unexpected JOIN receipt for this signaling role.");
             var fp = payload?.ProtocolPublicKeyFingerprint;
             if (fp != null && expectedFingerprint != null && fp != expectedFingerprint)
                 throw new InvalidDataException("The joining signer conflicts with the redeemed code.");
@@ -418,7 +416,7 @@ internal sealed class WindowsLiveConnectionCodes(
             string source;
             if (payload?.ProtocolSigningAlgorithm == null && fp == null && payload?.ProtocolPublicKeyBytes == null)
             {
-                if (pinned == null || pinned.IsProtocolIdentityOnly) continue;
+                if (pinned == null || pinned.IsProtocolIdentityOnly || expectedId is not null) continue;
                 material = pinned;
                 source = "remembered";
             }
@@ -434,7 +432,8 @@ internal sealed class WindowsLiveConnectionCodes(
                 material = received;
                 source = "join";
             }
-            return new(join.From, material, early.Where(m => m.Envelope?.From == join.From).ToArray(), source);
+            return new(join.From, material, early.Where(m => m.Envelope?.From == join.From).ToArray(), source,
+                payload?.JoinReceiptNonce is not null ? payload : null);
         }
     }
 
