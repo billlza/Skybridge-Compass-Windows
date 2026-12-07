@@ -1901,7 +1901,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
 
     public string ConnectionStatus => ConnectionState.ToString();
 
-    internal bool ConnectionCodeIsBusy => _workspaceBusyCoordinator.ConnectionCodeIsBusy;
+    internal bool InteractiveActionIsBusy => _workspaceBusyCoordinator.InteractiveActionIsBusy;
 
     public bool IsBusy
     {

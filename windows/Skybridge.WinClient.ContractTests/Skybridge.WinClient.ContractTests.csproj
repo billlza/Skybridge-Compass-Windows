@@ -226,6 +226,7 @@
     <Compile Include="..\Skybridge.WinClient\ViewModels\DiscoveryBrowserActions.cs" Link="ViewModels\DiscoveryBrowserActions.cs" />
     <Compile Include="..\Skybridge.WinClient\ViewModels\RemoteDesktopWorkspaceActions.cs" Link="ViewModels\RemoteDesktopWorkspaceActions.cs" />
     <Compile Include="..\Skybridge.WinClient\ViewModels\WorkspaceBusyCoordinator.cs" Link="ViewModels\WorkspaceBusyCoordinator.cs" />
+    <Compile Include="..\Skybridge.WinClient\ViewModels\FileTransferWorkspaceActions.cs" Link="ViewModels\FileTransferWorkspaceActions.cs" />
     <Compile Include="..\Skybridge.WinClient\ViewModels\WorkspaceStatusPatchApplier.cs" Link="ViewModels\WorkspaceStatusPatchApplier.cs" />
   </ItemGroup>
   <ItemGroup>

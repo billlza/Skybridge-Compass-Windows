@@ -24,10 +24,10 @@ internal sealed class WorkspaceBusyCoordinator
     }
 
     private bool _monitorActionPending;
-    private bool _connectionCodePending;
+    private bool _interactiveActionPending;
     public bool ScheduledDiscoveryActive { get; private set; }
-    public bool ConnectionCodeIsBusy => _connectionCodePending || (_isBusy() && !ScheduledDiscoveryActive);
-    public bool MonitorIsBusy => _monitorActionPending || ConnectionCodeIsBusy;
+    public bool InteractiveActionIsBusy => _interactiveActionPending || (_isBusy() && !ScheduledDiscoveryActive);
+    public bool MonitorIsBusy => _monitorActionPending || InteractiveActionIsBusy;
     public event Action? CommandAvailabilityChanged;
 
     public Task RunAsync(WorkspaceErrorScope errorScope, Func<Task> action) =>
@@ -38,19 +38,25 @@ internal sealed class WorkspaceBusyCoordinator
     public Task RunScheduledDiscoveryAsync(Func<Task> action) =>
         RunExclusiveAsync(WorkspaceErrorScope.DeviceDiscovery, action, scheduledDiscovery: true);
 
-    public async Task RunConnectionCodeAsync(Func<Task> action)
+    public Task RunConnectionCodeAsync(Func<Task> action) =>
+        RunInteractiveActionAsync(WorkspaceErrorScope.CrossNetwork, action);
+
+    public Task RunFileSelectionAsync(Func<Task> action) =>
+        RunInteractiveActionAsync(WorkspaceErrorScope.FileTransfer, action);
+
+    private async Task RunInteractiveActionAsync(WorkspaceErrorScope errorScope, Func<Task> action)
     {
-        if (ConnectionCodeIsBusy) return;
-        _connectionCodePending = true;
+        if (InteractiveActionIsBusy) return;
+        _interactiveActionPending = true;
         try
         {
             _setBusy(true);
             CommandAvailabilityChanged?.Invoke();
-            await RunWithoutBusyGuardAsync(WorkspaceErrorScope.CrossNetwork, action);
+            await RunWithoutBusyGuardAsync(errorScope, action);
         }
         finally
         {
-            _connectionCodePending = false;
+            _interactiveActionPending = false;
             _setBusy(ScheduledDiscoveryActive);
             CommandAvailabilityChanged?.Invoke();
         }
@@ -93,7 +99,7 @@ internal sealed class WorkspaceBusyCoordinator
         finally
         {
             ScheduledDiscoveryActive = false;
-            _setBusy(_connectionCodePending);
+            _setBusy(_interactiveActionPending);
         }
     }
 

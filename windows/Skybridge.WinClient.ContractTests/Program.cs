@@ -144,6 +144,8 @@ if (args.Length == 2 && args[0] == "--native-webrtc-file-transfer")
 
 if (args.SequenceEqual(["--file-transfer-regressions"]))
 {
+    await VerifyFilePickerDuringDiscoveryAsync();
+    Console.WriteLine("PASS first file and folder selection during scheduled discovery");
     foreach (var test in ClassicFileTransferWireTests.Cases.Concat(ClassicFileTransferOperationTests.Cases).Concat(LanProductControlSessionTests.ConnectedFileCases).Concat(WindowsWebRtcFileSessionTests.Cases))
     { await test.Run(); Console.WriteLine("PASS " + test.Name); }
     return;
@@ -352,6 +354,7 @@ if (args.Length != 0 && !args.SequenceEqual(["--audio-account"]))
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("Scheduled discovery preserves monitor input and exclusive foreground gates", VerifyMonitorDiscoveryOverlapAsync),
+    ("First file or folder selection survives background discovery and retains its foreground owner", VerifyFilePickerDuringDiscoveryAsync),
     ("First invitation action remains available throughout scheduled discovery and owns its failure status", VerifyCodeDuringDiscoveryAsync),
     ("Windows hardware monitor counters and sensor identity", HardwareMonitorTests.Calculations),
     ("Windows monitor drains an in-flight read and resumes with a fresh session", HardwareMonitorTests.SessionBoundaries),
@@ -3833,6 +3836,43 @@ static string FindRepositoryRoot()
     throw new DirectoryNotFoundException("Could not locate the Skybridge-Compass repository root.");
 }
 
+static async Task VerifyFilePickerDuringDiscoveryAsync()
+{
+    foreach (bool folder in new[] { false, true })
+    foreach (bool scanEndsFirst in new[] { false, true })
+    {
+        var coordinator = BuildBusyCoordinator(out _, out _);
+        var client = new HeldFilePicker();
+        var actions = new FileTransferWorkspaceActions(coordinator, client, _ => { }, _ => { }, _ => { });
+        var endScan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scan = coordinator.RunScheduledDiscoveryAsync(() => endScan.Task);
+        var selection = folder ? actions.SelectFolderAsync() : actions.SelectFilesAsync();
+        if (client.Files != (folder ? 0 : 1) || client.Folders != (folder ? 1 : 0))
+            throw new InvalidOperationException("The first file picker command was lost during background discovery.");
+        int invitations = 0;
+        Task Invite() { invitations++; return Task.CompletedTask; }
+        if (scanEndsFirst) { endScan.SetResult(); await scan; }
+        await actions.SelectFilesAsync();
+        await actions.SelectFolderAsync();
+        await coordinator.RunConnectionCodeAsync(Invite);
+        if (client.Files + client.Folders != 1 || invitations != 0)
+            throw new InvalidOperationException("A second foreground action entered an outstanding selection.");
+        client.Complete.SetResult(new("Chosen", "Done", ""));
+        await selection;
+        if (!scanEndsFirst) { endScan.SetResult(); await scan; }
+        var endManual = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manual = coordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery, () => endManual.Task);
+        await actions.SelectFilesAsync();
+        if (client.Files + client.Folders != 1)
+            throw new InvalidOperationException("File selection overlapped foreground discovery.");
+        endManual.SetResult();
+        await manual;
+        await actions.SelectFolderAsync();
+        if (client.Files + client.Folders != 2)
+            throw new InvalidOperationException("The completed selection left the next picker blocked.");
+    }
+}
+
 static async Task VerifyCodeDuringDiscoveryAsync()
 {
     foreach (bool scanEndsFirst in new[] { false, true })
@@ -3841,21 +3881,21 @@ static async Task VerifyCodeDuringDiscoveryAsync()
         var endScan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var endCode = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var scanning = coordinator.RunScheduledDiscoveryAsync(() => endScan.Task);
-        if (coordinator.ConnectionCodeIsBusy) throw new Exception("Scheduled scanning disabled the first invitation click.");
+        if (coordinator.InteractiveActionIsBusy) throw new Exception("Scheduled scanning disabled the first invitation click.");
         int starts = 0;
         var code = coordinator.RunConnectionCodeAsync(() => { starts++; return endCode.Task; });
         await coordinator.RunConnectionCodeAsync(() => { starts++; return Task.CompletedTask; });
-        if (starts != 1 || !coordinator.ConnectionCodeIsBusy || !coordinator.ScheduledDiscoveryActive)
+        if (starts != 1 || !coordinator.InteractiveActionIsBusy || !coordinator.ScheduledDiscoveryActive)
             throw new Exception("Invitation and scan did not retain distinct ownership.");
         if (scanEndsFirst)
         {
             endScan.SetResult(); await scanning;
-            if (!coordinator.ConnectionCodeIsBusy || coordinator.ScheduledDiscoveryActive) throw new Exception("Background completion released the live invitation.");
+            if (!coordinator.InteractiveActionIsBusy || coordinator.ScheduledDiscoveryActive) throw new Exception("Background completion released the live invitation.");
             await coordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery, () => { starts++; return Task.CompletedTask; });
             if (starts != 1) throw new Exception("Another foreground operation overlapped the invitation.");
         }
         endCode.SetResult(); await code;
-        if (coordinator.ConnectionCodeIsBusy) throw new Exception("Completed invitation did not release its own gate.");
+        if (coordinator.InteractiveActionIsBusy) throw new Exception("Completed invitation did not release its own gate.");
         if (!scanEndsFirst) { endScan.SetResult(); await scanning; }
         var exclusive = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var manual = coordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery, () => exclusive.Task);
@@ -3928,6 +3968,28 @@ static WorkspaceBusyCoordinator BuildBusyCoordinator(
             _ => { },
             _ => { }),
         new WorkspaceErrorStatusClient());
+}
+
+sealed class HeldFilePicker : IFileTransferWorkspaceClient
+{
+    public int Files { get; private set; }
+    public int Folders { get; private set; }
+    public TaskCompletionSource<FileTransferWorkspaceActionResult> Complete { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public bool CanSelectFiles() => true;
+    public bool CanSelectFolder() => true;
+    public string BuildSelectFilesPendingStatus() => "Choosing files";
+    public string BuildSelectFolderPendingStatus() => "Choosing a folder";
+    public Task<FileTransferWorkspaceActionResult> BuildSelectFilesActionAsync() { Files++; return Complete.Task; }
+    public Task<FileTransferWorkspaceActionResult> BuildSelectFolderActionAsync() { Folders++; return Complete.Task; }
+    public string BuildInitialStatus() => throw new NotSupportedException();
+    public string BuildPendingStatus() => throw new NotSupportedException();
+    public string BuildCompletedStatus(FileTransferWorkspaceSnapshot snapshot) => throw new NotSupportedException();
+    public string BuildCompletedStatusMessage() => throw new NotSupportedException();
+    public Task<FileTransferWorkspaceSnapshot> BuildReadOnlySnapshotAsync() => throw new NotSupportedException();
+    public bool CanGenerateShareQr() => false;
+    public string BuildShareQrPendingStatus() => throw new NotSupportedException();
+    public Task<FileTransferWorkspaceActionResult> BuildShareQrActionAsync() => throw new NotSupportedException();
 }
 
 sealed class MutableString

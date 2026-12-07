@@ -94,7 +94,7 @@ internal sealed class WorkspaceCommandGateCoordinator
 
     public bool CanUseCrossNetworkConnection(WorkspaceCommandGateState state) =>
         _workspaceCommandStateClient.CanUseCrossNetworkConnection(
-            state.ConnectionCodeBusy ?? state.IsBusy,
+            state.InteractiveActionBusy ?? state.IsBusy,
             IsFeatureSelected(state.SelectedFeature, FeatureEntryId.DeviceDiscovery));
 
     public bool CanScanQrCode(WorkspaceCommandGateState state) =>
@@ -146,16 +146,19 @@ internal sealed class WorkspaceCommandGateCoordinator
     public bool CanSelectFileTransferFiles(WorkspaceCommandGateState state) =>
         CanUseFileTransferAction(
             state,
+            state.InteractiveActionBusy ?? state.IsBusy,
             _fileTransferClient.CanSelectFiles());
 
     public bool CanSelectFileTransferFolder(WorkspaceCommandGateState state) =>
         CanUseFileTransferAction(
             state,
+            state.InteractiveActionBusy ?? state.IsBusy,
             _fileTransferClient.CanSelectFolder());
 
     public bool CanGenerateFileTransferQr(WorkspaceCommandGateState state) =>
         CanUseFileTransferAction(
             state,
+            state.IsBusy,
             _fileTransferClient.CanGenerateShareQr());
 
     public bool CanRefreshRemoteDesktop(WorkspaceCommandGateState state) =>
@@ -330,15 +333,16 @@ internal sealed class WorkspaceCommandGateCoordinator
         WorkspaceCommandGateState state,
         bool readiness) =>
         _workspaceCommandStateClient.CanUseCrossNetworkConnectionAction(
-            state.ConnectionCodeBusy ?? state.IsBusy,
+            state.InteractiveActionBusy ?? state.IsBusy,
             IsFeatureSelected(state.SelectedFeature, FeatureEntryId.DeviceDiscovery),
             readiness);
 
     private bool CanUseFileTransferAction(
         WorkspaceCommandGateState state,
+        bool isBusy,
         bool readiness) =>
         _workspaceCommandStateClient.CanUseFileTransferAction(
-            state.IsBusy,
+            isBusy,
             IsFeatureSelected(state.SelectedFeature, FeatureEntryId.FileTransfer),
             readiness);
 
@@ -395,5 +399,5 @@ internal sealed record WorkspaceCommandGateState(
     ConnectionWorkspaceValidatedState ValidatedState)
 {
     public bool? MonitorBusy { get; init; }
-    public bool? ConnectionCodeBusy { get; init; }
+    public bool? InteractiveActionBusy { get; init; }
 }

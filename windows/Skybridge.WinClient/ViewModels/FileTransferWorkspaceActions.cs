@@ -27,35 +27,30 @@ internal sealed class FileTransferWorkspaceActions
     }
 
     public Task SelectFilesAsync() =>
-        RunAsync(
+        _busyCoordinator.RunFileSelectionAsync(() => ApplyAsync(
             _fileTransferClient.BuildSelectFilesPendingStatus,
-            _fileTransferClient.BuildSelectFilesActionAsync,
-            _ => { });
+            _fileTransferClient.BuildSelectFilesActionAsync));
 
     public Task SelectFolderAsync() =>
-        RunAsync(
+        _busyCoordinator.RunFileSelectionAsync(() => ApplyAsync(
             _fileTransferClient.BuildSelectFolderPendingStatus,
-            _fileTransferClient.BuildSelectFolderActionAsync,
-            _ => { });
+            _fileTransferClient.BuildSelectFolderActionAsync));
 
     public Task GenerateQrAsync() =>
-        RunAsync(
+        _busyCoordinator.RunAsync(WorkspaceErrorScope.FileTransfer, () => ApplyAsync(
             _fileTransferClient.BuildShareQrPendingStatus,
             _fileTransferClient.BuildShareQrActionAsync,
-            result => _setFileTransferShareQrCodePngBase64(result.ShareQrPngBase64));
+            result => _setFileTransferShareQrCodePngBase64(result.ShareQrPngBase64)));
 
-    private Task RunAsync(
+    private async Task ApplyAsync(
         Func<string> buildPendingStatus,
         Func<Task<FileTransferWorkspaceActionResult>> buildActionAsync,
-        Action<FileTransferWorkspaceActionResult> applyResult) =>
-        _busyCoordinator.RunAsync(
-            WorkspaceErrorScope.FileTransfer,
-            async () =>
-            {
-                _setFileTransferStatus(buildPendingStatus());
-                var result = await buildActionAsync();
-                _setFileTransferStatus(result.Status);
-                _setStatusMessage(result.Message);
-                applyResult(result);
-            });
+        Action<FileTransferWorkspaceActionResult>? applyResult = null)
+    {
+        _setFileTransferStatus(buildPendingStatus());
+        var result = await buildActionAsync();
+        _setFileTransferStatus(result.Status);
+        _setStatusMessage(result.Message);
+        applyResult?.Invoke(result);
+    }
 }

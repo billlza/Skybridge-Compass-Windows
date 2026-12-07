@@ -2857,9 +2857,11 @@ foreach ($workspaceBusyCoordinatorSignal in @(
     "RefreshReadOnlyWorkspaceAsync<TSnapshot>",
     "if (_isBusy())",
     "_setBusy(true)",
-    "_setBusy(_connectionCodePending)",
+    "_setBusy(_interactiveActionPending)",
+    "RunInteractiveActionAsync(WorkspaceErrorScope.CrossNetwork, action)",
+    "RunInteractiveActionAsync(WorkspaceErrorScope.FileTransfer, action)",
     "_setBusy(ScheduledDiscoveryActive)",
-    "RunWithoutBusyGuardAsync(WorkspaceErrorScope.CrossNetwork, action)",
+    "await RunWithoutBusyGuardAsync(errorScope, action)",
     "_statusPatchApplier.Apply(",
     "_workspaceErrorStatusClient.BuildErrorPatch(errorScope, ex.Message)"
 )) {
@@ -2955,6 +2957,13 @@ foreach ($fileTransferWorkspaceActionsSignal in @(
 )) {
     Assert-Contains -Text $fileTransferWorkspaceActions -Needle $fileTransferWorkspaceActionsSignal -Message "FileTransferWorkspaceActions contract missing: $fileTransferWorkspaceActionsSignal"
 }
+foreach ($selector in @("Files", "Folder")) {
+    $gatePattern = 'CanSelectFileTransfer' + $selector + '\(WorkspaceCommandGateState state\)\s*=>\s*CanUseFileTransferAction\(\s*state,\s*state\.InteractiveActionBusy \?\? state\.IsBusy,\s*_fileTransferClient\.CanSelect' + $selector + '\(\)\)'
+    Assert-True -Condition ([regex]::IsMatch($workspaceCommandGateCoordinator, $gatePattern)) -Message "The $selector picker must use foreground ownership, the selected workspace and backend readiness."
+    $actionPattern = 'public Task Select' + $selector + 'Async\(\)\s*=>\s*_busyCoordinator\.RunFileSelectionAsync\('
+    Assert-True -Condition ([regex]::IsMatch($fileTransferWorkspaceActions, $actionPattern)) -Message "The $selector picker must execute under the same foreground ownership as the button."
+}
+
 foreach ($remoteDesktopWorkspaceActionsSignal in @(
     "internal sealed class RemoteDesktopWorkspaceActions",
     "WorkspaceBusyCoordinator busyCoordinator",
