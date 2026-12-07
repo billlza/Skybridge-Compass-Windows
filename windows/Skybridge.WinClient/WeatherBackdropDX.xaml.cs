@@ -166,6 +166,7 @@ public sealed partial class WeatherBackdropDX : UserControl
     private bool _frameRequested;   // one static redraw after load, layout or weather changes
     private bool _surfaceActive = true;
     private bool _systemAnimationsEnabled = true;
+    internal long PresentedFrames { get; private set; }
     private int _targetFramesPerSecond = 30;
     private double _lastPresentationSeconds = double.NegativeInfinity;
 
@@ -961,6 +962,7 @@ public sealed partial class WeatherBackdropDX : UserControl
             }
             else
             {
+                PresentedFrames++;
                 _lastPresentationSeconds = presentationSeconds;
                 CommitGlassSurfaceBackings();
             }

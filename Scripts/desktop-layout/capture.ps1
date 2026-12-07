@@ -50,6 +50,14 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
     $dpi = [NativeMethods]::GetDpiForWindow($shell)
     $frame = $Window.Current.BoundingRectangle
     $controls = [ordered]@{}
+    if ($Scene -in @('dashboard','transfers')) {
+        $controls.headerIp = 'Skybridge.TopBar.IP.Pill'
+        $controls.headerSpeed = 'Skybridge.TopBar.Speed.Pill'
+        $controls.headerLatency = 'Skybridge.TopBar.Latency.Pill'
+        $controls.headerConnection = 'Skybridge.TopBar.ConnectionStatus'
+        $controls.headerBell = 'WorkspaceAction.TopBarActions.Notifications'
+        $controls.headerTheme = 'WorkspaceAction.TopBarActions.Theme'
+    }
     switch ($Scene) {
         { $_ -in @('dashboard','usb','monitoring') } {
             for ($i=0; $i -lt $ids[$Scene].Count; $i++) { $controls["metric$i"] = $ids[$Scene][$i] }

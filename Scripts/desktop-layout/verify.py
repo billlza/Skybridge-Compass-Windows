@@ -131,6 +131,35 @@ def dashboard_glass_edge(photo, label, scale):
     return readings
 
 
+def check_topbar(data, width, scale):
+    # The signed Mac shows three 200 x 24 pt measurements, an intrinsic
+    # connection label, a 32 pt bell and the trailing brush/menu on one line.
+    names = ("headerIp", "headerSpeed", "headerLatency", "headerConnection", "headerBell", "headerTheme")
+    boxes = [bounds(data, key) for key in names]
+    result = {}
+    centers = [y + h / 2 for _, y, _, h in boxes]
+    for i, (key, (x, y, w, h)) in enumerate(zip(names, boxes)):
+        if abs(centers[i] - centers[0]) > 2 * scale:
+            result[key + ".row"] = centers[i]
+        if i < 3 and (abs(w / scale - 200) > 2 or abs(h / scale - 24) > 2):
+            result[key + ".size"] = [w, h]
+        if i:
+            gap = (x - boxes[i-1][0] - boxes[i-1][2]) / scale
+            if abs(gap - (8, 8, 8, 12, 10)[i-1]) > 2:
+                result[key + ".gap"] = gap
+    if abs(boxes[4][2] / scale - 32) > 2 or abs(boxes[4][3] / scale - 32) > 2:
+        result["headerBell.size"] = boxes[4][2:]
+    if abs(boxes[5][2] / scale - 36) > 2 or abs(boxes[5][3] / scale - 32) > 2:
+        result["headerTheme.size"] = boxes[5][2:]
+    # The Win32 resizable window can reserve up to eight additional native DIPs.
+    trailing = width - boxes[-1][0] - boxes[-1][2]
+    if not 22 * scale <= trailing <= 26 * scale + 8:
+        result["topbar.trailing"] = trailing
+    if not 80 * scale <= centers[0] <= 90 * scale + 2:
+        result["topbar.centerY"] = centers[0]
+    return result
+
+
 def compare(folder, width, scene, reference):
     data = read(folder / f"{scene}.json")
     photo = folder / f"{scene}.png"
@@ -155,6 +184,8 @@ def compare(folder, width, scene, reference):
             nav["sourceSHA256"][page] != reference["windows"][size_key]["scenes"][page]["imageSHA256"]):
         raise ValueError("Navigation ink is tied to a different signed Mac capture")
     scale = min(1, (width - 16) / (1280 - 16))
+    if scene in ("dashboard", "transfers"):
+        problems.update(check_topbar(data, width, scale))
     if page == "dashboard":
         label = [v * dpi for v in bounds(data, "metric0")]
         peaks = dashboard_glass_edge(photo, label, scale * dpi)
@@ -275,11 +306,11 @@ def check_distinct_settings(folder, width):
 
 
 def negative_witness(folder, baseline, reference):
-    """Require a rendered displacement of the one specified button in a separate real build."""
+    """Require both specified control displacements in the separately rendered build."""
     width = 1280
     failed = compare(folder / str(width), width, "transfers", reference)
-    if set(failed) != {"tab1.y", "tab1.aligned"}:
-        raise ValueError(f"Unexpected result for the mispositioned History button: {failed}")
+    if set(failed) != {"tab1.y", "tab1.aligned", "headerTheme.row"}:
+        raise ValueError(f"Unexpected result for the displaced History and appearance buttons: {failed}")
     a, b = (read(p / "1280/transfers.json") for p in (baseline, folder))
     source, mutated = (read(p / "product.json") for p in (baseline, folder))
     if (not mutated["negative"] or source["negative"] or source["commit"] != mutated["commit"] or
@@ -300,7 +331,17 @@ def negative_witness(folder, baseline, reference):
         count = sum(n for d, n in enumerate(delta.convert("L").histogram()) if d >= 12)
         if count < 80:
             raise ValueError("The two native photos do not show the moved History button")
-    return {"rejected": sorted(failed), "deltaY": after[1] - before[1], "changedPixels": count}
+        old_theme, new_theme = (bounds(d, "headerTheme") for d in (a, b))
+        if abs(new_theme[1] - old_theme[1] + 32) > 1 or bounds(a, "headerBell") != bounds(b, "headerBell"):
+            raise ValueError("Appearance did not move up 32 DIPs independently of the bell")
+        tx, ty, tw, th = old_theme
+        region = tuple(round(v * ratio) for v in (tx, ty - 32, tx + tw, ty + th))
+        delta = ImageChops.difference(im1.convert("RGB").crop(region), im2.convert("RGB").crop(region))
+        theme_pixels = sum(n for d, n in enumerate(delta.convert("L").histogram()) if d >= 12)
+        if theme_pixels < 30:
+            raise ValueError("The native photos do not show the displaced appearance button")
+    return {"rejected": sorted(failed), "deltaY": after[1] - before[1], "changedPixels": count,
+            "themeDeltaY": new_theme[1] - old_theme[1], "themeChangedPixels": theme_pixels}
 
 
 def main():

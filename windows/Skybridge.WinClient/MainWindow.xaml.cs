@@ -719,9 +719,8 @@ public sealed partial class MainWindow : Window
         const double inset = 6;
         var sidebar = RootShell.TransformToVisual(WeatherBackdrop).TransformBounds(new Windows.Foundation.Rect(
             inset, inset, Math.Max(0, paneWidth - 2 * inset), Math.Max(0, RootShell.ActualHeight - 2 * inset)));
-        var topBar = TopBarChrome.TransformToVisual(WeatherBackdrop).TransformBounds(
-            new Windows.Foundation.Rect(0, 0, TopBarChrome.ActualWidth, TopBarChrome.ActualHeight));
-        WeatherBackdrop.SetGlassRegions(sidebar, topBar);
+        // Only the individual capsules refract the wallpaper above the page.
+        WeatherBackdrop.SetGlassRegions(sidebar, default);
     }
 
     private RectInt32[] _appliedCaptionRegions = Array.Empty<RectInt32>();

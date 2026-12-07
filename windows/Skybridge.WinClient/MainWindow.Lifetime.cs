@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Skybridge.WinClient.Services;
@@ -11,6 +12,8 @@ namespace Skybridge.WinClient;
 public sealed partial class MainWindow
 {
     private WindowsTrayIcon? _trayIcon;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _fpsTimer;
+    private long _fpsSampleTimestamp, _fpsSampleFrames;
     private readonly WindowLifetimeController _windowLifetime;
     private readonly UISettings _uiSettings = new();
 
@@ -89,7 +92,8 @@ public sealed partial class MainWindow
             ViewModel.MonitorPreferencesChanged(args.PropertyName == nameof(ViewModel.Settings.EnableAutoRefresh));
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModel.Settings.CloseToTray))
             UpdateTrayPreference();
-        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModel.Settings.PerformanceMode))
+        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModel.Settings.PerformanceMode) ||
+            args.PropertyName == nameof(ViewModel.Settings.ShowRealtimeFPS))
             UpdateWeatherAnimationEnvironment();
     }
 
@@ -106,6 +110,35 @@ public sealed partial class MainWindow
             ? 24 : ViewModel.Settings.PerformanceMode == "extreme" ? 60 : 30;
         ViewModel.SetMonitorVisible(visible && !_hostShutdownInProgress);
         WeatherBackdrop.SetAnimationEnvironment(visible, _uiSettings.AnimationsEnabled, framesPerSecond);
+        if (visible && !_hostShutdownInProgress && ViewModel.Settings.ShowRealtimeFPS)
+        {
+            if (_fpsTimer is null)
+            {
+                _fpsTimer = DispatcherQueue.CreateTimer();
+                _fpsTimer.Interval = TimeSpan.FromSeconds(1);
+                _fpsTimer.Tick += OnFpsSample;
+            }
+            if (!_fpsTimer.IsRunning)
+            {
+                _fpsSampleFrames = WeatherBackdrop.PresentedFrames;
+                _fpsSampleTimestamp = Stopwatch.GetTimestamp();
+                _fpsTimer.Start();
+            }
+        }
+        else if (_fpsTimer?.IsRunning == true)
+        {
+            _fpsTimer.Stop();
+            TopBarPresentedFps.Text = "—";
+        }
+    }
+
+    private void OnFpsSample(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        long now = Stopwatch.GetTimestamp(), frames = WeatherBackdrop.PresentedFrames;
+        var elapsed = Stopwatch.GetElapsedTime(_fpsSampleTimestamp, now);
+        TopBarPresentedFps.Text = ((frames - _fpsSampleFrames) / elapsed.TotalSeconds).ToString("F0");
+        _fpsSampleTimestamp = now;
+        _fpsSampleFrames = frames;
     }
 
     private void DisposeWindowLifetime()
@@ -115,6 +148,11 @@ public sealed partial class MainWindow
         RootShell.Loaded -= OnLifetimeLoaded;
         _uiSettings.AnimationsEnabledChanged -= OnSystemAnimationChanged;
         PowerManager.EnergySaverStatusChanged -= OnEnergySaverChanged;
+        if (_fpsTimer is not null)
+        {
+            _fpsTimer.Stop();
+            _fpsTimer.Tick -= OnFpsSample;
+        }
         _trayIcon?.Dispose();
         _trayIcon = null;
     }

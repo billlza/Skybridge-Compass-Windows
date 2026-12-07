@@ -13,6 +13,7 @@ internal static class WindowsWebRtcFileSessionTests
         : PortableCases;
     private static IReadOnlyList<(string Name, Func<Task> Run)> PortableCases =>
     [
+        ("bundled Apple-style video and data answer keeps valid RTX and removes RTX for an unnegotiated format", WebRtcMediaAnswerTests.InactiveBundledVideo),
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
         ("An identical authenticated-room description preserves later ICE and rejects changed SDP, room or peer", CurrentPathDescriptionReplayTests.RunAsync),
         ("Mac candidate-enriched offer and answer preserve the accepted description and bound ICE generation", CurrentPathDescriptionReplayTests.EnrichedReplayAsync),

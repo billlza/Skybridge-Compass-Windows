@@ -60,7 +60,7 @@ public sealed class ConnectionStatusToDotBrushConverter : IValueConverter
             // "reconnecting" / "connecting" — in-progress, amber.
             key = "SkyBridgeWarningBrush";
         }
-        else if (state.Contains("connected"))
+        else if (state.Equals("connected", StringComparison.Ordinal) || state.StartsWith("connected to ", StringComparison.Ordinal))
         {
             // "connected" — green. (Checked AFTER connecting so "connecting"
             // doesn't fall through to green on the "connect" substring.)

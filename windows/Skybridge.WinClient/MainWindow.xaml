@@ -1618,166 +1618,104 @@
                  .hiddenTitleBar parity) this bar is the caption area, computed in physical pixels
                  from its bounds; the telemetry strip and the action buttons inside it are handed
                  back to XAML as pass-through regions so they keep tooltips, scrolling and clicks. -->
-            <Border
-                x:Name="TopBarChrome"
-                Grid.Row="0"
-                Background="{StaticResource SkyBridgeTopBarFillBrush}"
-                BorderBrush="{StaticResource SkyBridgeHairlineBrush}"
-                BorderThickness="0,0,0,1">
-                <!-- The sheen is a white wash that fades down from the very top edge, over the
-                     renderer's frost: the top-lit look of the Mac glass, never a second material. It owns
-                     the bar's padding so the wash starts at the edge instead of 8px below it. -->
-                <Border Background="{StaticResource SkyBridgeGlassSheenBrush}" Padding="24,8">
-                <Grid ColumnSpacing="12">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" MinHeight="56" />
-                        <RowDefinition Height="Auto" MinHeight="44" />
-                    </Grid.RowDefinitions>
+            <Grid x:Name="TopBarChrome" Grid.Row="0" Background="{StaticResource SkyBridgeTopBarFillBrush}" Padding="24,8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" MinHeight="56" />
+                    <RowDefinition Height="Auto" MinHeight="44" />
+                </Grid.RowDefinitions>
+                <!-- The platform caption controls only reserve space in their own row. -->
+                <Grid Grid.Row="0">
                     <Grid.ColumnDefinitions>
-                        <!-- The title uses both leading columns. The telemetry
-                             strip is the flexible column: it takes the remainder and wraps whole capsules,
-                             so neither the title nor the actions get squeezed when the caption
-                             buttons take their share. -->
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <!-- Reserved for the system caption buttons (minimize / maximize / close),
-                             which overlay the top-right once the content extends into the title
-                             bar; the width is set from AppWindow.TitleBar.RightInset in code. -->
                         <ColumnDefinition x:Name="CaptionButtonsColumn" Width="0" />
                     </Grid.ColumnDefinitions>
-
-                    <Grid x:Name="TopBarTitle" Grid.ColumnSpan="2" HorizontalAlignment="Left"
-                        VerticalAlignment="Top" Margin="0,4,0,0"
+                    <Grid x:Name="TopBarTitle" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,4,0,0"
                         AutomationProperties.AutomationId="Skybridge.SelectedFeature.Title"
                         AutomationProperties.Name="{Binding SelectedFeature.Title}"
                         AutomationProperties.HelpText="{Binding StatusMessage, Converter={StaticResource StatusKeyToLocalizedConverter}}">
-                        <TextBlock
-                            Text="{Binding SelectedFeature.Title}"
-                            FontSize="22"
-                            FontWeight="SemiBold"
-                            VerticalAlignment="Center"
-                            TextWrapping="NoWrap"
-                            TextTrimming="CharacterEllipsis"
-                            Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-
+                        <TextBlock Text="{Binding SelectedFeature.Title}" FontSize="22" FontWeight="SemiBold"
+                            TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                     </Grid>
-
-                    <!-- Capsules wrap as complete units; action buttons and system
-                         caption controls retain independent measured columns. -->
-                    <local:AdaptiveStatusPanel
-                        x:Name="TelemetryStrip"
-                        Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Top" Margin="0,3,0,0">
-                        <!-- Net speed (Mac pill 2): ↓↑ arrows, cyan. REAL now — bound to
-                             TopBarNetworkSpeed, fed by the TopBarNetworkCoordinator (cumulative
-                             interface byte counters → delta ÷ elapsed = bytes/sec, base-1000
-                             formatted "↓ 24.0 KB/s · ↑ 6.1 KB/s"). Shows the honest
-                             "↓ — · ↑ —" placeholder until the first sample lands. -->
-                        <Border
-                            x:Uid="TopBarNetworkSpeedPill"
-                            Style="{StaticResource TopBarGlassPill}"
-                            Visibility="{Binding ShowTopBarSpeedPill, Converter={StaticResource BoolToVisibilityConverter}}"
-                            ToolTipService.ToolTip="Network throughput (down / up), sampled every ~2s">
-                            <Grid ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xEC4A;" FontSize="13" Foreground="{StaticResource SkyBridgeAccentSecondaryBrush}" />
-                                <TextBlock Grid.Column="1" AutomationProperties.AutomationId="Skybridge.TopBar.NetworkSpeed" ToolTipService.ToolTip="{Binding TopBarNetworkSpeed}" Text="{Binding TopBarNetworkSpeed}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                            </Grid>
-                        </Border>
-                        <!-- Latency (Mac pill 3): stopwatch, mint. REAL now — bound to
-                             TopBarNetworkLatency, measured by a HEAD probe to the fast endpoint
-                             (Stopwatch elapsed ms, refreshed every ~15s). Shows the honest
-                             "— ms" placeholder on probe failure. -->
-                        <Border
-                            x:Uid="TopBarNetworkLatencyPill"
-                            Style="{StaticResource TopBarGlassPill}"
-                            Visibility="{Binding ShowTopBarLatencyPill, Converter={StaticResource BoolToVisibilityConverter}}"
-                            ToolTipService.ToolTip="HTTPS response time to Microsoft (www.microsoft.com), refreshed every 15s">
-                            <Grid ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xE916;" FontSize="13" Foreground="{StaticResource SkyBridgeWeatherWindBrush}" />
-                                <TextBlock Grid.Column="1" AutomationProperties.AutomationId="Skybridge.TopBar.NetworkLatency" ToolTipService.ToolTip="{Binding TopBarNetworkLatency}" Text="{Binding TopBarNetworkLatency}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                            </Grid>
-                        </Border>
-                        <!-- IP + proxy (Mac pill 1): globe icon, BLUE when direct / ORANGE when a
-                             system proxy is configured (icon color driven by IsSystemProxyEnabled
-                             via SystemProxyStateBrushConverter). Bound to TopBarIpLocation, fed by
-                             the coordinator (IPWhois public IP/city + effective HTTP proxy):
-                             "City · 代理" / "City · 直连", or the honest "IP · 不可用" on failure.
-                             This pill was previously OMITTED; it is now wired to real data. -->
-                        <Border
-                            x:Uid="TopBarIpLocationPill"
-                            Style="{StaticResource TopBarGlassPill}"
-                            MaxWidth="170"
+                </Grid>
+                <Grid Grid.Row="1" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <local:AdaptiveStatusPanel x:Name="TelemetryStrip" Grid.Column="0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Border x:Uid="TopBarIpLocationPill" Style="{StaticResource TopBarGlassPill}"
+                            local:AdaptiveStatusPanel.IsMetric="True" AutomationProperties.AutomationId="Skybridge.TopBar.IP.Pill"
+                            AutomationProperties.AccessibilityView="Content" AutomationProperties.Name="{Binding TopBarIpLocation}"
                             Visibility="{Binding ShowTopBarIpLocationPill, Converter={StaticResource BoolToVisibilityConverter}}"
-                            ToolTipService.ToolTip="IPWhois (ipwho.is) public IP location and lookup proxy, refreshed every 5min">
-                            <Grid ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xE774;" FontSize="13" Foreground="{Binding IsSystemProxyEnabled, Converter={StaticResource SystemProxyStateBrushConverter}}" />
-                                <TextBlock Grid.Column="1" AutomationProperties.AutomationId="Skybridge.TopBar.IpLocation" ToolTipService.ToolTip="{Binding TopBarIpLocation}" Text="{Binding TopBarIpLocation}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                            </Grid>
+                            ToolTipService.ToolTip="{Binding TopBarIpLocation}">
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE774;" FontSize="11" Foreground="{Binding IsSystemProxyEnabled, Converter={StaticResource SystemProxyStateBrushConverter}}" />
+                                <TextBlock AutomationProperties.AutomationId="Skybridge.TopBar.IpLocation" Text="{Binding TopBarIpLocation}" Style="{StaticResource TopBarCaption}" />
+                            </StackPanel>
                         </Border>
-                        <!-- Connection status (Mac pill 4): REAL. Colored dot off the live
-                             EngineConnectionState (green/amber/red) + the live status text.
-                             KEEP the gated automation id + TopBarConnectionStatus binding.
-                             Wider H-pad (12,6) mirrors the Mac connection pill. -->
-                        <Border
-                            Style="{StaticResource TopBarGlassPill}"
-                            Padding="10,5"
+                        <Border x:Uid="TopBarNetworkSpeedPill" Style="{StaticResource TopBarGlassPill}"
+                            local:AdaptiveStatusPanel.IsMetric="True" AutomationProperties.AutomationId="Skybridge.TopBar.Speed.Pill"
+                            AutomationProperties.AccessibilityView="Content" AutomationProperties.Name="{Binding TopBarNetworkSpeed}"
+                            Visibility="{Binding ShowTopBarSpeedPill, Converter={StaticResource BoolToVisibilityConverter}}"
+                            ToolTipService.ToolTip="{Binding TopBarNetworkSpeed}">
+                            <TextBlock AutomationProperties.AutomationId="Skybridge.TopBar.NetworkSpeed" Text="{Binding TopBarNetworkSpeed}" Style="{StaticResource TopBarCaption}" />
+                        </Border>
+                        <Border x:Uid="TopBarNetworkLatencyPill" Style="{StaticResource TopBarGlassPill}"
+                            local:AdaptiveStatusPanel.IsMetric="True" AutomationProperties.AutomationId="Skybridge.TopBar.Latency.Pill"
+                            AutomationProperties.AccessibilityView="Content" AutomationProperties.Name="{Binding TopBarNetworkLatency}"
+                            Visibility="{Binding ShowTopBarLatencyPill, Converter={StaticResource BoolToVisibilityConverter}}"
+                            ToolTipService.ToolTip="{Binding TopBarNetworkLatency}">
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE916;" FontSize="11" Foreground="{StaticResource SkyBridgeWeatherWindBrush}" />
+                                <TextBlock AutomationProperties.AutomationId="Skybridge.TopBar.NetworkLatency" Text="{Binding TopBarNetworkLatency}" Style="{StaticResource TopBarCaption}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource TopBarGlassPill}" Padding="11,0" AutomationProperties.AccessibilityView="Content" AutomationProperties.Name="{Binding TopBarConnectionStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}"
                             AutomationProperties.AutomationId="Skybridge.TopBar.ConnectionStatus">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Ellipse Style="{StaticResource StatusDot}" Fill="{Binding ConnectionStatus, Converter={StaticResource ConnectionStatusDotBrushConverter}}" />
-                                <FontIcon Glyph="&#xE9F5;" FontSize="13" Foreground="{Binding ConnectionStatus, Converter={StaticResource ConnectionStatusDotBrushConverter}}" />
-                                <TextBlock Text="{Binding TopBarConnectionStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                <TextBlock Text="{Binding TopBarConnectionStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" Style="{StaticResource TopBarCaption}" />
                             </StackPanel>
                         </Border>
-                        <!-- FPS / Diagnostics (Mac pill 5): speedometer, orange. This is the
-                             real coarse busy/nominal HEALTH label (TopBarDiagnosticsStatus),
-                             not a measured frame rate — kept honest per the audit. -->
-                        <Border
-                            x:Uid="TopBarDiagnosticsPill"
-                            Style="{StaticResource TopBarGlassPill}"
-                            AutomationProperties.AutomationId="Skybridge.TopBar.DiagnosticsStatus"
-                            ToolTipService.ToolTip="FPS / Diagnostics">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <FontIcon Glyph="&#xE9D9;" FontSize="13" Foreground="{StaticResource SkyBridgeWarningBrush}" />
-                                <TextBlock x:Uid="TopBarDiagnosticsFpsLabel" Text="FPS" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                                <TextBlock Text="{Binding TopBarDiagnosticsStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                        <Border Style="{StaticResource TopBarGlassPill}" AutomationProperties.AutomationId="Skybridge.TopBar.DiagnosticsStatus"
+                            Visibility="{Binding Settings.ShowRealtimeFPS, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <ToolTipService.ToolTip>
+                                <TextBlock Text="{Binding TopBarDiagnosticsStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}" />
+                            </ToolTipService.ToolTip>
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock x:Uid="TopBarDiagnosticsFpsLabel" Text="FPS" Style="{StaticResource TopBarCaption}" />
+                                <TextBlock x:Name="TopBarPresentedFps" Text="—" Style="{StaticResource TopBarCaption}" />
                             </StackPanel>
                         </Border>
-
                     </local:AdaptiveStatusPanel>
-                    <!-- Bell + theme action cluster (Mac actions A/B): reserve a fixed trailing
-                         column for the only interactive top-bar controls. Keeping these outside
-                         the adaptive telemetry panel preserves first-viewport keyboard, pointer,
-                         and UI Automation reachability at the default window size and high DPI.
-                         No fabricated unread badge. -->
-                    <StackPanel x:Name="TopBarActionsHost" Grid.Column="2"
+                    <StackPanel x:Name="TopBarActionsHost" Grid.Column="1"
                         AutomationProperties.AutomationId="Skybridge.Actions.TopBar"
-                        Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
-                        <Grid Width="36" Height="36">
+                        Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Grid Width="32" Height="32">
+                            <Border Style="{StaticResource TopBarGlassPill}" Height="32" CornerRadius="16" Padding="0" IsHitTestVisible="False" />
                             <Button x:Name="NotificationsButton" x:Uid="NotificationsButton"
                                 AutomationProperties.AutomationId="WorkspaceAction.TopBarActions.Notifications"
-                                Command="{Binding OpenTopBarNotificationsCommand}"
-                                Width="36" Height="36" MinWidth="36" MinHeight="36" Padding="0" CornerRadius="18"
-                                Background="{StaticResource SkyBridgeShellSurfaceFillBrush}" BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}">
-                                <FontIcon Glyph="&#xEA8F;" FontSize="17" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                Command="{Binding OpenTopBarNotificationsCommand}" Width="32" Height="32" MinWidth="32" MinHeight="32"
+                                Padding="0" CornerRadius="16" Background="Transparent" BorderThickness="0">
+                                <FontIcon Glyph="&#xEA8F;" FontSize="16" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                             </Button>
                             <Border x:Name="NotificationUnreadBadge" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                Margin="0,-5,-6,0" Background="#FFE44761" CornerRadius="8" Padding="4,1" Visibility="Collapsed">
-                                <TextBlock x:Name="NotificationUnreadText" FontSize="9" FontWeight="Bold" Foreground="White" />
+                                Margin="0,-6,-6,0" Background="#FFFF4054" CornerRadius="8" Padding="4,0" MinWidth="15" Height="15" Visibility="Collapsed">
+                                <TextBlock x:Name="NotificationUnreadText" FontSize="10" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" />
                             </Border>
                         </Grid>
-                        <Button x:Name="AppearanceButton" x:Uid="AppearanceButton"
-                            AutomationProperties.AutomationId="WorkspaceAction.TopBarActions.Theme"
-                            Command="{Binding ToggleTopBarThemeCommand}"
-                            Width="36" Height="36" MinWidth="36" MinHeight="36" Padding="0" CornerRadius="18"
-                            Background="{StaticResource SkyBridgeShellSurfaceFillBrush}" BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}">
-                            <FontIcon Glyph="&#xE771;" FontSize="17" Foreground="{StaticResource SkyBridgeAccentBrush}" />
+                        <Button x:Name="AppearanceButton" x:Uid="AppearanceButton" AutomationProperties.AutomationId="WorkspaceAction.TopBarActions.Theme"
+                            Command="{Binding ToggleTopBarThemeCommand}" Width="36" Height="32" MinWidth="36" MinHeight="32"
+                            Padding="0" CornerRadius="8" Background="Transparent" BorderThickness="0">
+                            <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE771;" FontSize="16" Foreground="{StaticResource SkyBridgeAccentBrush}" />
+                                <FontIcon Glyph="&#xE70D;" FontSize="8" Foreground="{StaticResource SkyBridgeAccentBrush}" />
+                            </StackPanel>
                         </Button>
                     </StackPanel>
                 </Grid>
-                </Border>
-            </Border>
+            </Grid>
 
             <remoteControl:RemoteControlHostBanner
                 x:Name="RemoteControlHostBanner"

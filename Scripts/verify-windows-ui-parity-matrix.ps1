@@ -610,7 +610,8 @@ foreach ($entry in @(
     }
     Assert-True -Condition $correctOwner -Message "Shell action escaped its owning surface: $($entry.Id)"
     if ($entry.Owner -eq "Skybridge.Actions.TopBar") {
-        Assert-True -Condition ($control.GetAttribute("Width") -eq "36" -and $control.GetAttribute("Height") -eq "36") -Message "Top-bar action must retain its 36-pixel capsule: $($entry.Id)"
+        $width = if ($entry.Id -eq "WorkspaceAction.TopBarActions.Notifications") { "32" } else { "36" }
+        Assert-True -Condition ($control.GetAttribute("Width") -eq $width -and $control.GetAttribute("Height") -eq "32") -Message "Top-bar action differs from the signed Mac control size: $($entry.Id)"
     } else {
         Assert-True -Condition ($control.GetAttribute("Tag") -eq ($entry.Id -split '\.')[-1]) -Message "Discovery mode tag differs from its action identity: $($entry.Id)"
         $modeLabel = 'Discovery' + $control.GetAttribute('Tag') + 'Label'

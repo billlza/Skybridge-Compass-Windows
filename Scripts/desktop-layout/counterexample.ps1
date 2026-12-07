@@ -14,7 +14,12 @@ try {
     if ($matchesFound.Count -ne 1) { throw 'Expected one native History button.' }
     $at = $matchesFound[0].Index + $matchesFound[0].Length
     $change = '<Button.RenderTransform><TranslateTransform Y="36" /></Button.RenderTransform>'
-    [IO.File]::WriteAllText($source,$xaml.Insert($at,$change))
+    $xaml = $xaml.Insert($at,$change)
+    $theme = [regex]::Matches($xaml,'<Button\b[^>]*AutomationProperties\.AutomationId="WorkspaceAction\.TopBarActions\.Theme"[^>]*>')
+    if ($theme.Count -ne 1) { throw 'Expected one native appearance button.' }
+    $offset = $theme[0].Index + $theme[0].Length
+    $xaml = $xaml.Insert($offset,'<Button.RenderTransform><TranslateTransform Y="-32" /></Button.RenderTransform>')
+    [IO.File]::WriteAllText($source,$xaml)
     dotnet build $project -c Release --no-restore /p:TreatWarningsAsErrors=true
     if ($LASTEXITCODE -ne 0) { throw 'The counterexample failed to build.' }
     & (Join-Path $PSScriptRoot 'capture.ps1') -ClientPath $exe -Directory $Directory -HistoryCounterexample

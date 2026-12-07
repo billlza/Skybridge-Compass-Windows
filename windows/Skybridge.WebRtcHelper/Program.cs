@@ -426,7 +426,7 @@ internal static class Program
         var offer = offerer.createOffer(null);
         await offerer.setLocalDescription(offer);
         if (answerer.setRemoteDescription(offer) != SetDescriptionResultEnum.OK) return Fail("answerer rejected offer");
-        var answer = answerer.createAnswer(null);
+        var answer = WebRtcMediaAnswer.Create(answerer);
         await answerer.setLocalDescription(answer);
         if (offerer.setRemoteDescription(answer) != SetDescriptionResultEnum.OK) return Fail("offerer rejected answer");
 
@@ -510,7 +510,7 @@ internal static class Program
             return Fail("answerer rejected the peer offer");
         foreach (var c in off.Candidates) pc.addIceCandidate(c.ToInit());
 
-        var answer = pc.createAnswer(null);
+        var answer = WebRtcMediaAnswer.Create(pc);
         await pc.setLocalDescription(answer);
         await WaitIceGatheringAsync(pc, TimeSpan.FromSeconds(8));
         Signal.Write(answerOut, "answer", answer.sdp, cands);
@@ -596,7 +596,7 @@ internal static class Program
             return Fail("session-answer rejected the peer offer");
         foreach (var c in off.Candidates) pc.addIceCandidate(c.ToInit());
 
-        var answer = pc.createAnswer(null);
+        var answer = WebRtcMediaAnswer.Create(pc);
         await pc.setLocalDescription(answer);
         await WaitIceGatheringAsync(pc, TimeSpan.FromSeconds(8));
         Signal.Write(answerOut, "answer", answer.sdp, cands);
@@ -717,7 +717,7 @@ internal static class Program
                 return Fail("product-control-answer rejected the peer offer");
             foreach (var c in off.Candidates) pc.addIceCandidate(c.ToInit());
 
-            var answer = pc.createAnswer(null);
+            var answer = WebRtcMediaAnswer.Create(pc);
             await pc.setLocalDescription(answer);
             await WaitIceGatheringAsync(pc, TimeSpan.FromSeconds(8));
             Signal.Write(answerOut, "answer", answer.sdp, cands);

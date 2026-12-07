@@ -1305,9 +1305,10 @@ Assert-Ordered -Text $mainWindow -Context "Top bar parity action order" -Needles
     'AutomationProperties.AutomationId="Skybridge.TopBar.ConnectionStatus"',
     '<TextBlock Text="{Binding TopBarConnectionStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}"',
     'AutomationProperties.AutomationId="Skybridge.TopBar.DiagnosticsStatus"',
-    'ToolTipService.ToolTip="FPS / Diagnostics"',
-    'x:Uid="TopBarDiagnosticsFpsLabel" Text="FPS"',
+    'Visibility="{Binding Settings.ShowRealtimeFPS, Converter={StaticResource BoolToVisibilityConverter}}"',
     '<TextBlock Text="{Binding TopBarDiagnosticsStatus, Converter={StaticResource StatusKeyToLocalizedConverter}}"',
+    'x:Uid="TopBarDiagnosticsFpsLabel" Text="FPS"',
+    'x:Name="TopBarPresentedFps"',
     'AutomationProperties.AutomationId="WorkspaceAction.TopBarActions.Notifications"'
 )
 
