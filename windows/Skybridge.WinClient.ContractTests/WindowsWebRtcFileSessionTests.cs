@@ -21,6 +21,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
+        ("the first authenticated offer waits for both comparisons and a successful trust commit", FirstOfferDuringPairingCommit),
         ("a strict ABI2-only peer binds the exact advertised key and cannot switch to ML-KEM", StrictQOnlyPairing),
         ("mobile DataChannel fragments retain their order and the bounded IPC budget", MobileFragmentAdmission),
         ("an open helper reader can finish while the next ICE snapshot is published", PublishSignalWithActiveReader),
@@ -227,7 +228,12 @@ internal static class WindowsWebRtcFileSessionTests
                 await Task.WhenAll(left.PairingApproved, right.PairingApproved).WaitAsync(token);
                 Require(leftCode is { Length: 6 } && leftCode == rightCode && Volatile.Read(ref remembered) == 1,
                     "The signed session did not produce mutual identical codes and exactly one opt-in.");
-                await approve.Task.WaitAsync(token);
+                var first = await Task.WhenAny(approve.Task, sending, loopA, loopB).WaitAsync(token);
+                if (first != approve.Task)
+                {
+                    await first;
+                    throw new InvalidOperationException("The file sender or control loop ended before the receiver saw its first file offer.");
+                }
                 Require(Directory.GetFileSystemEntries(dirB).Length == 0 && !sending.IsCompleted, "A file was accepted before local approval.");
                 delay = false; release.SetResult();
                 if (!accept)
@@ -425,6 +431,103 @@ internal static class WindowsWebRtcFileSessionTests
         var downgraded = new WindowsWebRtcPairing(peer, transcript, opt with { Remembered = true, LegacyTrusted = true });
         downgraded.ReceiveIdentity(identity with { Capabilities = [] });
         await Declined(downgraded.RunAsync(Send, bound.Token));
+    }
+
+    private static async Task FirstOfferDuringPairingCommit()
+    {
+        await Exercise(failCommit: false);
+        await Exercise(failCommit: true);
+
+        static async Task Exercise(bool failCommit)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var token = timeout.Token;
+            var rawA = new Wire(); var rawB = new Wire(); rawA.Other = rawB; rawB.Other = rawA;
+            var a = new WebRtcProductFramedPlane(rawA); var b = new WebRtcProductFramedPlane(rawB);
+            var (alice, bob, sendKey, receiveKey, _, ownerB) = await CreateOwnersAsync(a, b, token);
+            using var ka = sendKey; using var kb = receiveKey;
+            var root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "sbwc-first-offer-" + Guid.NewGuid().ToString("N"))).FullName;
+            using var releaseCommit = new ManualResetEventSlim();
+            var startedCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var processedPing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var offers = Enumerable.Range(0, 3).ToDictionary(_ => Guid.NewGuid().ToString("D"),
+                _ => new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
+            var ids = offers.Keys.ToArray();
+            var policy = new WebRtcPairingPolicy(false, false, (_, _, _) => Task.FromResult(WebRtcComparison.Remember),
+                (_, ct) => {
+                    startedCommit.SetResult();
+                    releaseCommit.Wait(ct);
+                    if (failCommit) throw new IOException("Test trust store could not commit.");
+                });
+            int prompts = 0;
+            Exception? receiveError = null;
+            WindowsWebRtcReceiveOptions receive = new(() => root, (_, _, _) => {
+                Interlocked.Increment(ref prompts); return Task.FromResult(true);
+            }, _ => { }, (_, _, error) => receiveError = error);
+            await using var receiver = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, policy,
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, receive);
+            a.MessageReceived += frame => {
+                var packet = WebRtcControlChannelCodec.DecryptAppPayload(frame, ka, Enum.GetValues<WebRtcAppSecurePacketType>());
+                try
+                {
+                    using var json = JsonDocument.Parse(packet.Payload);
+                    var body = json.RootElement;
+                    if (body.TryGetProperty("pong", out _)) processedPing.TrySetResult();
+                    if (body.TryGetProperty("transferId", out var id))
+                        offers[id.GetString()!].TrySetResult(body.GetProperty("op").GetString()!);
+                }
+                finally { CryptographicOperations.ZeroMemory(packet.Payload); }
+            };
+            ulong counter = 0;
+            Task Send(WebRtcAppSecurePacketType type, byte[] payload) =>
+                a.SendAsync(WebRtcControlChannelCodec.EncryptAppPayload(payload, ka, type, ++counter), token);
+            Task Offer(string id) => Send(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(new {
+                version = 1, op = "metadata", transferId = id, senderDeviceId = alice.DeviceId, fileName = "first.bin",
+                fileSize = 0, chunkSize = 65536, totalChunks = 0, fileSha256 = SHA256.HashData(Array.Empty<byte>()) }));
+            var loop = receiver.RunAsync(token);
+            try
+            {
+                var identity = new LanProductIdentity(alice.DeviceId, [new(0x0101, alice.MlKem768PublicKey.ToArray())], 0,
+                    [new("ML-DSA-65", alice.ProtocolPublicKey.ToArray())], Capabilities: [WindowsWebRtcPairing.Capability]);
+                await Send(WebRtcAppSecurePacketType.AppControl, LanProductControlMessages.Encode(LanControlMessageKind.Identity, identity));
+                await Offer(ids[0]);
+                Require(await offers[ids[0]].Task.WaitAsync(token) == "error" && prompts == 0, "An offer preceded the peer's comparison.");
+                await Send(WebRtcAppSecurePacketType.AppControl, JsonSerializer.SerializeToUtf8Bytes(new {
+                    pairingSASDecision = new { version = 1, transcriptHashHex = Convert.ToHexStringLower(ka.TranscriptHash.Span), accepted = true } }));
+                await startedCommit.Task.WaitAsync(token);
+                await Offer(ids[1]);
+                await Offer(ids[2]);
+                await Send(WebRtcAppSecurePacketType.AppControl, JsonSerializer.SerializeToUtf8Bytes(new { ping = 1 }));
+                await processedPing.Task.WaitAsync(token);
+                Require(!offers[ids[1]].Task.IsCompleted, "Windows rejected the first mutually compared file while the trust commit was in flight.");
+                Require(await offers[ids[2]].Task.WaitAsync(token) == "error", "An extra offer entered a pending pairing commit.");
+                Require(!receiver.PairingApproved.IsCompleted && prompts == 0 && Directory.GetFileSystemEntries(root).Length == 0,
+                    "Receiving started before durable pairing approval.");
+                releaseCommit.Set();
+                if (failCommit)
+                {
+                    try { await receiver.PairingApproved.WaitAsync(token); throw new Exception("Failed trust was published."); }
+                    catch (IOException ex) when (ex.Message == "Test trust store could not commit.") { }
+                    Require(!offers[ids[1]].Task.IsCompleted && prompts == 0 && Directory.GetFileSystemEntries(root).Length == 0,
+                        "A failed commit admitted its waiting file.");
+                }
+                else
+                {
+                    await receiver.PairingApproved.WaitAsync(token);
+                    string response = await offers[ids[1]].Task.WaitAsync(token);
+                    if (response != "metadataAck" || prompts != 1)
+                        throw new InvalidOperationException($"First file got {response} after {prompts} approvals.", receiveError);
+                }
+            }
+            finally
+            {
+                releaseCommit.Set(); timeout.Cancel();
+                try { await loop; }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (IOException ex) when (failCommit && ex.Message == "Test trust store could not commit.") { }
+                Directory.Delete(root, true);
+            }
+        }
     }
 
     private static async Task MobileFragmentAdmission()

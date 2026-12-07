@@ -104,6 +104,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
 
     private async Task ControlAsync(CancellationToken token)
     {
+        bool heldFirstOffer = false;
         await foreach (var frame in _input.Reader.ReadAllAsync(token).ConfigureAwait(false))
         {
             var clear = WebRtcControlChannelCodec.DecryptAppPayload(frame, _keys, Enum.GetValues<WebRtcAppSecurePacketType>());
@@ -141,6 +142,14 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                 if (op is "metadata" or "chunk" or "complete" or "cancel")
                 {
                     if (PairingApproved.IsCompletedSuccessfully && _incoming is not null) { _incoming.Enqueue(root); continue; }
+                    if (_incoming is not null && op == "metadata" && !heldFirstOffer && _pairing.BothComparisonsAccepted)
+                    {
+                        // The peer can send its first offer while our vote is being sent or stored.
+                        // The incoming worker can read it only after pairing commits successfully.
+                        heldFirstOffer = true;
+                        _incoming.Enqueue(root);
+                        continue;
+                    }
                     await SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(new {
                         version = 1, op = "error", transferId = idText, message = "This receiver does not accept incoming WebRTC files."
                     }), token).ConfigureAwait(false);

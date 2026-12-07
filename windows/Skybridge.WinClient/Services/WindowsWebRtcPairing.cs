@@ -22,7 +22,9 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
     private readonly TaskCompletionSource<(RemoteControlPairingMaterial Material, bool SupportsSas)> _identity = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<bool> _vote = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<RemoteControlPairingMaterial> _approved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile bool _acceptedLocally;
     internal Task<RemoteControlPairingMaterial> Approved => _approved.Task;
+    internal bool BothComparisonsAccepted => _acceptedLocally && _vote.Task.IsCompletedSuccessfully && _vote.Task.Result;
     private readonly string _transcriptHex = Convert.ToHexStringLower(transcript.Span);
     internal static string VerificationCode(ReadOnlySpan<byte> transcript)
     {
@@ -103,6 +105,7 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
                 var choice = policy.Remembered ? WebRtcComparison.AllowOnce :
                     await policy.Compare(material.DeviceName, VerificationCode(transcript.Span), deadline.Token).ConfigureAwait(false);
                 var accepted = choice is WebRtcComparison.AllowOnce or WebRtcComparison.Remember;
+                _acceptedLocally = accepted;
                 await send(JsonSerializer.SerializeToUtf8Bytes(new { pairingSASDecision = new { version = 1, transcriptHashHex = _transcriptHex, accepted } }),
                     deadline.Token).ConfigureAwait(false);
                 if (!accepted || !await _vote.Task.WaitAsync(deadline.Token).ConfigureAwait(false))
