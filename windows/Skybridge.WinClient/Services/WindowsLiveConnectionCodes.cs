@@ -224,7 +224,7 @@ internal sealed class WindowsLiveConnectionCodes(
                     // once FIN1 succeeded. Parent cancellation remains bound to the real room lifetime.
                     (hosting ? connecting : setup).CancelAfter(Timeout.InfiniteTimeSpan);
                     var trust = identity.FindWebRtcIdentity(remoteId, fingerprint);
-                    using var keys = store.RequireEstablishedKeys(established);
+                    using var keys = store.RequireEstablishedKeys(established, out var establishedSuite);
                     void CommitFile(Action commit)
                     {
                         lock (_gate)
@@ -237,7 +237,7 @@ internal sealed class WindowsLiveConnectionCodes(
                     }
                     var policy = new WebRtcPairingPolicy(trust.Compared != null, trust.PreviouslyTrusted != null, compare,
                         (verifiedPeer, ct) => CommitFile(() => identity.RememberComparedWebRtcPeer(verifiedPeer, ct)));
-                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, receive, CommitFile);
+                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, receive, CommitFile);
                     using var running = CancellationTokenSource.CreateLinkedTokenSource(token);
                     var lifetime = secure.RunAsync(running.Token);
                     try
@@ -427,7 +427,7 @@ internal sealed class WindowsLiveConnectionCodes(
                 if (payload?.ProtocolSigningAlgorithm != "ML-DSA-65" || fp == null || payload.ProtocolPublicKeyBytes == null ||
                     payload.KemPublicKeys == null) throw new InvalidDataException("The joining signer or its PQC keys are incomplete.");
                 var received = WindowsWebRtcPairing.Material(join.From, pinned?.DeviceName ?? join.From, payload.ProtocolPublicKeyBytes,
-                    payload.KemPublicKeys.Select(k => new LanKemPublicKey(k.SuiteWireId, k.PublicKey)));
+                    payload.KemPublicKeys.Select(k => new LanKemPublicKey(k.SuiteWireId, k.PublicKey)), payload.Platform, payload.OsVersion);
                 if (received.ProtocolPublicKeyFingerprint != fp || (pinned != null &&
                     !pinned.HasSameAuthority(received) && !pinned.CanAddKemMaterial(received)))
                     throw new InvalidDataException("The joining keys conflict with the pinned device.");

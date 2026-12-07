@@ -53,12 +53,17 @@ public sealed class WebRtcProductSecureSessionStore : IWebRtcAppSessionKeyProvid
         return establishedContext;
     }
 
-    public WebRtcAppSecureSessionKeys RequireEstablishedKeys(LiveWebRtcProductControlContext context)
+    public WebRtcAppSecureSessionKeys RequireEstablishedKeys(LiveWebRtcProductControlContext context) =>
+        RequireEstablishedKeys(context, out _);
+
+    internal WebRtcAppSecureSessionKeys RequireEstablishedKeys(LiveWebRtcProductControlContext context, out ushort suiteWireId)
     {
         ValidateEstablishedContext(context);
         lock (_gate)
         {
-            return RequireEstablishedSessionLocked(context).Keys.Clone();
+            var session = RequireEstablishedSessionLocked(context);
+            suiteWireId = session.SuiteWireId;
+            return session.Keys.Clone();
         }
     }
 

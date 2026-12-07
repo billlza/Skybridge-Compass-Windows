@@ -96,7 +96,8 @@ internal static class LanProductControlMessages
             Capabilities: fileTransferPort is not null && advertiseGeneralFiles ? ["file_transfer"] : [], FileTransferPort: fileTransferPort);
     }
 
-    internal static void ValidateIdentity(LanProductIdentity identity, ProductHandshakePeerContext expected)
+    internal static void ValidateIdentity(LanProductIdentity identity, ProductHandshakePeerContext expected,
+        ushort requiredKemSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)
     {
         if (RemoteControlHandshakeBinding.CanonicalDeviceId(identity.DeviceId) != expected.PeerDeviceId ||
             !double.IsFinite(identity.SentAt) || identity.KemPublicKeys.Length is < 1 or > 8 ||
@@ -109,7 +110,14 @@ internal static class LanProductControlMessages
             .ToArray();
         if (matching.Length != 1 || matching[0] != expected.PeerPublicKeyFingerprint)
             throw new InvalidDataException("AppMessage protocol public key conflicts with the paired identity.");
-        if (!identity.KemPublicKeys.Any(key => key.SuiteWireId is 0x0101 or 0x0102 && key.PublicKey.Length == 1184))
+        if (requiredKemSuite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
+        {
+            SignedLanKemRefreshCanonical.RequireAppPlatform(identity.Platform, identity.OsVersion);
+            if (!identity.KemPublicKeys.Any(key => key.SuiteWireId == requiredKemSuite && key.PublicKey.Length == QPeriaptKeyEncoding.PublicLength))
+                throw new InvalidDataException("The authenticated identity omitted the admitted Q-Periapt key.");
+        }
+        else if (requiredKemSuite is not (WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 or WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure)
+            || !identity.KemPublicKeys.Any(key => key.SuiteWireId is 0x0101 or 0x0102 && key.PublicKey.Length == 1184))
             throw new InvalidDataException("The peer did not publish its existing ML-KEM-768 identity material.");
         if (identity.FileTransferPort is 0 || identity.RemoteControlPort is 0 || identity.Capabilities is { Length: > 64 })
             throw new InvalidDataException("The peer published invalid service capabilities.");

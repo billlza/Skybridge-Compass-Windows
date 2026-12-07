@@ -21,6 +21,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
+        ("a strict ABI2-only peer binds the exact advertised key and cannot switch to ML-KEM", StrictQOnlyPairing),
         ("WebRTC native fragments reassemble across headers and reject oversized prefixes", Framing),
     ];
 
@@ -207,8 +208,8 @@ internal static class WindowsWebRtcFileSessionTests
             {
                 rightCode = code; userReady.TrySetResult(); await compare.Task.WaitAsync(ct); return WebRtcComparison.AllowOnce;
             }, (_, _) => throw new Exception("Allow once wrote persistent trust."));
-            await using var left = new WindowsWebRtcFileSession(ownerA, ka, alice, bob, leftPolicy, Receive(dirA, bob.DeviceId));
-            await using var right = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, rightPolicy, Receive(dirB, alice.DeviceId));
+            await using var left = new WindowsWebRtcFileSession(ownerA, ka, alice, bob, leftPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, Receive(dirA, bob.DeviceId));
+            await using var right = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, rightPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, Receive(dirB, alice.DeviceId));
             var loopA = left.RunAsync(token); var loopB = right.RunAsync(token);
             try
             {
@@ -347,13 +348,13 @@ internal static class WindowsWebRtcFileSessionTests
                 var initiating = new WebRtcProductHandshakeDriver(ca, sa).StartInitiatorAsync(Context(laneA, b, "offer") with
                     { SecureSessionState = WebRtcProductControlSecureSessionState.TransportOnly, SessionIncarnation = null }, token);
                 var owners = await Task.WhenAll(initiating, responding);
-                using var ka = sa.RequireEstablishedKeys(owners[0]); using var kb = sb.RequireEstablishedKeys(owners[1]);
+                using var ka = sa.RequireEstablishedKeys(owners[0], out var suiteA); using var kb = sb.RequireEstablishedKeys(owners[1], out var suiteB);
                 string transcript = Convert.ToHexString(ka.TranscriptHash.Span);
                 Require(lastTranscript != transcript && ka.TranscriptHash.Span.SequenceEqual(kb.TranscriptHash.Span),
                     "Each pairing must bind the new, mutually signed handshake.");
                 lastTranscript = transcript;
-                await using var first = new WindowsWebRtcFileSession(owners[0], ka, a, b, Policy(left, b, false));
-                await using var second = new WindowsWebRtcFileSession(owners[1], kb, b, a, Policy(right, a, reject));
+                await using var first = new WindowsWebRtcFileSession(owners[0], ka, a, b, Policy(left, b, false), suiteA);
+                await using var second = new WindowsWebRtcFileSession(owners[1], kb, b, a, Policy(right, a, reject), suiteB);
                 var loops = Task.WhenAll(first.RunAsync(token), second.RunAsync(token));
                 try
                 {
@@ -422,6 +423,41 @@ internal static class WindowsWebRtcFileSessionTests
         var downgraded = new WindowsWebRtcPairing(peer, transcript, opt with { Remembered = true, LegacyTrusted = true });
         downgraded.ReceiveIdentity(identity with { Capabilities = [] });
         await Declined(downgraded.RunAsync(Send, bound.Token));
+    }
+
+    private static Task StrictQOnlyPairing()
+    {
+        const ushort qSuite = WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound;
+        var known = Peer("id:strict-ipad", "iPad", 7);
+        var q = new LanKemPublicKey(qSuite, Enumerable.Repeat((byte)41, QPeriaptKeyEncoding.PublicLength).ToArray());
+        RemoteControlPairingMaterial Import(params LanKemPublicKey[] keys) =>
+            WindowsWebRtcPairing.Material(known.DeviceId, known.DeviceName, known.ProtocolPublicKey.ToArray(), keys, "iOS", "26.1");
+        var admitted = Import(q);
+        Require(admitted.HasQPeriaptKey && admitted.MlKem768PublicKey.IsEmpty, "A strict JOIN must retain only the actual Q key.");
+        var identity = new LanProductIdentity(known.DeviceId, [q], 0, [new("ML-DSA-65", known.ProtocolPublicKey.ToArray())],
+            Platform: "iOS", OsVersion: "26.1", Capabilities: [WindowsWebRtcPairing.Capability]);
+        var policy = new WebRtcPairingPolicy(false, false, (_, _, _) => Task.FromResult(WebRtcComparison.AllowOnce),
+            (_, _) => throw new Exception("A single-session decision must never create a durable trust record."));
+        WindowsWebRtcPairing Session(ushort suite = qSuite) => new(admitted, new byte[32], policy, suite);
+        static void MustReject(Action action)
+        {
+            try { action(); } catch (InvalidDataException) { return; }
+            throw new Exception("Invalid or replaced authenticated pairing material was admitted.");
+        }
+        var session = Session();
+        session.ReceiveIdentity(identity);
+        Require(!session.Approved.IsCompleted, "A validated Q key cannot replace the bilateral operator comparison.");
+        var ml = new LanKemPublicKey(0x0101, new byte[1184]);
+        var other = new LanKemPublicKey(qSuite, Enumerable.Repeat((byte)42, QPeriaptKeyEncoding.PublicLength).ToArray());
+        MustReject(() => Session().ReceiveIdentity(identity with { KemPublicKeys = [other] }));
+        MustReject(() => Session().ReceiveIdentity(identity with { KemPublicKeys = [ml] }));
+        MustReject(() => Session(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65).ReceiveIdentity(identity));
+        MustReject(() => Session().ReceiveIdentity(identity with { Platform = "iOS", OsVersion = "25.0" }));
+        MustReject(() => Import(q, q));
+        MustReject(() => Import(q, ml, new(0x0102, Enumerable.Repeat((byte)1, 1184).ToArray())));
+        MustReject(() => Import(new LanKemPublicKey(qSuite, new byte[16])));
+        MustReject(() => Import(new LanKemPublicKey(0x0011, q.PublicKey)));
+        return Task.CompletedTask;
     }
 
     private static Task Framing()

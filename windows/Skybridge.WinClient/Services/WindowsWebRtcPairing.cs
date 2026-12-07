@@ -15,7 +15,8 @@ internal sealed record WebRtcPairingPolicy(bool Remembered, bool LegacyTrusted,
 
 // One object per FIN-verified owner. The control reader delivers authenticated votes
 // while the independent worker waits for the operator and the other screen.
-internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidate, ReadOnlyMemory<byte> transcript, WebRtcPairingPolicy policy)
+internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidate, ReadOnlyMemory<byte> transcript, WebRtcPairingPolicy policy,
+    ushort establishedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)
 {
     internal const string Capability = "webrtc_pairing_sas_v1";
     private readonly TaskCompletionSource<(RemoteControlPairingMaterial Material, bool SupportsSas)> _identity = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -31,12 +32,13 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
     }
     internal void ReceiveIdentity(LanProductIdentity peer)
     {
-        LanProductControlMessages.ValidateIdentity(peer, new(candidate.DeviceId, candidate.ProtocolPublicKeyFingerprint));
+        LanProductControlMessages.ValidateIdentity(peer, new(candidate.DeviceId, candidate.ProtocolPublicKeyFingerprint), establishedSuite);
         var signer = peer.ProtocolIdentityPublicKeys!.Single(p => p.ProtocolSigningAlgorithm == candidate.ProtocolSigningAlgorithm);
-        var confirmed = Material(peer.DeviceId, peer.DeviceName ?? candidate.DeviceName, signer.PublicKey, peer.KemPublicKeys);
+        var confirmed = Material(peer.DeviceId, peer.DeviceName ?? candidate.DeviceName, signer.PublicKey, peer.KemPublicKeys, peer.Platform, peer.OsVersion);
         if (!candidate.HasSameProtocolIdentity(confirmed)) throw new InvalidDataException("The authenticated identity changed.");
         bool supports = peer.Capabilities?.Contains(Capability, StringComparer.Ordinal) == true;
-        if (supports && !candidate.HasSameAuthority(confirmed) && !candidate.CanAddKemMaterial(confirmed))
+        if ((supports || establishedSuite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
+            && !candidate.HasSameAuthority(confirmed) && !candidate.CanAddKemMaterial(confirmed))
         {
             if (!candidate.MlKem768PublicKey.Span.SequenceEqual(confirmed.MlKem768PublicKey.Span))
                 throw new InvalidDataException("The authenticated ML-KEM key differs from admission.");
@@ -51,15 +53,23 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
                 throw new InvalidDataException("The pairing identity changed within this secure session.");
         }
     }
-    internal static RemoteControlPairingMaterial Material(string id, string name, byte[] signer, IEnumerable<LanKemPublicKey> keys)
+    internal static RemoteControlPairingMaterial Material(string id, string name, byte[] signer, IEnumerable<LanKemPublicKey> keys,
+        string? platform, string? osVersion)
     {
         var list = keys.ToArray();
         if (list.Length is 0 or > 8) throw new InvalidDataException("Invalid number of peer KEM keys.");
         var ml = list.Where(k => k.SuiteWireId is 0x0101 or 0x0102).Select(k => k.PublicKey).ToArray();
-        if (ml.Length == 0 || ml.Any(k => k.Length != 1184 || !k.AsSpan().SequenceEqual(ml[0])))
+        if (ml.Any(k => k.Length != 1184 || !k.AsSpan().SequenceEqual(ml[0])))
             throw new InvalidDataException("The peer has missing or conflicting ML-KEM public keys.");
-        var q = list.SingleOrDefault(k => k.SuiteWireId == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound);
-        return RemoteControlPairingMaterial.CreatePolicyBound(id, name, signer, ml[0], q?.PublicKey ?? []);
+        var q = list.Where(k => k.SuiteWireId == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound).ToArray();
+        if (q.Length > 1 || q.Length == 1 && q[0].PublicKey.Length != QPeriaptKeyEncoding.PublicLength)
+            throw new InvalidDataException("Invalid Q-Periapt public key advertisement.");
+        if (ml.Length == 0)
+        {
+            if (q.Length != 1) throw new InvalidDataException("No supported pairing KEM was advertised.");
+            SignedLanKemRefreshCanonical.RequireAppPlatform(platform, osVersion);
+        }
+        return RemoteControlPairingMaterial.CreatePolicyBound(id, name, signer, ml.FirstOrDefault() ?? [], q.FirstOrDefault()?.PublicKey ?? []);
     }
     internal void ReceiveVote(JsonElement envelope, int size)
     {

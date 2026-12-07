@@ -222,7 +222,7 @@ internal static class SignedLanKemRefreshCanonical
         }
         else if (profile is not null) throw new InvalidDataException("Q profile supplied without Q capability.");
     }
-    private static void RequireAppPlatform(string? platform, string? osVersion)
+    internal static void RequireAppPlatform(string? platform, string? osVersion)
     {
         string? Family(string value) => Trim(value).ToLowerInvariant() switch {
             "macos" or "mac os" => "macos", "ios" or "ipados" => "ios", "android" => "android",
