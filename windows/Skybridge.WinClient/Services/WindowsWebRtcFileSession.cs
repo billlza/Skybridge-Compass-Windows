@@ -95,7 +95,11 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         do
         {
             token.ThrowIfCancellationRequested();
-            if (!_plane.IsConnected || Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastHeartbeat)) > TimeSpan.FromSeconds(12))
+            if (!_plane.IsConnected) throw new EndOfStreamException("The authenticated WebRTC data channel closed.");
+            // The Apple peer starts its application heartbeat after both screens accept the comparison.
+            // Pairing has its own deadline. Once admitted, require a bound heartbeat within twelve seconds.
+            if (PairingApproved.IsCompletedSuccessfully &&
+                Stopwatch.GetElapsedTime(Math.Max(_pairing.ApprovedAt, Interlocked.Read(ref _lastHeartbeat))) > TimeSpan.FromSeconds(12))
                 throw new IOException("The remote authenticated heartbeat timed out.");
             var heartbeat = new LanProductHeartbeat(LanProductControlMessages.Timestamp(DateTimeOffset.UtcNow), _local.DeviceId);
             await SendAsync(WebRtcAppSecurePacketType.AppControl, LanProductControlMessages.Encode(LanControlMessageKind.Heartbeat, heartbeat), token).ConfigureAwait(false);

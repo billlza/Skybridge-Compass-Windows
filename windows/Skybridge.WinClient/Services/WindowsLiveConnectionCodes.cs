@@ -329,6 +329,10 @@ internal sealed class WindowsLiveConnectionCodes(
         WebRtcAppSecureReplayException => "secure-replay",
         UnauthorizedAccessException access => AccessFailureClass(access),
         WebRtcPairingDeclinedException => "comparison-declined",
+        EndOfStreamException => "control-stream-closed",
+        IOException { Message: "The remote authenticated heartbeat timed out." } => "peer-heartbeat-expired",
+        IOException { Message: "The paired device disconnected." } => "peer-departure",
+        IOException { Message: "The framed DataChannel is closed." } => "data-channel-closed",
         TimeoutException or OperationCanceledException => "deadline",
         _ => "connection"
     };

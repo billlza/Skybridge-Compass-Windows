@@ -25,6 +25,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
         ("the first authenticated offer waits for both comparisons and a successful trust commit", FirstOfferDuringPairingCommit),
+        ("the iPad can compare before starting its heartbeat and a silent approved peer still expires", HumanComparisonBeforeHeartbeats),
         ("a strict ABI2-only peer binds the exact advertised key and cannot switch to ML-KEM", StrictQOnlyPairing),
         ("mobile DataChannel fragments retain their order and the bounded IPC budget", MobileFragmentAdmission),
         ("an open helper reader can finish while the next ICE snapshot is published", PublishSignalWithActiveReader),
@@ -623,6 +624,56 @@ internal static class WindowsWebRtcFileSessionTests
                 catch (IOException ex) when (failCommit && ex.Message == "Test trust store could not commit.") { }
                 Directory.Delete(root, true);
             }
+        }
+    }
+
+    private static async Task HumanComparisonBeforeHeartbeats()
+    {
+        using var end = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = end.Token;
+        var rawA = new Wire(); var rawB = new Wire(); rawA.Other = rawB; rawB.Other = rawA;
+        var a = new WebRtcProductFramedPlane(rawA); var b = new WebRtcProductFramedPlane(rawB);
+        var (peer, local, sendKeys, receiveKeys, _, owner) = await CreateOwnersAsync(a, b, token);
+        using var remote = sendKeys; using var localKeys = receiveKeys;
+        var displayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var choice = new TaskCompletionSource<WebRtcComparison>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var policy = new WebRtcPairingPolicy(false, false, (_, _, ct) => { displayed.SetResult(); return choice.Task.WaitAsync(ct); },
+            (_, _) => throw new Exception("Session-only consent was stored."));
+        await using var session = new WindowsWebRtcFileSession(owner, localKeys, local, peer, policy,
+            WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65);
+        var run = session.RunAsync(token);
+        try
+        {
+            var identity = new LanProductIdentity(peer.DeviceId, [new(0x0101, peer.MlKem768PublicKey.ToArray())], 0,
+                [new("ML-DSA-65", peer.ProtocolPublicKey.ToArray())], Capabilities: [WindowsWebRtcPairing.Capability]);
+            await a.SendAsync(WebRtcControlChannelCodec.EncryptAppPayload(LanProductControlMessages.Encode(LanControlMessageKind.Identity, identity),
+                remote, WebRtcAppSecurePacketType.AppControl, 1), token);
+            await displayed.Task.WaitAsync(token);
+            var human = Task.Delay(TimeSpan.FromSeconds(15), token);
+            if (await Task.WhenAny(human, run) == run)
+            {
+                await run;
+                throw new InvalidOperationException("An open channel closed during the human comparison.");
+            }
+            Require(!session.PairingApproved.IsCompleted && !run.IsCompleted, "A missing pre-approval heartbeat ended the comparison.");
+            choice.SetResult(WebRtcComparison.AllowOnce);
+            var vote = JsonSerializer.SerializeToUtf8Bytes(new { pairingSASDecision = new {
+                version = 1, transcriptHashHex = Convert.ToHexStringLower(remote.TranscriptHash.Span), accepted = true } });
+            await a.SendAsync(WebRtcControlChannelCodec.EncryptAppPayload(vote, remote, WebRtcAppSecurePacketType.AppControl, 2), token);
+            await session.PairingApproved.WaitAsync(token);
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            try { await run.WaitAsync(TimeSpan.FromSeconds(17), token); throw new Exception("An admitted silent peer stayed connected."); }
+            catch (IOException e) when (e.Message == "The remote authenticated heartbeat timed out.")
+            {
+                Require(started.Elapsed >= TimeSpan.FromSeconds(11.5), "The watchdog counted human comparison time against the admitted peer.");
+            }
+        }
+        finally
+        {
+            end.Cancel();
+            try { await run; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (IOException e) when (e.Message == "The remote authenticated heartbeat timed out.") { }
         }
     }
 

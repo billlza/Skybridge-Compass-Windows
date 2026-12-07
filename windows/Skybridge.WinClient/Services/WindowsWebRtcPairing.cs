@@ -23,7 +23,9 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
     private readonly TaskCompletionSource<bool> _vote = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<RemoteControlPairingMaterial> _approved = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _acceptedLocally;
+    private long _approvedAt;
     internal Task<RemoteControlPairingMaterial> Approved => _approved.Task;
+    internal long ApprovedAt => Interlocked.Read(ref _approvedAt);
     internal bool BothComparisonsAccepted => _acceptedLocally && _vote.Task.IsCompletedSuccessfully && _vote.Task.Result;
     private readonly string _transcriptHex = Convert.ToHexStringLower(transcript.Span);
     internal static string VerificationCode(ReadOnlySpan<byte> transcript)
@@ -124,6 +126,7 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
                 if (choice == WebRtcComparison.Remember) policy.Remember(material, deadline.Token);
             }
             deadline.Token.ThrowIfCancellationRequested();
+            Interlocked.Exchange(ref _approvedAt, System.Diagnostics.Stopwatch.GetTimestamp());
             _approved.SetResult(material);
         }
         catch (Exception error)
