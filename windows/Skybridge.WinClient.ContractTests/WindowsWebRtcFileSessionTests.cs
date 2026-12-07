@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading.Channels;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.FileTransfer;
 using Skybridge.WinClient.Services.RemoteControl;
@@ -18,6 +19,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("An identical authenticated-room description preserves later ICE and rejects changed SDP, room or peer", CurrentPathDescriptionReplayTests.RunAsync),
         ("Mac candidate-enriched offer and answer preserve the accepted description and bound ICE generation", CurrentPathDescriptionReplayTests.EnrichedReplayAsync),
         ("late WebRTC invites keep valid TURN credentials and renew only the bound room and role", LateTurnLease),
+        ("Android's signed WebRTC completion binds the transfer, chunks, receive key and saved bytes", SignedMobileCompletion),
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
@@ -44,6 +46,21 @@ internal static class WindowsWebRtcFileSessionTests
             return Task.CompletedTask;
         }
         internal void Inject(byte[] chunk) => MessageReceived?.Invoke(chunk);
+    }
+
+    private sealed class ObservedFileSender(IWebRtcProductControlPlane inner, Action<ReadOnlyMemory<byte>> inspect) : IWebRtcProductControlPlane
+    {
+        public bool IsConnected => inner.IsConnected;
+        public event Action<byte[]>? MessageReceived
+        {
+            add => inner.MessageReceived += value;
+            remove => inner.MessageReceived -= value;
+        }
+        public Task SendAsync(ReadOnlyMemory<byte> frame, CancellationToken token = default)
+        {
+            inspect(frame);
+            return inner.SendAsync(frame, token);
+        }
     }
 
     private static RemoteControlPairingMaterial Peer(string id, string name, byte marker) =>
@@ -183,6 +200,19 @@ internal static class WindowsWebRtcFileSessionTests
             var a = new WebRtcProductFramedPlane(nativeA ?? rawA); var b = new WebRtcProductFramedPlane(nativeB ?? rawB);
             var (alice, bob, keyA, keyB, ownerA, ownerB) = await CreateOwnersAsync(a, b, token);
             using var ka = keyA; using var kb = keyB;
+            var metadataShape = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var observed = new ObservedFileSender(ownerA.ControlPlane, frame => {
+                var packet = WebRtcControlChannelCodec.DecryptAppPayload(frame.Span, kb, Enum.GetValues<WebRtcAppSecurePacketType>());
+                try
+                {
+                    if (packet.PacketType != WebRtcAppSecurePacketType.FileTransfer) return;
+                    using var doc = JsonDocument.Parse(packet.Payload);
+                    if (doc.RootElement.GetProperty("op").GetString() == "metadata")
+                        metadataShape.TrySetResult(doc.RootElement.EnumerateObject().Select(property => property.Name).ToArray());
+                }
+                finally { CryptographicOperations.ZeroMemory(packet.Payload); }
+            });
+            ownerA = ownerA with { ControlPlane = observed };
             var dirA = Directory.CreateDirectory(Path.Combine(root, "one")).FullName;
             var dirB = Directory.CreateDirectory(Path.Combine(root, "two")).FullName;
             var approve = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -235,6 +265,9 @@ internal static class WindowsWebRtcFileSessionTests
                     throw new InvalidOperationException("The file sender or control loop ended before the receiver saw its first file offer.");
                 }
                 Require(Directory.GetFileSystemEntries(dirB).Length == 0 && !sending.IsCompleted, "A file was accepted before local approval.");
+                var fields = (await metadataShape.Task.WaitAsync(token)).ToHashSet(StringComparer.Ordinal);
+                Require(fields.SetEquals(["version","op","transferId","fileName","senderDeviceId","senderDeviceName","fileSize","chunkSize","totalChunks"]),
+                    "The outgoing file offer contains fields rejected by Apple's inbound metadata contract.");
                 delay = false; release.SetResult();
                 if (!accept)
                 {
@@ -526,6 +559,78 @@ internal static class WindowsWebRtcFileSessionTests
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (IOException ex) when (failCommit && ex.Message == "Test trust store could not commit.") { }
                 Directory.Delete(root, true);
+            }
+        }
+    }
+
+    private static async Task SignedMobileCompletion()
+    {
+        // The independent Apple v1 encoder, using the same public fixture as Android:
+        // abc | def | gh, duplicate the odd last leaf, session receive key 00..1f.
+        const string id = "421b6a2e-f9eb-487c-889d-340e4f75fb16";
+        const string digest = "nFbMUbN0w7oYkhDVttS/V3kNNRyWxHwCGQ7PHkMGNas=";
+        const string merkle = "KhMO39ub1ZXK0VNIfVyMsoOe+UznfAoWN2lFYdkT4Us=";
+        const string signature = "zaQF5WF0e5IBk2aDnaiKSC8FfHThP9qLLGIwSnzCdKc=";
+        var peer = Peer("id:mobile-tree", "Mobile test peer", 4);
+        var data = "abcdefgh"u8.ToArray();
+        foreach (var mutation in new[] { "valid", "different id", "wrong key", "wrong root", "wrong signature", "missing signature", "unknown algorithm" })
+        {
+            using var end = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            var token = end.Token;
+            var target = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "sbwc-proof-" + Guid.NewGuid().ToString("N"))).FullName;
+            var replies = Channel.CreateUnbounded<JsonElement>();
+            byte[] receiveKey = Enumerable.Range(0,32).Select(i => (byte)i).ToArray();
+            if (mutation == "wrong key") receiveKey[0] ^= 1;
+            string actualId = mutation == "different id" ? Guid.NewGuid().ToString("D") : id;
+            int approved = 0;
+            WindowsWebRtcReceiveOptions options = new(() => target, (_,_,_) => { approved++; return Task.FromResult(true); }, _ => {}, (_,_,_) => {});
+            var inbox = new WindowsWebRtcIncomingFiles(Task.FromResult(peer), options,
+                (message, ct) => replies.Writer.WriteAsync(JsonSerializer.SerializeToElement(message), ct).AsTask(), commit => commit(), receiveKey);
+            var running = inbox.RunAsync(token);
+            async Task<JsonElement> Send(object message)
+            {
+                inbox.Enqueue(JsonSerializer.SerializeToElement(message));
+                return await replies.Reader.ReadAsync(token);
+            }
+            try
+            {
+                var offer = await Send(new { version = 1, op = "metadata", transferId = actualId, senderDeviceId = peer.DeviceId,
+                    fileName = "mobile.bin", fileSize = 8, chunkSize = 3, totalChunks = 3 });
+                Require(offer.GetProperty("op").GetString() == "metadataAck" && approved == 1, "The signed file needs local approval.");
+                for (var at = 0; at < 3; at++)
+                {
+                    var part = data.Skip(at * 3).Take(3).ToArray();
+                    var ack = await Send(new { version = 1, op = "chunk", transferId = actualId, chunkIndex = at, chunkData = part,
+                        chunkSha256 = SHA256.HashData(part), rawSize = part.Length });
+                    Require(ack.GetProperty("op").GetString() == "chunkAck", "A valid test chunk was lost.");
+                }
+                var complete = new Dictionary<string,object> { ["version"]=1, ["op"]="complete", ["transferId"]=actualId,
+                    ["receivedBytes"]=8, ["fileSha256"]=digest, ["merkleRoot"]=mutation == "wrong root" ? digest : merkle,
+                    ["merkleRootSignature"]=mutation switch {
+                        "wrong signature" => merkle,
+                        "wrong root" => "saAcIw5EIOqmzPGuoRReJRLXwXouvU/Imeti76zI8Do=",
+                        _ => signature },
+                    ["merkleRootSignatureAlg"]=mutation == "unknown algorithm" ? "unknown" : "hmac-sha256-session-v1" };
+                if (mutation == "missing signature") complete.Remove("merkleRootSignature");
+                var done = await Send(complete);
+                if (mutation == "valid")
+                {
+                    Require(done.GetProperty("op").GetString() == "completeAck" && done.GetProperty("fileSha256").GetString() == digest
+                        && done.GetProperty("receivedBytes").GetInt64() == data.Length
+                        && (await File.ReadAllBytesAsync(Path.Combine(target, "mobile.bin"), token)).SequenceEqual(data),
+                        "The original signed mobile completion failed disk readback or did not receive its verified receipt.");
+                    Require((await Send(complete)).GetProperty("op").GetString() == "completeAck", "The authentic duplicate lost its receipt.");
+                    complete.Remove("merkleRootSignature");
+                    Require((await Send(complete)).GetProperty("op").GetString() == "error", "A changed duplicate received a verified receipt.");
+                }
+                else Require(done.GetProperty("op").GetString() == "error" && Directory.GetFileSystemEntries(target).Length == 0,
+                    "The receiver committed a file with " + mutation);
+            }
+            finally
+            {
+                end.Cancel();
+                try { await running; } catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                Directory.Delete(target, true);
             }
         }
     }

@@ -12,7 +12,7 @@ internal sealed record WindowsWebRtcReceiveOptions(Func<string> Destination,
 
 /// <summary>One approved ordinary file per secure session. The DataChannel control reader keeps processing heartbeats.</summary>
 internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMaterial> approvedPeer, WindowsWebRtcReceiveOptions options,
-    Func<object, CancellationToken, Task> reply, Action<Action> authorizeCommit)
+    Func<object, CancellationToken, Task> reply, Action<Action> authorizeCommit, ReadOnlyMemory<byte> receiveKey)
 {
     private readonly Channel<JsonElement> _messages = Channel.CreateBounded<JsonElement>(4);
     internal void Enqueue(JsonElement value)
@@ -26,21 +26,24 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
         string? lastCompleted = null;
         long completedBytes = 0;
         byte[]? completedHash = null;
+        WebRtcFileCompletionProof? completedProof = null;
         while (true)
         {
             var first = await _messages.Reader.ReadAsync(token).ConfigureAwait(false);
             var id = first.GetProperty("transferId").GetString()!;
             var op = first.GetProperty("op").GetString();
-            if (lastCompleted == id && op == "complete" && completedHash != null &&
-                first.GetProperty("receivedBytes").GetInt64() == completedBytes &&
-                first.GetProperty("fileSha256").GetBytesFromBase64().AsSpan().SequenceEqual(completedHash))
-            {
-                await reply(new { version = 1, op = "completeAck", transferId = id, receivedBytes = completedBytes, fileSha256 = completedHash }, token);
-                continue;
-            }
             ClassicFileMetadata? metadata = null;
             try
             {
+                if (lastCompleted == id && op == "complete" && completedHash is not null)
+                {
+                    if (first.GetProperty("receivedBytes").GetInt64() != completedBytes ||
+                        !first.GetProperty("fileSha256").GetBytesFromBase64().AsSpan().SequenceEqual(completedHash) ||
+                        !WebRtcFileCompletionProof.Same(completedProof, WebRtcFileCompletionProof.Read(first)))
+                        throw new InvalidDataException("The repeated file completion differs from the verified receipt.");
+                    await reply(new { version = 1, op = "completeAck", transferId = id, receivedBytes = completedBytes, fileSha256 = completedHash }, token);
+                    continue;
+                }
                 if (op != "metadata" || lastCompleted == id) throw new InvalidDataException("Expected a new file offer.");
                 if (RemoteControlHandshakeBinding.CanonicalDeviceId(first.GetProperty("senderDeviceId").GetString()!) != peer.DeviceId)
                     throw new InvalidDataException("File sender does not match the authenticated session.");
@@ -53,7 +56,8 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                     throw new InvalidDataException("Invalid incoming file dimensions.");
                 byte[]? declaredHash = first.TryGetProperty("fileSha256", out var sha) ? sha.GetBytesFromBase64() : null;
                 if (declaredHash is not null && declaredHash.Length != 32) throw new InvalidDataException("Invalid offered file digest.");
-                RejectUnsupportedIntegrity(first);
+                if (WebRtcFileCompletionProof.Read(first) is not null)
+                    throw new InvalidDataException("A Merkle proof belongs in the completion message.");
                 metadata = new(id, name, size, declaredHash is null ? "" : Convert.ToHexStringLower(declaredHash),
                     chunkSize, 2, SenderDeviceId: peer.DeviceId, SenderDeviceName: peer.DeviceName);
                 var destination = ClassicFileTransferReceiver.ValidateReceiveDirectory(options.Destination());
@@ -61,7 +65,8 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                 approval.CancelAfter(TimeSpan.FromSeconds(45));
                 if (!await options.Approve(metadata, destination, approval.Token).ConfigureAwait(false))
                     throw new ClassicFileTransferRejectedException("The receiver declined this file.");
-                var result = await ReceiveAsync(metadata, count, destination, declaredHash, token).ConfigureAwait(false);
+                var (result, proof) = await ReceiveAsync(metadata, count, destination, declaredHash, token).ConfigureAwait(false);
+                completedProof = proof;
                 lastCompleted = id; completedHash = Convert.FromHexString(result.FileHash); completedBytes = result.Bytes;
                 options.Completed(metadata, result, null);
                 await reply(new { version = 1, op = "completeAck", transferId = id, receivedBytes = result.Bytes, fileSha256 = completedHash }, token);
@@ -76,7 +81,8 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
         }
     }
 
-    private async Task<ClassicFileTransferResult> ReceiveAsync(ClassicFileMetadata meta, int count, string root, byte[]? declared, CancellationToken token)
+    private async Task<(ClassicFileTransferResult Result, WebRtcFileCompletionProof? Proof)> ReceiveAsync(
+        ClassicFileMetadata meta, int count, string root, byte[]? declared, CancellationToken token)
     {
         string partial = Path.Combine(root, ".skybridge-" + Guid.NewGuid().ToString("N") + ".part");
         bool owned = false;
@@ -90,6 +96,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
             owned = true;
             byte[] digest;
+            WebRtcFileCompletionProof? proof;
             await using (source)
             {
                 var id = meta.TransferId;
@@ -108,7 +115,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                     var op = msg.GetProperty("op").GetString();
                     if (op == "complete")
                     {
-                        RejectUnsupportedIntegrity(msg);
+                        proof = WebRtcFileCompletionProof.Read(msg);
                         digest = hash.GetHashAndReset();
                         if (index != count || received != meta.FileSize || msg.GetProperty("receivedBytes").GetInt64() != received ||
                             !msg.GetProperty("fileSha256").GetBytesFromBase64().AsSpan().SequenceEqual(digest) ||
@@ -116,7 +123,9 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                             throw new InvalidDataException("The completed file length or SHA-256 does not match.");
                         source.Flush(flushToDisk: true);
                         source.Position = 0;
-                        if (!(await SHA256.HashDataAsync(source, token)).AsSpan().SequenceEqual(digest))
+                        if (proof is not null)
+                            await proof.VerifySavedFileAsync(source, id, meta.ChunkSize, count, digest, receiveKey, token).ConfigureAwait(false);
+                        else if (!(await SHA256.HashDataAsync(source, token)).AsSpan().SequenceEqual(digest))
                             throw new IOException("The saved file did not match the authenticated digest.");
                         break;
                     }
@@ -146,14 +155,9 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                 saved = ClassicFileTransferReceiver.CommitWithoutOverwrite(partial, root, meta.FileName);
                 owned = false;
             });
-            return new(meta.TransferId, meta.FileName, received, Convert.ToHexStringLower(digest), saved);
+            return (new(meta.TransferId, meta.FileName, received, Convert.ToHexStringLower(digest), saved), proof);
         }
         finally { if (owned) File.Delete(partial); }
     }
 
-    private static void RejectUnsupportedIntegrity(JsonElement message)
-    {
-        if (message.TryGetProperty("merkleRoot", out _) || message.TryGetProperty("merkleRootSignature", out _))
-            throw new InvalidDataException("This receiver requires the ordinary SHA-256 transfer profile.");
-    }
 }

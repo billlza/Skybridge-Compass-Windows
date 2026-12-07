@@ -43,7 +43,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         _pairing = new(paired, keys.TranscriptHash, policy, establishedSuite);
         _incoming = receive is null ? null : new(PairingApproved, receive,
             (response, token) => SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(response), token),
-            authorizeCommit ?? (effect => { _token.ThrowIfCancellationRequested(); effect(); }));
+            authorizeCommit ?? (effect => { _token.ThrowIfCancellationRequested(); effect(); }), keys.ReceiveKey);
         _plane.MessageReceived += Inbound;
     }
     private readonly WebRtcProductSessionIncarnation _owner;
@@ -210,7 +210,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             var hash = await SHA256.HashDataAsync(source, token).ConfigureAwait(false);
             source.Position = 0;
             await ExchangeAsync(id, "metadataAck", null, new { version = 1, op = "metadata", transferId = id, fileName = name,
-                senderDeviceId = _local.DeviceId, senderDeviceName = _local.DeviceName, fileSize = size, chunkSize, totalChunks = chunks, fileSha256 = hash }, token).ConfigureAwait(false);
+                senderDeviceId = _local.DeviceId, senderDeviceName = _local.DeviceName, fileSize = size, chunkSize, totalChunks = chunks }, token).ConfigureAwait(false);
             using var recheck = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long sent = 0;
             for (var i = 0; i < chunks; i++)
