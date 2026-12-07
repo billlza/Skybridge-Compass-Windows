@@ -21,7 +21,7 @@
 
     <!-- ===================================================================
          GlassPanel — the reusable replacement for inline glass Borders.
-         Fill = SkyBridgePanelFillBrush (white gloss wash), 1px SkyBridgePanelStrokeBrush,
+         Fill = SkyBridgePanelFillBrush with a one-DIP inset for the optical edge,
          CornerRadius 18 (panel token), Padding 20 to match the Mac
          DeviceDiscoveryPanel content padding (cardInset 18 -> live 20). The extra
          breathing room is part of the "airy / frosted, not cramped" Mac feel.
@@ -29,7 +29,7 @@
     <Style x:Key="GlassPanel" TargetType="Border">
         <Setter Property="local:WeatherGlassSurface.IsEnabled" Value="True" />
         <Setter Property="Background" Value="{StaticResource SkyBridgePanelFillBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource SkyBridgePanelStrokeBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SkyBridgeContentGlassEdgeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource SkyBridgePanelCornerRadius}" />
         <Setter Property="Padding" Value="20" />
@@ -174,7 +174,7 @@
     <Style x:Key="GlassCard" TargetType="Border">
         <Setter Property="local:WeatherGlassSurface.IsEnabled" Value="True" />
         <Setter Property="Background" Value="{StaticResource SkyBridgeCardFillBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource SkyBridgeCardStrokeBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SkyBridgeContentGlassEdgeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource SkyBridgeCardCornerRadius}" />
         <Setter Property="Padding" Value="16" />
@@ -191,7 +191,7 @@
     <Style x:Key="MetricCard" TargetType="Border">
         <Setter Property="local:WeatherGlassSurface.IsEnabled" Value="True" />
         <Setter Property="Background" Value="{StaticResource SkyBridgePanelFillBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource SkyBridgeCardStrokeBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SkyBridgeContentGlassEdgeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource SkyBridgeCardCornerRadius}" />
         <Setter Property="Padding" Value="16" />

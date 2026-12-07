@@ -2280,20 +2280,16 @@ float3 glassSample(float2 uv)
 
 float3 frostedGlass(float2 uv)
 {
-    static const float2 taps[12] = {
-        float2( 0.50,  0.00), float2(-0.50,  0.00), float2( 0.00,  0.50), float2( 0.00, -0.50),
-        float2( 0.70,  0.70), float2(-0.70,  0.70), float2( 0.70, -0.70), float2(-0.70, -0.70),
-        float2( 0.38,  0.92), float2(-0.92,  0.38), float2(-0.38, -0.92), float2( 0.92, -0.38)
-    };
-    // the radius is a fraction of the width; the y radius is scaled by the aspect so the disc is round
-    float2 radius = glassBlur * float2(1.0, resolution.x / max(resolution.y, 1.0));
-    float3 acc = glassSample(uv) * 2.0;
-    [unroll]
-    for (int i = 0; i < 12; i++)
-    {
-        acc += glassSample(uv + taps[i] * radius);
-    }
-    float3 g = acc / 14.0;
+    // Adjacent binomial taps (1,4,6,4,1)/16 combine into three bilinear reads
+    // per axis. A small moving highlight produces one soft lobe across texel phases.
+    uint width, height;
+    glassSource.GetDimensions(width, height);
+    float2 stepUV = 1.2 / float2(width, height);
+    static const float weights[3] = { 5.0/16.0, 6.0/16.0, 5.0/16.0 };
+    float3 g = 0;
+    [unroll] for (int y = -1; y <= 1; y++)
+    [unroll] for (int x = -1; x <= 1; x++)
+        g += weights[x+1] * weights[y+1] * glassSample(uv + float2(x,y) * stepUV);
     float lum = dot(g, float3(0.2126, 0.7152, 0.0722));
     g = lerp(g, lum.xxx, GLASS_DESATURATE);
     // Local absorption protects text when bright cloud/sun pixels pass underneath.
@@ -2352,7 +2348,9 @@ float3 panelGlassLighting(float3 scene, float2 uv, PanelGlassSurface surface)
     // A clear surface transmits the scene's luminance range as well as its colour.
     // Compressing bright pixels here turns an entire sunny panel into grey film.
     float3 transmitted = scene * 0.78;
-    return transmitted * (1.0 - shoulder * 0.06) + highlight * (rim * 0.28 + shoulder * 0.018);
+    // The clear Mac panel catches the colour of the local light at its rim.
+    // An achromatic additive rim washed out the least-lit channel on dark panels.
+    return transmitted * (1.0 - shoulder * 0.06) + scene * highlight * (rim * 1.25 + shoulder * 0.06);
 }
 
 // The finish shared by the scene and the frost paths of pass 1: sRGB encode for the UNORM target,
@@ -2391,6 +2389,26 @@ Texture2D wallpaperTexture : register(t2);
 Texture2D offlineScene : register(t3);
 Texture2D classicMaterial : register(t4);
 
+// The shell backdrop has one texel per eight DIPs. Integrate its footprint
+// before decimation, so a subpixel star cannot illuminate a whole source cell.
+// Pairs of adjacent full-resolution texels share one bilinear read.
+float4 wallpaperSample(Texture2D source, float2 uv, float2 uvSpan)
+{
+    if (renderPass != 0) return source.SampleLevel(glassSampler, uv, 0);
+    uint width, height;
+    source.GetDimensions(width, height);
+    float2 footprint = uvSpan / max(resolution, 1.0);
+    int2 count = clamp((int2)ceil(0.5 * footprint * float2(width,height)), 1, 16);
+    float4 sum = 0;
+    [loop] for (int y = 0; y < count.y; y++)
+    [loop] for (int x = 0; x < count.x; x++)
+    {
+        float2 offset = ((float2(x,y) + 0.5) / count - 0.5) * footprint;
+        sum += source.SampleLevel(glassSampler, uv + offset, 0);
+    }
+    return sum / (count.x * count.y);
+}
+
 // The chart was measured on solid P3 swatches in the native Mac material in light and dark
 // appearance. It contains no wallpaper pixels. The live fluid field supplies every lookup.
 float3 classicSurface(float3 scene, float2 uv)
@@ -2426,12 +2444,12 @@ float3 wallpaperLinear(float2 uv)
     {
         float aspect = resolution.x / max(resolution.y, 1.0);
         float2 fit = wallpaperAspect > aspect ? float2(aspect / wallpaperAspect, 1.0) : float2(1.0, wallpaperAspect / aspect);
-        float4 image = wallpaperTexture.SampleLevel(glassSampler, saturate((uv - 0.5) * fit + 0.5), 0);
+        float4 image = wallpaperSample(wallpaperTexture, saturate((uv - 0.5) * fit + 0.5), fit);
         backgroundLight = pow(saturate(image.rgb), 2.2) * image.a * 0.8;
     }
     else
     {
-        float3 scene=offlineScene.SampleLevel(glassSampler,uv,0).rgb;
+        float3 scene=wallpaperSample(offlineScene,uv,1.0).rgb;
         if (backgroundMode==4) scene=classicSurface(scene,uv);
         backgroundLight = pow(saturate(wallpaperSRGB(scene)), 2.2);
     }

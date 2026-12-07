@@ -26,6 +26,15 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+            <SolidColorBrush x:Key="SkyBridgeContentGlassEdgeBrush" Color="Transparent" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="SkyBridgeContentGlassEdgeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
     <!-- ===== Brand colors: Mac PRIMARY accent is blue (.blue / VisualParity #3072EF) ===== -->
     <Color x:Key="SkyBridgeAccentColor">#FF3072EF</Color>
     <Color x:Key="SkyBridgeAccentPressedColor">#FF205ED6</Color>

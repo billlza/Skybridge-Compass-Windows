@@ -137,6 +137,7 @@
     <Compile Include="NativeWebRtcFileSessionValidation.cs" />
     <Compile Include="NativeWeatherCloudValidation.cs" />
     <Compile Include="NativeOfflineWallpaperValidation.cs" />
+    <Compile Include="NativeGlassValidation.cs" />
     <Compile Include="..\Skybridge.WinClient\OfflineWallpaperScene.cs" Link="OfflineWallpaperScene.cs" />
     <Compile Include="WindowsWebRtcFileSessionTests.cs" />
     <Compile Include="CurrentPathDescriptionReplayTests.cs" />

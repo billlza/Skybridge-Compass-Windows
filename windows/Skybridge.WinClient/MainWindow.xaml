@@ -2212,8 +2212,6 @@
                                  Visible only when the Local Scan mode tab is selected (Mac
                                  connectionMode = .localScan body swap). -->
                             <Border Style="{StaticResource GlassCard}" Margin="20,0" AutomationProperties.AutomationId="Skybridge.Discovery.ScanBanner"
-                                BorderBrush="{StaticResource SkyBridgeCardStrokeBrush}"
-                                BorderThickness="1"
                                 CornerRadius="12"
                                 Padding="16,11"
                                 Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -2285,8 +2283,6 @@
                                     </StackPanel>
                                 </Border>
                             <Border Style="{StaticResource GlassCard}"
-                                BorderBrush="{StaticResource SkyBridgeCardStrokeBrush}"
-                                BorderThickness="1"
                                 CornerRadius="12"
                                 Padding="16">
                                 <StackPanel Spacing="12">
@@ -2710,8 +2706,6 @@
                                 </Grid>
                             </Border>
                             <Border Style="{StaticResource GlassCard}"
-                                BorderBrush="{StaticResource SkyBridgeCardStrokeBrush}"
-                                BorderThickness="1"
                                 CornerRadius="12"
                                 Padding="16">
                                 <Grid ColumnSpacing="12">

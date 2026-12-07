@@ -69,6 +69,7 @@ internal static class NativeOfflineWallpaperValidation
         var frozenRejected=new HashSet<int>();
         try
         {
+            NativeGlassValidation.Run(device, context, fullVertex, finalPixel, output);
             var scenes=reference.Frames.Select(f => (Frame:f, Scale:1)).Concat(reference.Frames
                 .Where(f => f.Width == 1280 && f.Time == .25f).Select(f => (Frame:f, Scale:2)));
             foreach (var (f, scale) in scenes)

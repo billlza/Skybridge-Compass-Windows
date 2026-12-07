@@ -106,6 +106,31 @@ def check_workspace_actions(page, data, scale):
     return issues
 
 
+def dashboard_glass_edge(photo, label, scale):
+    # The frozen wallpaper is teal at the first card. Its signed Mac rim
+    # brightens green/blue; a separate white contour spikes the red channel.
+    # Anchor to the real card label so the same probe follows native scaling.
+    with Image.open(photo) as native:
+        image = native.convert("RGB")
+        if profile := native.info.get("icc_profile"):
+            image = ImageCms.profileToProfile(image, ImageCms.ImageCmsProfile(BytesIO(profile)),
+                                              ImageCms.createProfile("sRGB"))
+    x, y = label[:2]
+    length = max(1, round(3 * scale))
+    readings = {}
+    for side in ("top", "left"):
+        if side == "top":
+            lines = [(round(x+35*scale), a, round(x+115*scale), a+1)
+                     for a in range(round(y-62*scale), round(y-33*scale))]
+        else:
+            lines = [(a, round(y-3*scale), a+1, round(y+12*scale))
+                     for a in range(round(x-26*scale), round(x-8*scale))]
+        red = [ImageStat.Stat(image.crop(line)).median[0] for line in lines]
+        readings[side] = max(red[i] - max(red[i-length], red[i+length])
+                             for i in range(length, len(red)-length))
+    return readings
+
+
 def compare(folder, width, scene, reference):
     data = read(folder / f"{scene}.json")
     photo = folder / f"{scene}.png"
@@ -130,6 +155,11 @@ def compare(folder, width, scene, reference):
             nav["sourceSHA256"][page] != reference["windows"][size_key]["scenes"][page]["imageSHA256"]):
         raise ValueError("Navigation ink is tied to a different signed Mac capture")
     scale = min(1, (width - 16) / (1280 - 16))
+    if page == "dashboard":
+        label = [v * dpi for v in bounds(data, "metric0")]
+        peaks = dashboard_glass_edge(photo, label, scale * dpi)
+        if max(peaks.values()) > 12:
+            problems["dashboard.glass.whiteOutline"] = peaks
     # WinUI can report a transient double-height list item immediately after resizing.
     # Sample the same signed-Mac interior coordinates, including its measured row pitch.
     sample_x = 8 + (nav["sampleX"] - 8) * scale
