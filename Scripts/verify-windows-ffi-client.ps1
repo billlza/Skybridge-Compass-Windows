@@ -2364,7 +2364,7 @@ foreach ($signal in @(
     "BuildDefaultCompletedStatus",
     "DefaultCompletedStatusMessage",
     "BuildReadOnlySnapshotAsync",
-    "Process.GetCurrentProcess",
+    "Environment.WorkingSet",
     "GC.GetGCMemoryInfo",
     "DriveInfo.GetDrives",
     "NetworkInterface.GetAllNetworkInterfaces",

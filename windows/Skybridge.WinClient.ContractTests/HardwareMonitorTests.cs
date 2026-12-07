@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.ViewModels;
@@ -116,9 +118,40 @@ internal static class HardwareMonitorTests
         public Task<SystemMonitorWorkspaceActionResult> BuildAdvancedMonitoringActionAsync() => throw new NotSupportedException();
     }
 
+    private static async Task CheckProcessWorkingSetAsync()
+    {
+        using var client = new SystemMonitorWorkspaceClient();
+        using var process = Process.GetCurrentProcess();
+        await client.BuildDashboardSnapshotAsync();
+        async Task CheckReading()
+        {
+            process.Refresh();
+            long before = process.WorkingSet64;
+            var snapshot = await client.BuildDashboardSnapshotAsync();
+            process.Refresh();
+            long after = process.WorkingSet64;
+            var row = snapshot.Details.Single(x => x.Label == "Process working set");
+            var fields = row.Value.Split(' ');
+            Require(fields.Length == 2, "The monitor did not expose this process's resident size.");
+            long unit = fields[1] switch { "B" => 1L, "KB" => 1L << 10, "MB" => 1L << 20,
+                "GB" => 1L << 30, "TB" => 1L << 40, _ => throw new InvalidDataException("Unknown working-set unit.") };
+            double displayed = double.Parse(fields[0], CultureInfo.CurrentCulture) * unit;
+            // The view rounds to one decimal. Allow four MiB of process activity inside the two independent OS reads.
+            double margin = unit * 0.05 + (4L << 20);
+            Require(displayed > 0 && displayed >= Math.Min(before, after) - margin && displayed <= Math.Max(before, after) + margin,
+                "Displayed resident memory disagrees with the independent Windows process counter.");
+        }
+        await CheckReading();
+        var touched = new byte[32 << 20];
+        for (int i = 0; i < touched.Length; i += Environment.SystemPageSize) touched[i] = 1;
+        await CheckReading();
+        GC.KeepAlive(touched);
+    }
+
     internal static async Task NativeAsync(string output)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows native counters are required.");
+        await CheckProcessWorkingSetAsync();
         using var sampler = new WindowsMonitorSampler();
         using var reference = new WindowsPerformanceCounters(groupCpu: true);
         var first = sampler.Read();
