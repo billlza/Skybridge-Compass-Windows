@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Text;
-using System.Threading;
 
 namespace Skybridge.WinClient.Services;
 
@@ -41,7 +40,7 @@ internal static class WebRtcArtifactFileWriter
                 stream.Flush(flushToDisk: true);
             }
 
-            MoveReplacingWithRetry(tempPath, fullPath);
+            PublishCompletedFile(tempPath, fullPath);
         }
         catch (Exception writeError)
         {
@@ -51,21 +50,36 @@ internal static class WebRtcArtifactFileWriter
         }
     }
 
-    private static void MoveReplacingWithRetry(string sourcePath, string destinationPath)
+    private static void PublishCompletedFile(string sourcePath, string destinationPath)
     {
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(2);
-        while (true)
+        if (!OperatingSystem.IsWindows())
         {
-            AssertNoWindowsReparsePoint(destinationPath, "Artifact output file");
+            File.Move(sourcePath, destinationPath, overwrite: true);
+            return;
+        }
+
+        // Initial publication must not replace another writer's file unchecked. Subsequent
+        // snapshots may replace a file held by the helper's delete-sharing reader.
+        if (!File.Exists(destinationPath))
+        {
             try
             {
-                File.Move(sourcePath, destinationPath, overwrite: true);
+                File.Move(sourcePath, destinationPath);
                 return;
             }
-            catch (IOException) when (DateTimeOffset.UtcNow < deadline)
+            catch (IOException failure) when ((failure.HResult & 0xffff) is 80 or 183)
             {
-                Thread.Sleep(TimeSpan.FromMilliseconds(50));
+                // Another writer published the initial snapshot before the move.
+                ReplaceExisting();
+                return;
             }
+        }
+        ReplaceExisting();
+
+        void ReplaceExisting()
+        {
+            AssertNoWindowsReparsePoint(destinationPath, "Artifact output file");
+            File.Replace(sourcePath, destinationPath, destinationBackupFileName: null);
         }
     }
 

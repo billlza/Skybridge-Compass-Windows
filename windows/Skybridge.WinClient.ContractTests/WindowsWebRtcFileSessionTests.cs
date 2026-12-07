@@ -22,6 +22,8 @@ internal static class WindowsWebRtcFileSessionTests
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
         ("a strict ABI2-only peer binds the exact advertised key and cannot switch to ML-KEM", StrictQOnlyPairing),
+        ("mobile DataChannel fragments retain their order and the bounded IPC budget", MobileFragmentAdmission),
+        ("an open helper reader can finish while the next ICE snapshot is published", PublishSignalWithActiveReader),
         ("WebRTC native fragments reassemble across headers and reject oversized prefixes", Framing),
     ];
 
@@ -423,6 +425,46 @@ internal static class WindowsWebRtcFileSessionTests
         var downgraded = new WindowsWebRtcPairing(peer, transcript, opt with { Remembered = true, LegacyTrusted = true });
         downgraded.ReceiveIdentity(identity with { Capabilities = [] });
         await Declined(downgraded.RunAsync(Send, bound.Token));
+    }
+
+    private static async Task MobileFragmentAdmission()
+    {
+        const int ipc = Skybridge.WebRtcHelper.ProductControlTransport.MaxControlFrameChunkBytes;
+        var data = RandomNumberGenerator.GetBytes(2 * ipc);
+        using var inbox = new Skybridge.WebRtcHelper.ProductControlTransport.PeerInbox();
+        inbox.ReceivePeerBytes(data);
+        Require(inbox.Reader.TryRead(out var first) && first.AsSpan().SequenceEqual(data.AsSpan(0, ipc)), "First IPC fragment changed.");
+        Require(inbox.Reader.TryRead(out var second) && second.AsSpan().SequenceEqual(data.AsSpan(ipc)), "Second IPC fragment changed.");
+        using var wire = new MemoryStream();
+        try
+        {
+            await Skybridge.WebRtcHelper.ProductControlTransport.WriteMessageAsync(wire, data, default);
+            throw new Exception("An oversized message crossed the local IPC boundary.");
+        }
+        catch (InvalidDataException) { Require(wire.Length == 0, "Invalid IPC length emitted partial data."); }
+        inbox.ReceivePeerBytes(new byte[data.Length + 1]);
+        Require(inbox.Aborted.IsCancellationRequested && !inbox.Reader.TryRead(out _), "Oversized network chunk entered the inbox.");
+
+        using var full = new Skybridge.WebRtcHelper.ProductControlTransport.PeerInbox();
+        for (int i = 0; i < 63; i++) full.ReceivePeerBytes(new byte[ipc]);
+        full.ReceivePeerBytes(data);
+        Require(full.Aborted.IsCancellationRequested && full.Reader.Count == 63, "An incomplete segmented message consumed the remaining slot.");
+    }
+
+    private static Task PublishSignalWithActiveReader()
+    {
+        string folder = Directory.CreateTempSubdirectory("skybridge-ice-").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "offer.json");
+            WebRtcArtifactFileWriter.WriteUtf8TextAtomically(path, "previous");
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            WebRtcArtifactFileWriter.WriteUtf8TextAtomically(path, "complete-next");
+            Require(reader.ReadToEnd() == "previous" && File.ReadAllText(path) == "complete-next", "Overlapping readers saw partial or stale signal publication.");
+            Require(Directory.GetFiles(folder).Length == 1, "Signal publication leaked a temporary file.");
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+        return Task.CompletedTask;
     }
 
     private static Task StrictQOnlyPairing()

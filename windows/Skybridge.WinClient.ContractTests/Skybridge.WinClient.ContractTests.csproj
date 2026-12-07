@@ -141,6 +141,7 @@
     <Compile Include="..\Skybridge.WinClient\OfflineWallpaperScene.cs" Link="OfflineWallpaperScene.cs" />
     <Compile Include="WindowsWebRtcFileSessionTests.cs" />
     <Compile Include="WebRtcMediaAnswerTests.cs" />
+    <Compile Include="..\Skybridge.WebRtcHelper\ProductControlTransport.cs" Link="ProductControlTransport.cs" />
     <Compile Include="..\Skybridge.WebRtcHelper\WebRtcMediaAnswer.cs" Link="WebRtcMediaAnswer.cs" />
     <Compile Include="CurrentPathDescriptionReplayTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CurrentPathWebRtcHelperSignalingBridge.cs" Link="Services\CurrentPathWebRtcHelperSignalingBridge.cs" />

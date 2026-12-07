@@ -1,4 +1,4 @@
-using System.Runtime.ExceptionServices;
+using Skybridge.WinClient.Services;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -63,43 +63,7 @@ internal sealed class Signal
                 $"signal file exceeds the maximum size of {MaxSignalDocumentBytes} bytes: {path}");
         }
 
-        WriteTextAtomically(path, json);
-    }
-
-    private static void WriteTextAtomically(string path, string contents)
-    {
-        var fullPath = Path.GetFullPath(path);
-        var parent = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrWhiteSpace(parent))
-        {
-            AssertNoWindowsReparsePointAncestors(parent, "signal output directory");
-            Directory.CreateDirectory(parent);
-            AssertNoWindowsReparsePointAncestors(parent, "signal output directory");
-        }
-
-        AssertNoWindowsReparsePoint(fullPath, "signal output file");
-
-        var tmp = fullPath + ".tmp-" + Guid.NewGuid().ToString("N");
-        try
-        {
-            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                using (var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 4096, leaveOpen: true))
-                {
-                    writer.Write(contents);
-                }
-
-                stream.Flush(flushToDisk: true);
-            }
-
-            MoveReplacingWithRetry(tmp, fullPath);
-        }
-        catch (Exception writeError)
-        {
-            DeleteTempAfterFailure(tmp, writeError);
-            ExceptionDispatchInfo.Capture(writeError).Throw();
-            throw;
-        }
+        WebRtcArtifactFileWriter.WriteUtf8TextAtomically(path, json);
     }
 
     public static Signal Read(string path, string expectedType)
@@ -266,77 +230,4 @@ internal sealed class Signal
         return reader.ReadToEnd();
     }
 
-    private static void MoveReplacingWithRetry(string sourcePath, string destinationPath)
-    {
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(2);
-        while (true)
-        {
-            AssertNoWindowsReparsePoint(destinationPath, "signal output file");
-            try
-            {
-                File.Move(sourcePath, destinationPath, overwrite: true);
-                return;
-            }
-            catch (IOException) when (DateTimeOffset.UtcNow < deadline)
-            {
-                Thread.Sleep(TimeSpan.FromMilliseconds(50));
-            }
-        }
-    }
-
-    private static void AssertNoWindowsReparsePointAncestors(string path, string label)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        var current = Path.GetFullPath(path);
-        while (!string.IsNullOrWhiteSpace(current))
-        {
-            if (Directory.Exists(current) || File.Exists(current))
-            {
-                AssertNoWindowsReparsePoint(current, label);
-            }
-
-            var parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrWhiteSpace(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            current = parent;
-        }
-    }
-
-    private static void AssertNoWindowsReparsePoint(string path, string label)
-    {
-        if (!OperatingSystem.IsWindows() || (!Directory.Exists(path) && !File.Exists(path)))
-        {
-            return;
-        }
-
-        var attributes = File.GetAttributes(path);
-        if ((attributes & FileAttributes.ReparsePoint) != 0)
-        {
-            throw new InvalidOperationException($"{label} must not be a reparse point: {path}");
-        }
-    }
-
-    private static void DeleteTempAfterFailure(string tempPath, Exception writeError)
-    {
-        try
-        {
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-        }
-        catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
-        {
-            throw new IOException(
-                $"signal write failed and temporary signal cleanup also failed: {tempPath}",
-                new AggregateException(writeError, cleanupError));
-        }
-    }
 }

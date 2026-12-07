@@ -340,7 +340,7 @@ internal sealed class WindowsLiveConnectionCodes(
             if (type == typeof(WebRtcArtifactFileWriter))
                 return method?.Name switch
                 {
-                    "MoveReplacingWithRetry" => "signal-replace-access",
+                    "PublishCompletedFile" => "signal-publication-access",
                     "AssertNoWindowsReparsePoint" or "AssertNoWindowsReparsePointAncestors" => "signal-attributes-access",
                     "DeleteTempAfterFailure" => "signal-cleanup-access",
                     _ when category == "session-directory-access" => "signal-directory-access",

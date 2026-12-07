@@ -20,8 +20,8 @@ namespace Skybridge.WebRtcHelper;
 //   u32_be message_length (1..8192)
 //   message_length raw bytes
 //
-// The 8192-byte cap matches the Apple control frame chunk boundary
-// (max padded payload 8188 bytes + 4-byte product length prefix). The helper is
+// Each local IPC message is bounded at 8192 bytes. Mobile peers can deliver up to
+// 16 KiB in one ordered DataChannel message carrying that same byte stream. The helper is
 // a bounded, fail-closed byte pump only; it does not parse handshake frames,
 // decrypt SBWC envelopes, or fall back to SBF1.
 internal static class ProductControlTransport
@@ -29,6 +29,7 @@ internal static class ProductControlTransport
     public const string DataChannelLabel = "skybridge";
     public const int LengthPrefixBytes = 4;
     public const int MaxControlFrameChunkBytes = 8192;
+    internal const int MaxPeerDataChannelBytes = 16 * 1024;
     public const int IpcAuthTokenBytes = 32;
     public const int IpcAuthNonceBytes = 32;
     public const int IpcAuthMacBytes = 32;
@@ -131,16 +132,28 @@ internal static class ProductControlTransport
             }
         }
 
-        private void Receive(RTCDataChannel channel, DataChannelPayloadProtocols protocol, byte[] data)
+        private void Receive(RTCDataChannel channel, DataChannelPayloadProtocols protocol, byte[] data) =>
+            ReceivePeerBytes(data);
+
+        internal void ReceivePeerBytes(byte[] data)
         {
             lock (_gate)
             {
                 if (_disposed || Failure != null) return;
                 try
                 {
-                    ValidateMessage(data, "peer product-control message");
-                    if (!_messages.Writer.TryWrite(data))
+                    if (data.Length is 0 or > MaxPeerDataChannelBytes)
+                        throw new InvalidDataException("Peer product-control message exceeds the DataChannel chunk contract.");
+                    int slots = (data.Length + MaxControlFrameChunkBytes - 1) / MaxControlFrameChunkBytes;
+                    if (_messages.Reader.Count > InboundQueueCapacity - slots)
                         throw new InvalidDataException("The bounded product-control inbox is full.");
+                    for (int offset = 0; offset < data.Length; offset += MaxControlFrameChunkBytes)
+                    {
+                        int count = Math.Min(MaxControlFrameChunkBytes, data.Length - offset);
+                        var part = count == data.Length ? data : data.AsSpan(offset, count).ToArray();
+                        if (!_messages.Writer.TryWrite(part))
+                            throw new InvalidDataException("The product-control inbox closed during reception.");
+                    }
                 }
                 catch (InvalidDataException error)
                 {
