@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
@@ -265,9 +264,8 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
         {
             var monitoring = CaptureMonitoringSample();
             var advanced = _advancedModeClient.CaptureSnapshot();
-            using var process = Process.GetCurrentProcess();
             var memory = GC.GetGCMemoryInfo();
-            var processMemoryBytes = process.WorkingSet64;
+            var processMemoryBytes = Environment.WorkingSet;
             var physicalMemory = WindowsPhysicalMemory.Read();
             var (disk, diskPercent) = ReadDisk();
             var (bandwidth, activeNetworkCount) = ReadNetwork();
@@ -297,7 +295,9 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
             {
                 new("OS", RuntimeInformation.OSDescription, RuntimeInformation.OSArchitecture.ToString()),
                 new(".NET", RuntimeInformation.FrameworkDescription, RuntimeInformation.ProcessArchitecture.ToString()),
-                new("Process working set", FormatBytes(processMemoryBytes), "SkyBridge process resident memory"),
+                processMemoryBytes > 0
+                    ? new("Process working set", FormatBytes(processMemoryBytes), "SkyBridge process resident memory")
+                    : new("Process working set", "Unavailable", "Windows did not return the SkyBridge resident memory size"),
                 new("GC heap", FormatBytes(memory.HeapSizeBytes), $"fragmented={FormatBytes(memory.FragmentedBytes)}"),
                 new("Advanced", advanced.IsEnabled ? "read-only enabled" : "off", BuildAdvancedMonitoringDetail(advanced)),
                 cpu,
