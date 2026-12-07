@@ -172,7 +172,7 @@ foreach ($vorticeVersion in @($vorticeDirect3D12Version, $vorticeDxgiVersion, $v
 Assert-True -Condition ($vorticeMathematicsVersion -eq "2.1.1") -Message "Vortice.Mathematics must stay on latest stable 2.1.1, got $vorticeMathematicsVersion"
 Assert-True -Condition ($protectedDataVersion -eq "11.0.0") -Message "ProtectedData must stay on latest stable 11.0.0, got $protectedDataVersion"
 Assert-True -Condition ($contractProtectedDataVersion -eq $protectedDataVersion) -Message "ContractTests ProtectedData version must match the product project. product=$protectedDataVersion tests=$contractProtectedDataVersion"
-Assert-True -Condition ($sipsorceryVersion -eq "10.0.17") -Message "SIPSorcery must stay on latest stable 10.0.17, got $sipsorceryVersion"
+Assert-True -Condition ($sipsorceryVersion -eq "10.0.21") -Message "SIPSorcery must stay on latest stable 10.0.21, got $sipsorceryVersion"
 Assert-Contains -Text $cargoManifest -Needle 'edition = "2021"' -Message "Rust core must stay on Rust 2021 edition until a dedicated migration is scheduled."
 Assert-Contains -Text $cargoManifest -Needle 'crate-type = ["rlib", "cdylib"]' -Message "Rust core must build both reusable rlib and native cdylib artifacts."
 Assert-True -Condition ([string]$globalJson.sdk.version -eq "10.0.404") -Message "global.json must pin the latest .NET 10 SDK 10.0.404."
@@ -189,7 +189,7 @@ $approvedCargoVersions = [ordered]@{
     "async-trait" = "0.1.92"
     "tokio" = "1.54.1"
     "serde" = "1.0.229"
-    "serde_json" = "1.0.154"
+    "serde_json" = "1.0.157"
     "time" = "0.3.55"
     "p256" = "0.14.0"
     "getrandom" = "0.4.3"
@@ -223,7 +223,7 @@ foreach ($architectureSignal in @(
     'MsQuic v2.6.4',
     'libdatachannel',
     'v0.25.0',
-    'SIPSorcery `10.0.17`',
+    'SIPSorcery `10.0.21`',
     'Rust 2021 edition',
     'verify-windows-stack-freshness.ps1',
     '-EvidencePath <json>',
@@ -404,7 +404,7 @@ if (-not [string]::IsNullOrWhiteSpace($EvidencePath)) {
             cargoLlvmCov = "0.9.3"
             checkout = "v7.0.1"
             setupDotnet = "v6.1.0"
-            sipsorcery = "10.0.17"
+            sipsorcery = "10.0.21"
             msquic = "v2.6.4"
             libdatachannel = "v0.25.0"
         }
