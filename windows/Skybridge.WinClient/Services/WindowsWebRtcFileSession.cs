@@ -87,7 +87,8 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         if (_local.HasQPeriaptKey) kem.Add(new(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound, _local.QPeriaptPublicKey.ToArray()));
         var identity = new LanProductIdentity(_local.DeviceId, kem.ToArray(),
             LanProductControlMessages.Timestamp(DateTimeOffset.UtcNow), [new(_local.ProtocolSigningAlgorithm, _local.ProtocolPublicKey.ToArray())],
-            DeviceName: _local.DeviceName, Platform: "Windows", OsVersion: Environment.OSVersion.Version.ToString(), Capabilities: _incoming is null ? [WindowsWebRtcPairing.Capability] : [WindowsWebRtcPairing.Capability, "file_transfer"]);
+            DeviceName: _local.DeviceName, Platform: "Windows", OsVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
+            Capabilities: _incoming is null ? [WindowsWebRtcPairing.Capability] : [WindowsWebRtcPairing.Capability, "file_transfer"]);
         await SendAsync(WebRtcAppSecurePacketType.AppControl, LanProductControlMessages.Encode(LanControlMessageKind.Identity, identity), token).ConfigureAwait(false);
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         do

@@ -334,9 +334,18 @@ internal sealed class WindowsLiveConnectionCodes(
         string category = "session-access";
         foreach (var frame in new System.Diagnostics.StackTrace(error, false).GetFrames())
         {
-            var type = frame.GetMethod()?.DeclaringType;
+            var method = frame.GetMethod();
+            var type = method?.DeclaringType;
             if (type?.IsNested == true) type = type.DeclaringType;
-            if (type == typeof(WebRtcArtifactFileWriter)) return "signal-artifact-access";
+            if (type == typeof(WebRtcArtifactFileWriter))
+                return method?.Name switch
+                {
+                    "MoveReplacingWithRetry" => "signal-replace-access",
+                    "AssertNoWindowsReparsePoint" or "AssertNoWindowsReparsePointAncestors" => "signal-attributes-access",
+                    "DeleteTempAfterFailure" => "signal-cleanup-access",
+                    _ when category == "session-directory-access" => "signal-directory-access",
+                    _ => "signal-write-access"
+                };
             if (type == typeof(WebRtcSignalDocument)) return "signal-read-access";
             if (type == typeof(Directory)) category = "session-directory-access";
             else if (type == typeof(File) && category == "session-access") category = "file-access";
@@ -374,7 +383,7 @@ internal sealed class WindowsLiveConnectionCodes(
         if (local.HasQPeriaptKey) kem.Add(new(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound, local.QPeriaptPublicKey.ToArray()));
         return new(protocolSigningAlgorithm: local.ProtocolSigningAlgorithm, protocolPublicKeyFingerprint: local.ProtocolPublicKeyFingerprint,
             protocolPublicKeyBytes: local.ProtocolPublicKey.ToArray(), kemPublicKeys: kem,
-            platform: "Windows", osVersion: Environment.OSVersion.Version.ToString());
+            platform: "Windows", osVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version));
     }
 
     private sealed record Candidate(string WireId, RemoteControlPairingMaterial Material, IReadOnlyList<CurrentPathSignalingInboundMessage> Early, string Source);

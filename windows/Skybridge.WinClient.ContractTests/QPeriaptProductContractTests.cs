@@ -88,6 +88,11 @@ internal static class QPeriaptProductContractTests
 
     private static void PlatformContract()
     {
+        var bill = new Version(10, 0, 26300, 0);
+        var metadata = QPeriaptPeerPlatform.WindowsAppVersion(bill);
+        Require(metadata == "Windows 10.0.26300" && QPeriaptPeerPlatform.IsEligible(metadata),
+            "Windows admission metadata must match the three-component build consumed by Apple and Android.");
+        Require(!QPeriaptPeerPlatform.IsEligible($"Windows {bill}"), "Do not relax the peer version grammar.");
         using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "qperiapt-peer-platform-contract.json")));
         Require(json.RootElement.GetProperty("native_admission_required").GetBoolean(), "Metadata vectors must retain the native admission boundary.");
         var mismatches = new List<string>();

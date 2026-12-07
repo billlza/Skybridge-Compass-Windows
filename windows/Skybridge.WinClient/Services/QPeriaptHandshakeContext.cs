@@ -57,11 +57,15 @@ internal static class QPeriaptPeerPlatform
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) || !MLDsa.IsSupported || !MLKem.IsSupported)
         { throw new PlatformNotSupportedException("Q-Periapt product admission requires supported Windows and native ML-DSA-65/ML-KEM-768."); }
-        var version = Environment.OSVersion.Version;
-        var text = FormattableString.Invariant($"Windows {version.Major}.{version.Minor}.{version.Build}");
+        var text = WindowsAppVersion(Environment.OSVersion.Version);
         if (!IsEligible(text)) { throw new PlatformNotSupportedException("The Windows kernel version is outside the Q-Periapt product contract."); }
         return text;
     }
+
+    // The peer contract identifies Windows by major, minor and kernel build.
+    // The servicing revision is local metadata, including when its value is zero.
+    internal static string WindowsAppVersion(Version version) =>
+        FormattableString.Invariant($"Windows {version.Major}.{version.Minor}.{version.Build}");
 
     internal static bool IsEligible(string? version)
     {
