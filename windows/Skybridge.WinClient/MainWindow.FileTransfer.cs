@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.FileTransfer;
@@ -241,12 +242,19 @@ public sealed partial class MainWindow
         {
             return await window._dialogs.ShowAsync(() =>
             {
+                var details = new TextBlock
+                {
+                    Text = $"{metadata.SenderDeviceName}\n{metadata.FileName}\n{metadata.FileSize:N0} B\n{destinationDirectory}",
+                    TextWrapping = TextWrapping.Wrap
+                };
+                AutomationProperties.SetAutomationId(details, "Skybridge.FileTransfer.Incoming.Details");
                 var dialog = new ContentDialog
                 {
                     XamlRoot = window.RootShell.XamlRoot, Title = window.RemoteControlText("FileTransferLiveIncoming"),
-                    Content = new TextBlock { Text = $"{metadata.SenderDeviceName}\n{metadata.FileName}\n{metadata.FileSize:N0} B\n{destinationDirectory}", TextWrapping = TextWrapping.Wrap },
+                    Content = details,
                     PrimaryButtonText = window.RemoteControlText("FileTransferLiveAccept"), CloseButtonText = window.RemoteControlText("FileTransferLiveDecline")
                 };
+                AutomationProperties.SetAutomationId(dialog, "Skybridge.FileTransfer.Incoming");
                 return new NativeWindowDialog(dialog);
             }, cancellationToken).ConfigureAwait(false) == WindowDialogResult.Primary;
         }

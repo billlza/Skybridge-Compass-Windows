@@ -6,8 +6,13 @@ if ($client.ProcessName -ne 'Skybridge.WinClient') { throw 'Choose the running S
 $window = Wait-ForMainWindow -Process $client -TimeoutSeconds 20
 
 function Read-Signal {
-    $node = Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Sample'
-    if ($null -eq $node -or $node.Current.ItemStatus -notmatch '^(running|stopped)/([0-9]+)$') { throw 'The Release monitor did not expose its sampling state.' }
+    # Keep the live presenter selected on entry. Re-enumerating a changing WinUI tree during
+    # a tick can lose the element even while the same visible presenter publishes that tick.
+    $state = $samplePresenter.Current
+    if ($state.ProcessId -ne $ProcessId -or $state.IsOffscreen -or $state.AutomationId -cne 'Skybridge.Monitor.Sample') {
+        throw 'The visible Release sampling presenter changed during the measurement.'
+    }
+    if ($state.ItemStatus -cnotmatch '^(running|stopped)/([0-9]+)$') { throw 'The Release monitor did not expose its sampling state.' }
     [pscustomobject]@{Running=($Matches[1] -eq 'running'); Count=[long]$Matches[2]}
 }
 function Read-ControlState {
@@ -92,8 +97,8 @@ $navigation=Get-NavigationItemByFeatureId -Window $window -FeatureId 'SystemMoni
 $navigation.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
 [void](Assert-SelectedFeature -Window $window -FeatureId 'SystemMonitor')
 Set-WorkspaceScrollPercent -Window $window -VerticalPercent 0
-$cadence=Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Sample'
-if ($cadence.Current.HelpText -ne 'Sampling interval 1000 ms') { throw 'The comparison requires the one-second product sampling setting.' }
+$samplePresenter=Assert-VisibleByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.Sample'
+if ($samplePresenter.Current.HelpText -ne 'Sampling interval 1000 ms') { throw 'The comparison requires the one-second product sampling setting.' }
 $initial=(Read-Signal).Running
 $phase="initial baseline"
 $rows=@()

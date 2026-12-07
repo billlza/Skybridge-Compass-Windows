@@ -27,6 +27,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
         ("the first authenticated offer waits for both comparisons and a successful trust commit", FirstOfferDuringPairingCommit),
         ("the iPad can compare before starting its heartbeat and a silent approved peer still expires", HumanComparisonBeforeHeartbeats),
+        ("approved file progress in both directions keeps the original session live across a heartbeat gap", () => Transfer(accept: true, heartbeatGap: true)),
         ("a strict ABI2-only peer binds the exact advertised key and cannot switch to ML-KEM", StrictQOnlyPairing),
         ("mobile DataChannel fragments retain their order and the bounded IPC budget", MobileFragmentAdmission),
         ("an open helper reader can finish while the next ICE snapshot is published", PublishSignalWithActiveReader),
@@ -51,7 +52,8 @@ internal static class WindowsWebRtcFileSessionTests
         internal void Inject(byte[] chunk) => MessageReceived?.Invoke(chunk);
     }
 
-    private sealed class ObservedFileSender(IWebRtcProductControlPlane inner, Action<ReadOnlyMemory<byte>> inspect) : IWebRtcProductControlPlane
+    private sealed class ObservedFileSender(IWebRtcProductControlPlane inner, Action<ReadOnlyMemory<byte>>? inspect = null,
+        WebRtcAppSecureSessionKeys? heartbeatGapPeer = null) : IWebRtcProductControlPlane
     {
         public bool IsConnected => inner.IsConnected;
         public event Action<byte[]>? MessageReceived
@@ -59,10 +61,24 @@ internal static class WindowsWebRtcFileSessionTests
             add => inner.MessageReceived += value;
             remove => inner.MessageReceived -= value;
         }
-        public Task SendAsync(ReadOnlyMemory<byte> frame, CancellationToken token = default)
+        public async Task SendAsync(ReadOnlyMemory<byte> frame, CancellationToken token = default)
         {
-            inspect(frame);
-            return inner.SendAsync(frame, token);
+            inspect?.Invoke(frame);
+            if (heartbeatGapPeer is not null)
+            {
+                var decoded = WebRtcControlChannelCodec.DecryptAppPayload(frame.Span, heartbeatGapPeer, Enum.GetValues<WebRtcAppSecurePacketType>());
+                bool delayChunk;
+                try
+                {
+                    using var document = JsonDocument.Parse(decoded.Payload);
+                    var body = document.RootElement;
+                    if (decoded.PacketType == WebRtcAppSecurePacketType.AppControl && body.TryGetProperty("heartbeat", out _)) return;
+                    delayChunk = decoded.PacketType == WebRtcAppSecurePacketType.FileTransfer && body.GetProperty("op").GetString() == "chunk";
+                }
+                finally { CryptographicOperations.ZeroMemory(decoded.Payload); }
+                if (delayChunk) await Task.Delay(TimeSpan.FromSeconds(4), token);
+            }
+            await inner.SendAsync(frame, token);
         }
     }
 
@@ -254,10 +270,11 @@ internal static class WindowsWebRtcFileSessionTests
     internal static Task TransferOverHelpers(IWebRtcProductControlPlane left, IWebRtcProductControlPlane right) =>
         Transfer(true, left, right);
 
-    private static async Task Transfer(bool accept, IWebRtcProductControlPlane? nativeA = null, IWebRtcProductControlPlane? nativeB = null)
+    private static async Task Transfer(bool accept, IWebRtcProductControlPlane? nativeA = null, IWebRtcProductControlPlane? nativeB = null,
+        bool heartbeatGap = false)
     {
         var root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "sbwc-file-" + Guid.NewGuid().ToString("N"))).FullName;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(heartbeatGap ? 60 : 15));
         var token = timeout.Token;
         try
         {
@@ -276,8 +293,9 @@ internal static class WindowsWebRtcFileSessionTests
                         metadataShape.TrySetResult(doc.RootElement.EnumerateObject().Select(property => property.Name).ToArray());
                 }
                 finally { CryptographicOperations.ZeroMemory(packet.Payload); }
-            });
+            }, heartbeatGap ? kb : null);
             ownerA = ownerA with { ControlPlane = observed };
+            if (heartbeatGap) ownerB = ownerB with { ControlPlane = new ObservedFileSender(ownerB.ControlPlane, heartbeatGapPeer: ka) };
             var dirA = Directory.CreateDirectory(Path.Combine(root, "one")).FullName;
             var dirB = Directory.CreateDirectory(Path.Combine(root, "two")).FullName;
             var approve = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -663,7 +681,12 @@ internal static class WindowsWebRtcFileSessionTests
             await a.SendAsync(WebRtcControlChannelCodec.EncryptAppPayload(vote, remote, WebRtcAppSecurePacketType.AppControl, 2), token);
             await session.PairingApproved.WaitAsync(token);
             var started = System.Diagnostics.Stopwatch.StartNew();
-            try { await run.WaitAsync(TimeSpan.FromSeconds(17), token); throw new Exception("An admitted silent peer stayed connected."); }
+            var expiry = run.WaitAsync(TimeSpan.FromSeconds(17), token);
+            await Task.Delay(TimeSpan.FromSeconds(7), token);
+            var unrelatedAck = JsonSerializer.SerializeToUtf8Bytes(new {
+                version = 1, op = "chunkAck", transferId = Guid.NewGuid().ToString("D"), chunkIndex = 0, receivedBytes = 1 });
+            await a.SendAsync(WebRtcControlChannelCodec.EncryptAppPayload(unrelatedAck, remote, WebRtcAppSecurePacketType.FileTransfer, 3), token);
+            try { await expiry; throw new Exception("An unmatched authenticated receipt kept a silent peer connected."); }
             catch (IOException e) when (e.Message == "The remote authenticated heartbeat timed out.")
             {
                 Require(started.Elapsed >= TimeSpan.FromSeconds(11.5), "The watchdog counted human comparison time against the admitted peer.");

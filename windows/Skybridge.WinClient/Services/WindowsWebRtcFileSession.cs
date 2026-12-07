@@ -22,6 +22,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     private Pending? _waiting;
     private ulong _counter;
     private long _lastHeartbeat = Stopwatch.GetTimestamp();
+    private long _lastVerifiedAck;
     private long _lastAuthenticatedFrame;
     private int _receivedHeartbeats, _receivedFileFrames;
     private readonly WindowsWebRtcIncomingFiles? _incoming;
@@ -98,13 +99,17 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         {
             token.ThrowIfCancellationRequested();
             if (!_plane.IsConnected) throw new EndOfStreamException("The authenticated WebRTC data channel closed.");
-            // The Apple peer starts its application heartbeat after both screens accept the comparison.
-            // Pairing has its own deadline. Once admitted, require a bound heartbeat within twelve seconds.
-            if (PairingApproved.IsCompletedSuccessfully &&
-                Stopwatch.GetElapsedTime(Math.Max(_pairing.ApprovedAt, Interlocked.Read(ref _lastHeartbeat))) > TimeSpan.FromSeconds(12))
+            // File chunks and heartbeats share an ordered channel. A verified advance on this
+            // owner's file proves peer activity even when its next heartbeat is behind other data.
+            if (PairingApproved.IsCompletedSuccessfully)
             {
-                LogHeartbeatExpiry();
-                throw new IOException("The remote authenticated heartbeat timed out.");
+                long fileProgress = Math.Max(Interlocked.Read(ref _lastVerifiedAck), _incoming?.LastVerifiedProgress ?? 0);
+                long lastActivity = Math.Max(_pairing.ApprovedAt, Math.Max(fileProgress, Interlocked.Read(ref _lastHeartbeat)));
+                if (Stopwatch.GetElapsedTime(lastActivity) > TimeSpan.FromSeconds(12))
+                {
+                    LogHeartbeatExpiry();
+                    throw new IOException("The remote authenticated heartbeat timed out.");
+                }
             }
             var heartbeat = new LanProductHeartbeat(LanProductControlMessages.Timestamp(DateTimeOffset.UtcNow), _local.DeviceId);
             await SendAsync(WebRtcAppSecurePacketType.AppControl, LanProductControlMessages.Encode(LanControlMessageKind.Heartbeat, heartbeat), token).ConfigureAwait(false);
@@ -233,6 +238,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             source.Position = 0;
             await ExchangeAsync(id, "metadataAck", null, new { version = 1, op = "metadata", transferId = id, fileName = name,
                 senderDeviceId = _local.DeviceId, senderDeviceName = _local.DeviceName, fileSize = size, chunkSize, totalChunks = chunks }, token).ConfigureAwait(false);
+            Interlocked.Exchange(ref _lastVerifiedAck, Stopwatch.GetTimestamp());
             using var recheck = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long sent = 0;
             for (var i = 0; i < chunks; i++)
@@ -244,6 +250,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                     chunkIndex = i, rawSize = bytes.Length, chunkSha256 = SHA256.HashData(bytes), chunkData = bytes }, token).ConfigureAwait(false);
                 sent += bytes.Length;
                 if (ack.GetProperty("receivedBytes").GetInt64() != sent) throw new InvalidDataException("The peer acknowledged a different file offset.");
+                Interlocked.Exchange(ref _lastVerifiedAck, Stopwatch.GetTimestamp());
                 progress?.Report(new(id, name, sent, size, false));
             }
             if (source.Length != size || !recheck.GetHashAndReset().AsSpan().SequenceEqual(hash))
@@ -254,6 +261,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                     fileSha256 = hash, receivedBytes = sent }, token).ConfigureAwait(false);
                 if (ack.GetProperty("receivedBytes").GetInt64() != size || !ack.GetProperty("fileSha256").GetBytesFromBase64().AsSpan().SequenceEqual(hash))
                     throw new InvalidDataException("The saved-file receipt has the wrong length or SHA-256.");
+                Interlocked.Exchange(ref _lastVerifiedAck, Stopwatch.GetTimestamp());
             }
             catch (Exception failure) when (failure is not ClassicFileTransferRejectedException && failure is OperationCanceledException or IOException or TimeoutException)
             { throw new IOException("File delivery is unconfirmed. Check the receiver before sending again.", failure); }

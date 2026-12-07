@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -15,6 +16,8 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
     Func<object, CancellationToken, Task> reply, Action<Action> authorizeCommit, ReadOnlyMemory<byte> receiveKey)
 {
     private readonly Channel<JsonElement> _messages = Channel.CreateBounded<JsonElement>(4);
+    private long _lastVerifiedProgress;
+    internal long LastVerifiedProgress => Interlocked.Read(ref _lastVerifiedProgress);
     internal void Enqueue(JsonElement value)
     {
         if (!_messages.Writer.TryWrite(value.Clone())) throw new InvalidDataException("Incoming file queue is full.");
@@ -106,6 +109,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                     using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
                     idle.CancelAfter(TimeSpan.FromSeconds(35));
                     var msg = await _messages.Reader.ReadAsync(idle.Token).ConfigureAwait(false);
+                    long receivedAt = Stopwatch.GetTimestamp();
                     var other = msg.GetProperty("transferId").GetString();
                     if (other != id)
                     {
@@ -127,6 +131,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                             await proof.VerifySavedFileAsync(source, id, meta.ChunkSize, count, digest, receiveKey, token).ConfigureAwait(false);
                         else if (!(await SHA256.HashDataAsync(source, token)).AsSpan().SequenceEqual(digest))
                             throw new IOException("The saved file did not match the authenticated digest.");
+                        Interlocked.Exchange(ref _lastVerifiedProgress, receivedAt);
                         break;
                     }
                     if (op != "chunk") throw new InvalidDataException("Unexpected file operation.");
@@ -140,6 +145,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                     {
                         await source.WriteAsync(bytes, token).ConfigureAwait(false);
                         hash.AppendData(bytes); received += bytes.Length; index++; lastChunkHash = checksum;
+                        Interlocked.Exchange(ref _lastVerifiedProgress, receivedAt);
                         options.Progress(new(id, meta.FileName, received, meta.FileSize, true));
                     }
                     else if (at != index - 1 || lastChunkHash is null || !checksum.AsSpan().SequenceEqual(lastChunkHash))
