@@ -2394,19 +2394,23 @@ Texture2D classicMaterial : register(t4);
 // Pairs of adjacent full-resolution texels share one bilinear read.
 float4 wallpaperSample(Texture2D source, float2 uv, float2 uvSpan)
 {
-    if (renderPass != 0) return source.SampleLevel(glassSampler, uv, 0);
-    uint width, height;
-    source.GetDimensions(width, height);
-    float2 footprint = uvSpan / max(resolution, 1.0);
-    int2 count = clamp((int2)ceil(0.5 * footprint * float2(width,height)), 1, 16);
-    float4 sum = 0;
-    [loop] for (int y = 0; y < count.y; y++)
-    [loop] for (int x = 0; x < count.x; x++)
+    float4 result = source.SampleLevel(glassSampler, uv, 0);
+    [branch] if (renderPass == 0)
     {
-        float2 offset = ((float2(x,y) + 0.5) / count - 0.5) * footprint;
-        sum += source.SampleLevel(glassSampler, uv + offset, 0);
+        uint width, height;
+        source.GetDimensions(width, height);
+        float2 footprint = uvSpan / max(resolution, 1.0);
+        int2 count = clamp((int2)ceil(0.5 * footprint * float2(width,height)), 1, 16);
+        float4 sum = 0;
+        [loop] for (int y = 0; y < count.y; y++)
+        [loop] for (int x = 0; x < count.x; x++)
+        {
+            float2 offset = ((float2(x,y) + 0.5) / count - 0.5) * footprint;
+            sum += source.SampleLevel(glassSampler, uv + offset, 0);
+        }
+        result = sum / (count.x * count.y);
     }
-    return sum / (count.x * count.y);
+    return result;
 }
 
 // The chart was measured on solid P3 swatches in the native Mac material in light and dark
