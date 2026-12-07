@@ -19,6 +19,38 @@ public sealed class WebRtcProductHandshakeDriverException : InvalidOperationExce
         : base(message, innerException)
     {
     }
+
+    // Only these fixed labels may reach the product log. Wire, runtime and provider errors can carry peer data.
+    internal string DiagnosticClass
+    {
+        get
+        {
+            string result = "handshake";
+            for (Exception? error = this; error is not null; error = error.InnerException)
+            {
+                result = error.Message switch
+                {
+                    "Product handshake failed to decode initiator MessageA." => "handshake-message-a-wire",
+                    "Product handshake failed to decode responder MessageB." => "handshake-message-b-wire",
+                    "Product handshake failed to decode Finished." => "handshake-finished-wire",
+                    "Q-Periapt requires PQC without classic fallback." => "handshake-q-fallback-policy",
+                    "Q-Periapt received the generic native PQC floor." => "handshake-q-native-floor",
+                    "Q-Periapt did not receive its policy-bound tier." => "handshake-q-tier",
+                    "Q-Periapt cannot attest the required Secure Enclave proof." => "handshake-q-hardware-proof",
+                    "Q-Periapt peer capabilities require the exact policy identity, algorithms, provider, and supported platform." => "handshake-q-capabilities",
+                    "No enrolled Q-Periapt responder identity is available." => "handshake-q-local-identity",
+                    "Product PQC provider initiator MessageA ML-DSA signature verification failed." => "handshake-message-a-signature",
+                    "Product PQC provider responder MessageB ML-DSA signature verification failed." => "handshake-message-b-signature",
+                    "Product handshake MessageA identity public key fingerprint does not match the trusted peer authoritative fingerprint." or
+                    "Product handshake MessageB identity public key fingerprint does not match the trusted peer authoritative fingerprint." => "handshake-signer-binding",
+                    "Product handshake responder Finished MAC verification failed." or
+                    "Product handshake initiator Finished MAC verification failed." => "handshake-finished-auth",
+                    _ => result
+                };
+            }
+            return result;
+        }
+    }
 }
 
 public sealed class WebRtcProductHandshakeDriverOptions

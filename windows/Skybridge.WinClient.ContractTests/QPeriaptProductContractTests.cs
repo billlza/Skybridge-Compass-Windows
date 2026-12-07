@@ -9,6 +9,7 @@ internal static class QPeriaptProductContractTests
     internal static readonly (string Name, Func<Task> Run)[] ManagedCases =
     [
         ("Q ABI2 session keys and Finished match the Apple golden vector", () => Run(SessionKdfGolden)),
+        ("the generic PQC floor is rejected and unknown handshake error text stays private", () => Run(HandshakePolicyDiagnostic)),
         ("policy-bound context matches the Apple and Ubuntu golden digest", () => Run(ContextGolden)),
         ("policy-bound platform metadata matches the shared contract", () => Run(PlatformContract)),
         ("policy-bound pairing preserves legacy identity and rejects conflicts", () => Run(PairingContract)),
@@ -23,6 +24,26 @@ internal static class QPeriaptProductContractTests
         ("policy-bound expanded keys preserve ABI material and context binding", () => Run(ExpandedNativeKeys)),
         ("definite policy commit is not hidden by late cancellation", () => Run(DefiniteCommitCancellation))
     ];
+
+    private static void HandshakePolicyDiagnostic()
+    {
+        // Bytes from build 31's actual HandshakePolicy.strictPQC.deterministicEncode() on the Apple issuing path.
+        var generic = WebRtcProductHandshakePolicy.Decode(Convert.FromHexString("0100090000006e617469766550514300"));
+        Require(generic.RequirePqc && !generic.AllowClassicFallback && generic.MinimumTier == "nativePQC", "Apple policy fixture changed.");
+        try
+        {
+            WebRtcProductPqcHandshakeCryptoProvider.RequirePolicyBoundPolicy(generic);
+            throw new InvalidOperationException("A generic PQC floor was accepted for a Q-only handshake.");
+        }
+        catch (WebRtcProductHandshakeCodecException error)
+        {
+            var wrapped = new WebRtcProductHandshakeDriverException("outer", new ProductHandshakeException("provider", error));
+            Require(wrapped.DiagnosticClass == "handshake-q-native-floor", "The nested policy failure was lost.");
+        }
+        WebRtcProductPqcHandshakeCryptoProvider.RequirePolicyBoundPolicy(new(true, false, "qperiaptPQC", false));
+        var unknown = new WebRtcProductHandshakeDriverException("peer-controlled text", new InvalidDataException("private test marker"));
+        Require(unknown.DiagnosticClass == "handshake", "Unknown peer text reached diagnostics.");
+    }
 
     private static void SessionKdfGolden()
     {

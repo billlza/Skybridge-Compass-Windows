@@ -300,6 +300,7 @@ internal sealed class WindowsLiveConnectionCodes(
     // untrusted JSON, device identifiers or wire bytes and must not enter the log.
     internal static string ControlFailureClass(Exception error) => error switch
     {
+        WebRtcProductHandshakeDriverException handshake => handshake.DiagnosticClass,
         InvalidDataException data => data.Message switch
         {
             "Remote-control identity must be a stable device ID, not an endpoint alias." => "device-id-syntax",

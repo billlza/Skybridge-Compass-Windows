@@ -64,9 +64,15 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider
         finally { CryptographicOperations.ZeroMemory(context); }
     }
 
-    private static void RequirePolicyBoundPolicy(WebRtcProductHandshakePolicy policy)
+    internal static void RequirePolicyBoundPolicy(WebRtcProductHandshakePolicy policy)
     {
-        if (!policy.RequirePqc || policy.AllowClassicFallback || policy.MinimumTier != "qperiaptPQC" || policy.RequireSecureEnclavePoP)
-        { throw new WebRtcProductHandshakeCodecException("Q-Periapt requires its policy-bound PQC tier without fallback or unsupported Secure Enclave proof."); }
+        if (!policy.RequirePqc || policy.AllowClassicFallback)
+            throw new WebRtcProductHandshakeCodecException("Q-Periapt requires PQC without classic fallback.");
+        if (policy.MinimumTier == "nativePQC")
+            throw new WebRtcProductHandshakeCodecException("Q-Periapt received the generic native PQC floor.");
+        if (policy.MinimumTier != "qperiaptPQC")
+            throw new WebRtcProductHandshakeCodecException("Q-Periapt did not receive its policy-bound tier.");
+        if (policy.RequireSecureEnclavePoP)
+            throw new WebRtcProductHandshakeCodecException("Q-Periapt cannot attest the required Secure Enclave proof.");
     }
 }
