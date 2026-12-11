@@ -1082,7 +1082,7 @@
     <value>転送ファイルをウイルススキャン</value>
   </data>
   <data name="SettingsFileTransferVirusScanCaption.Text" xml:space="preserve">
-    <value>Windows Defender が必要 — 本アプリにウイルス対策エンジンは内蔵されていません。設定は保存されました</value>
+    <value>保存前に Defender でスキャンします。標準はプログラムの署名を検証し、ディープは有効な証明書失効情報も確認します。</value>
   </data>
   <data name="SettingsFileTransferScanLevelLabel.Text" xml:space="preserve">
     <value>スキャンレベル</value>

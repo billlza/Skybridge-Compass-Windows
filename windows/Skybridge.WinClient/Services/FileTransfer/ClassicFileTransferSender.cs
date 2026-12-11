@@ -65,7 +65,9 @@ internal static class ClassicFileTransferSender
             ClassicFileTransferWire.Encode(metadata), cancellationToken).ConfigureAwait(false);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var receipt = ReadReceiptAsync(network, metadata, key, lifetime.Token);
-        var sending = SendChunksAsync(network, source, metadata, key, progress, lifetime.Token);
+        int attemptedCompletion = 0;
+        var sending = SendChunksAsync(network, source, metadata, key, progress,
+            () => Interlocked.Exchange(ref attemptedCompletion, 1), lifetime.Token);
         try
         {
             var first = await Task.WhenAny(sending, receipt).ConfigureAwait(false);
@@ -86,7 +88,10 @@ internal static class ClassicFileTransferSender
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
                 catch (Exception secondary) { if (!failures.Contains(secondary)) failures.Add(secondary); }
             }
-            if (failures.Count > 1) throw new AggregateException("File transmission and peer receipt failed.", failures);
+            var cause = failures.Count > 1 ? new AggregateException("File transmission and peer receipt failed.", failures) : failure;
+            if (Volatile.Read(ref attemptedCompletion) != 0 && !failures.Any(error => error is ClassicFileTransferRejectedException))
+                throw new FileDeliveryUnconfirmedException(cause);
+            if (failures.Count > 1) throw cause;
             throw;
         }
     }
@@ -105,7 +110,7 @@ internal static class ClassicFileTransferSender
     }
 
     private static async Task SendChunksAsync(Stream network, FileStream source, ClassicFileMetadata metadata,
-        ReadOnlyMemory<byte> key, IProgress<ClassicFileTransferProgress>? progress, CancellationToken cancellationToken)
+        ReadOnlyMemory<byte> key, IProgress<ClassicFileTransferProgress>? progress, Action attemptingCompletion, CancellationToken cancellationToken)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(metadata.ChunkSize);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -126,6 +131,8 @@ internal static class ClassicFileTransferSender
             }
             if (source.Length != metadata.FileSize || ClassicFileTransferOperation.Hash(digest.GetHashAndReset()) != metadata.FileHash)
                 throw new IOException("The selected file changed during transmission; completion was withheld.");
+            cancellationToken.ThrowIfCancellationRequested();
+            attemptingCompletion();
             await ClassicFileTransferOperation.WriteAsync(network, ClassicFileFrameType.Complete,
                 ReadOnlyMemory<byte>.Empty, cancellationToken).ConfigureAwait(false);
         }

@@ -4,6 +4,8 @@ internal sealed record ClassicFileTransferProgress(string TransferId, string Fil
 internal sealed record ClassicFileTransferResult(string TransferId, string FileName, long Bytes, string FileHash, string? SavedPath = null);
 
 internal sealed class ClassicFileTransferRejectedException(string message) : IOException(message);
+internal sealed class FileDeliveryUnconfirmedException(Exception cause)
+    : IOException("File delivery is unconfirmed. Check the receiver before sending again.", cause);
 
 /// <summary>Deadline policy for the existing classic transfer framing. A failed frame is never retried.</summary>
 internal static class ClassicFileTransferOperation

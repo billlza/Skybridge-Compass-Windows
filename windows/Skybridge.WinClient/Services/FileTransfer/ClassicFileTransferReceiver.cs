@@ -2,16 +2,20 @@ using System.Security.Cryptography;
 
 namespace Skybridge.WinClient.Services.FileTransfer;
 
+internal delegate Task<string> PublishReceivedFile(string partial, string root, string name, string sha256,
+    Action<Action> authorize, CancellationToken token);
+
 internal static class ClassicFileTransferReceiver
 {
     internal static async Task<ClassicFileTransferResult> ReceiveAsync(Stream network, ClassicFileMetadata metadata,
         ReadOnlyMemory<byte> key, string destinationDirectory, IProgress<ClassicFileTransferProgress>? progress,
-        CancellationToken cancellationToken, Action? requireCurrent = null)
+        CancellationToken cancellationToken, Action? requireCurrent = null, PublishReceivedFile? publish = null)
     {
         ClassicFileTransferWire.Verify(metadata, key.Span);
         requireCurrent?.Invoke();
         string? partial = null;
         string? savedPath = null;
+        bool ownsPartial = false;
         long received = 0;
         try
         {
@@ -21,6 +25,7 @@ internal static class ClassicFileTransferReceiver
             await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
+                ownsPartial = true;
                 await ReceiveContentAsync(network, metadata, key, async (plaintext, token) =>
                 {
                     await output.WriteAsync(plaintext, token).ConfigureAwait(false);
@@ -32,7 +37,8 @@ internal static class ClassicFileTransferReceiver
             }
             cancellationToken.ThrowIfCancellationRequested();
             requireCurrent?.Invoke();
-            savedPath = CommitWithoutOverwrite(partial, root, metadata.FileName);
+            savedPath = await (publish ?? PublishVerifiedAsync)(partial, root, metadata.FileName, metadata.FileHash,
+                effect => { cancellationToken.ThrowIfCancellationRequested(); requireCurrent?.Invoke(); effect(); }, cancellationToken).ConfigureAwait(false);
             await ClassicFileTransferOperation.SendReceiptAsync(network,
                 new(metadata.TransferId, true, received, 2, metadata.FileHash), key, cancellationToken).ConfigureAwait(false);
             return new(metadata.TransferId, metadata.FileName, received, metadata.FileHash, savedPath);
@@ -41,7 +47,7 @@ internal static class ClassicFileTransferReceiver
         {
             // A failed receipt after commit must preserve the user's completed file.
             // Before commit, remove only the private staging file owned by this operation.
-            try { if (savedPath is null && partial is not null && File.Exists(partial)) File.Delete(partial); }
+            try { if (savedPath is null && ownsPartial && partial is not null) File.Delete(partial); }
             catch (Exception cleanup) { throw new AggregateException("Receive failed and its partial file could not be removed.", failure, cleanup); }
             if (savedPath is not null) throw new IOException("The file was saved, but its receipt could not be delivered: " + savedPath, failure);
             if (!cancellationToken.IsCancellationRequested)
@@ -114,13 +120,26 @@ internal static class ClassicFileTransferReceiver
             throw new InvalidDataException("The file name is reserved by Windows.");
     }
 
-    internal static string CommitWithoutOverwrite(string partial, string root, string fileName)
+    internal static Task<string> PublishVerifiedAsync(string partial, string root, string name, string sha256,
+        Action<Action> authorize, CancellationToken token)
+    {
+        string? saved = null;
+        authorize(() => { token.ThrowIfCancellationRequested(); saved = CommitWithoutOverwrite(partial, root, name); });
+        return Task.FromResult(saved ?? throw new InvalidOperationException("The file commit was not authorized."));
+    }
+
+    internal static string CommitWithoutOverwrite(string partial, string root, string fileName, Action<string>? moveHeld = null)
     {
         for (var index = 0; index < 1000; index++)
         {
             var name = index == 0 ? fileName : $"{Path.GetFileNameWithoutExtension(fileName)} ({index}){Path.GetExtension(fileName)}";
             var destination = Path.Combine(root, name);
-            try { File.Move(partial, destination, overwrite: false); return destination; }
+            try
+            {
+                if (moveHeld is null) File.Move(partial, destination, overwrite: false);
+                else moveHeld(destination);
+                return destination;
+            }
             catch (IOException) when (File.Exists(destination) || Directory.Exists(destination)) { }
         }
         throw new IOException("The receive folder contains too many files with the same name.");

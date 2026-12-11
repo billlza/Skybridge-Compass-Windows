@@ -213,25 +213,26 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         }
     }
 
-    private async Task SendAsync(WebRtcAppSecurePacketType type, byte[] data, CancellationToken token)
+    private async Task SendAsync(WebRtcAppSecurePacketType type, byte[] data, CancellationToken token, Action? beforeWrite = null)
     {
         await _write.WaitAsync(token).ConfigureAwait(false);
         try
         {
             token.ThrowIfCancellationRequested();
             var frame = WebRtcControlChannelCodec.EncryptAppPayload(data, _keys, type, checked(++_counter));
+            beforeWrite?.Invoke();
             await _plane.SendAsync(frame, token).ConfigureAwait(false);
         }
         finally { CryptographicOperations.ZeroMemory(data); _write.Release(); }
     }
 
-    private async Task<JsonElement> ExchangeAsync(string id, string expected, int? index, object message, CancellationToken token)
+    private async Task<JsonElement> ExchangeAsync(string id, string expected, int? index, object message, CancellationToken token, Action? beforeWrite = null)
     {
         var pending = new Pending(id, expected, index, new(TaskCreationOptions.RunContinuationsAsynchronously));
         lock (_gate) { if (_waiting is not null) throw new InvalidOperationException("A file operation is already pending."); _waiting = pending; }
         try
         {
-            await SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(message), token).ConfigureAwait(false);
+            await SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(message), token, beforeWrite).ConfigureAwait(false);
             return await pending.Result.Task.WaitAsync(TimeSpan.FromSeconds(expected == "metadataAck" ? 60 : 30), token).ConfigureAwait(false);
         }
         finally { lock (_gate) { if (ReferenceEquals(_waiting, pending)) _waiting = null; } }
@@ -274,16 +275,17 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             }
             if (source.Length != size || !recheck.GetHashAndReset().AsSpan().SequenceEqual(hash))
                 throw new IOException("The selected file changed during transmission.");
+            bool attemptedCompletion = false;
             try
             {
                 var ack = await ExchangeAsync(id, "completeAck", null, new { version = 1, op = "complete", transferId = id,
-                    fileSha256 = hash, receivedBytes = sent }, token).ConfigureAwait(false);
+                    fileSha256 = hash, receivedBytes = sent }, token, () => attemptedCompletion = true).ConfigureAwait(false);
                 if (ack.GetProperty("receivedBytes").GetInt64() != size || !ack.GetProperty("fileSha256").GetBytesFromBase64().AsSpan().SequenceEqual(hash))
                     throw new InvalidDataException("The saved-file receipt has the wrong length or SHA-256.");
                 Interlocked.Exchange(ref _lastVerifiedAck, Stopwatch.GetTimestamp());
             }
-            catch (Exception failure) when (failure is not ClassicFileTransferRejectedException && failure is OperationCanceledException or IOException or TimeoutException)
-            { throw new IOException("File delivery is unconfirmed. Check the receiver before sending again.", failure); }
+            catch (Exception failure) when (attemptedCompletion && failure is not ClassicFileTransferRejectedException)
+            { throw new FileDeliveryUnconfirmedException(failure); }
             return new(id, name, sent, Convert.ToHexStringLower(hash));
         }
         finally { _file.Release(); }

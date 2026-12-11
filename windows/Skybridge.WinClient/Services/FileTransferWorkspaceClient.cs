@@ -25,6 +25,7 @@ internal interface IFileTransferSelectionClient
     Task<bool> ConfirmResendAsync(string name, CancellationToken token) =>
         throw new InvalidOperationException("Confirm the previous delivery before resending.");
     string DestinationDirectory { get; }
+    PublishReceivedFile PublishIncoming => ClassicFileTransferReceiver.PublishVerifiedAsync;
 }
 
 /// <summary>Live transfer workspace. Identities and control sessions belong to WindowsDeviceWorkspace.</summary>
@@ -154,7 +155,8 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             try
             {
                 receiver = new(_workspace.RequireIncomingControlSession, destination, _selection.ApproveIncomingAsync, _progress,
-                    (meta, result, failure) => Complete(meta?.TransferId, meta?.FileName, result, failure), scope.Token, network.Address, accountOwner.RequireCurrent);
+                    (meta, result, failure) => Complete(meta?.TransferId, meta?.FileName, result, failure), scope.Token, network.Address,
+                    accountOwner.RequireCurrent, _selection.PublishIncoming);
                 await _workspace.StartIncomingMainAsync(network, account, accountOwner, pairing, scope.Token, receiver.BoundListener);
                 _passiveScope = scope;
                 _passiveRun = ObservePassiveReceptionAsync(receiver, scope, _workspace.IncomingMainEnded);
@@ -289,8 +291,11 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                 _sending = batch;
             }
             DraftChanged?.Invoke();
-            if (confirmRetry && !await _selection.ConfirmResendAsync(files[0].Name, batch.Token))
-                return Result("FileTransferLiveCancelled");
+            if (confirmRetry)
+            {
+                if (!await _selection.ConfirmResendAsync(files[0].Name, batch.Token)) return Result("FileTransferLiveCancelled");
+                lock (_state) { epoch.RequireCurrent(); _draft.ConfirmRecipientChecked(); }
+            }
             var choice = await _selection.SelectRecipientAsync(_workspace.ConnectedFileRecipients(account), _codes?.FileRecipient, batch.Token);
             if (choice is null) return Result("FileTransferLiveCancelled");
             batch.Token.ThrowIfCancellationRequested();
@@ -351,12 +356,14 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     staging = Path.Combine(Path.GetTempPath(), "SkyBridgeTransfer-" + Guid.NewGuid().ToString("N"));
                     path = await FileTransferFolderArchive.CreateAsync(path, staging, admission.Token);
                 }
-                lock (_state)
+                epoch.RequireCurrent();
+                try { await SendFileAsync(send, path, admission.Token); }
+                catch (FileDeliveryUnconfirmedException)
                 {
-                    epoch.RequireCurrent();
-                    _draft.BeginFile(file);
+                    lock (_state)
+                        if (ReferenceEquals(_draftAccount, epoch)) _draft.MarkDeliveryUnconfirmed(file);
+                    throw;
                 }
-                await SendFileAsync(send, path, admission.Token);
                 lock (_state) _draft.Remove(file);
                 DraftChanged?.Invoke();
             }
@@ -408,7 +415,8 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             _destinationDirectory = Path.GetFullPath(_selection.DestinationDirectory);
             if (!Directory.Exists(_destinationDirectory)) throw new DirectoryNotFoundException(_text("FileTransferLiveMissingDestination"));
             _listener = new(_workspace.RequireIncomingControlSession, _destinationDirectory, _selection.ApproveIncomingAsync, _progress,
-                (metadata, result, failure) => Complete(metadata?.TransferId, metadata?.FileName, result, failure), _lifetime.Token);
+                (metadata, result, failure) => Complete(metadata?.TransferId, metadata?.FileName, result, failure), _lifetime.Token,
+                publish: _selection.PublishIncoming);
             _listenerObservation = ObserveListenerAsync(_listener);
         }
         if (_listener.Completion.IsCompleted) throw new IOException(_text("FileTransferLiveListenerStopped"));

@@ -9,7 +9,8 @@ namespace Skybridge.WinClient.Services;
 
 internal sealed record WindowsWebRtcReceiveOptions(Func<string> Destination,
     Func<ClassicFileMetadata, string, CancellationToken, Task<bool>> Approve,
-    Action<ClassicFileTransferProgress> Progress, Action<ClassicFileMetadata, ClassicFileTransferResult?, Exception?> Completed);
+    Action<ClassicFileTransferProgress> Progress, Action<ClassicFileMetadata, ClassicFileTransferResult?, Exception?> Completed,
+    PublishReceivedFile? Publish = null);
 
 /// <summary>One approved ordinary file per secure session. The DataChannel control reader keeps processing heartbeats.</summary>
 internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMaterial> approvedPeer, WindowsWebRtcReceiveOptions options,
@@ -154,14 +155,11 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                 }
             }
             token.ThrowIfCancellationRequested();
-            string? saved = null;
-            authorizeCommit(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                saved = ClassicFileTransferReceiver.CommitWithoutOverwrite(partial, root, meta.FileName);
-                owned = false;
-            });
-            return (new(meta.TransferId, meta.FileName, received, Convert.ToHexStringLower(digest), saved), proof);
+            string sha256 = Convert.ToHexStringLower(digest);
+            var saved = await (options.Publish ?? ClassicFileTransferReceiver.PublishVerifiedAsync)(
+                partial, root, meta.FileName, sha256, authorizeCommit, token).ConfigureAwait(false);
+            owned = false;
+            return (new(meta.TransferId, meta.FileName, received, sha256, saved), proof);
         }
         finally { if (owned) File.Delete(partial); }
     }

@@ -151,6 +151,15 @@ if (args.SequenceEqual(["--file-transfer-regressions"]))
     return;
 }
 
+if (args.Length == 2 && args[0] == "--native-receive-scan" && OperatingSystem.IsWindows())
+{
+    bool available = bool.Parse(args[1]);
+    await ClassicFileTransferOperationTests.ScanAtCommit(available);
+    Console.WriteLine(available ? "Defender scanned a real inbound file before publication and receipt."
+        : "Defender unavailable on this runner. Real inbound file withheld with a negative receipt.");
+    return;
+}
+
 if (args.SequenceEqual(["--audio-product-reception"]))
 {
     foreach (var test in AudioReceiveHostTests.Cases.Concat(WindowDialogCoordinatorTests.Cases).Concat(AudioOutputCatalogTests.Cases))

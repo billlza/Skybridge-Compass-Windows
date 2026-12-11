@@ -16,16 +16,19 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
     private readonly Action<ClassicFileMetadata?, ClassicFileTransferResult?, Exception?> _completed;
     private readonly TcpListener _listener;
     private readonly Action? _requireCurrent;
+    private readonly PublishReceivedFile? _publish;
     private readonly CancellationTokenSource _lifetime;
     private readonly Task _run;
 
     internal ClassicFileTransferListener(Func<string, LanProductControlSession> resolveSession, string destination,
         Func<ClassicFileMetadata, string, CancellationToken, Task<bool>> approve, IProgress<ClassicFileTransferProgress> progress,
-        Action<ClassicFileMetadata?, ClassicFileTransferResult?, Exception?> completed, CancellationToken cancellationToken, IPAddress? localAddress = null, Action? requireCurrent = null)
+        Action<ClassicFileMetadata?, ClassicFileTransferResult?, Exception?> completed, CancellationToken cancellationToken, IPAddress? localAddress = null,
+        Action? requireCurrent = null, PublishReceivedFile? publish = null)
     {
         _resolveSession = resolveSession; _destination = destination; _approve = approve; _progress = progress; _completed = completed;
         _listener = new(localAddress ?? IPAddress.IPv6Any, 0);
         _requireCurrent = requireCurrent;
+        _publish = publish;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
@@ -102,7 +105,7 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
                     }
                     using var power = WindowsPowerKeepAwake.Arm();
                     var result = await ClassicFileTransferReceiver.ReceiveAsync(stream, metadata, key,
-                        _destination, _progress, operation.Token, _requireCurrent).ConfigureAwait(false);
+                        _destination, _progress, operation.Token, _requireCurrent, _publish).ConfigureAwait(false);
                     _completed(metadata, result, null);
                 }
                 finally { CryptographicOperations.ZeroMemory(key); }

@@ -1119,7 +1119,7 @@
     <value>Scan transferred files for viruses</value>
   </data>
   <data name="SettingsFileTransferVirusScanCaption.Text" xml:space="preserve">
-    <value>Requires Windows Defender - this app has no built-in antivirus engine; preference saved</value>
+    <value>Defender scans before saving. Standard also checks program signatures. Deep requires current certificate revocation evidence.</value>
   </data>
   <data name="SettingsFileTransferScanLevelLabel.Text" xml:space="preserve">
     <value>Scan Level</value>

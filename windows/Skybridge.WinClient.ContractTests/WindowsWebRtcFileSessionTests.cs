@@ -24,6 +24,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("Android's signed WebRTC completion binds the transfer, chunks, receive key and saved bytes", SignedMobileCompletion),
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
+        ("WebRTC scan rejection withholds publication and successful completion after the final chunk", () => Transfer(true, rejectPublication: true)),
         ("Mac cloud directory accepts only the remembered Mac and its matching read-only reply", CloudDirectory),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
         ("the first authenticated offer waits for both comparisons and a successful trust commit", FirstOfferDuringPairingCommit),
@@ -272,7 +273,7 @@ internal static class WindowsWebRtcFileSessionTests
         Transfer(true, left, right);
 
     private static async Task Transfer(bool accept, IWebRtcProductControlPlane? nativeA = null, IWebRtcProductControlPlane? nativeB = null,
-        bool heartbeatGap = false)
+        bool heartbeatGap = false, bool rejectPublication = false)
     {
         var root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "sbwc-file-" + Guid.NewGuid().ToString("N"))).FullName;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(heartbeatGap ? 60 : 15));
@@ -302,6 +303,15 @@ internal static class WindowsWebRtcFileSessionTests
             var approve = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             bool delay = true;
+            bool inspected = false;
+            async Task<string> Inspect(string partial, string destination, string name, string sha256, Action<Action> authorize, CancellationToken ct)
+            {
+                var bytes = await File.ReadAllBytesAsync(partial, ct);
+                Require(bytes.Length > 0 && Convert.ToHexStringLower(SHA256.HashData(bytes)) == sha256 &&
+                    !File.Exists(Path.Combine(destination, name)), "The inspection boundary did not receive the verified staged bytes.");
+                inspected = true;
+                throw new InvalidDataException("The incoming file did not pass inspection.");
+            }
             WindowsWebRtcReceiveOptions Receive(string path, string expectedSender) =>
                 new(() => path, async (metadata, destination, ct) =>
                 {
@@ -312,7 +322,7 @@ internal static class WindowsWebRtcFileSessionTests
                         await release.Task.WaitAsync(ct);
                     }
                     return accept;
-                }, _ => { }, (_,_,_) => { });
+                }, _ => { }, (_,_,_) => { }, rejectPublication ? Inspect : null);
             int remembered = 0;
             string? leftCode = null, rightCode = null;
             var userReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -353,11 +363,12 @@ internal static class WindowsWebRtcFileSessionTests
                 Require(fields.SetEquals(["version","op","transferId","fileName","senderDeviceId","senderDeviceName","fileSize","chunkSize","totalChunks"]),
                     "The outgoing file offer contains fields rejected by Apple's inbound metadata contract.");
                 delay = false; release.SetResult();
-                if (!accept)
+                if (!accept || rejectPublication)
                 {
                     try { await sending; throw new Exception("A declined transfer succeeded."); }
-                    catch (IOException) { }
+                    catch (ClassicFileTransferRejectedException) { }
                     Require(Directory.GetFileSystemEntries(dirB).Length == 0 && !loopB.IsCompleted, "Decline created a file or terminated the owner.");
+                    Require(inspected == rejectPublication, "An offer declined before receipt reached the scanner, or the final scan policy was skipped.");
                     return;
                 }
                 var receipt = await sending;

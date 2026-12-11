@@ -1082,7 +1082,7 @@
     <value>扫描传输文件病毒</value>
   </data>
   <data name="SettingsFileTransferVirusScanCaption.Text" xml:space="preserve">
-    <value>需要 Windows Defender — 本应用未内置杀毒引擎，偏好已保存</value>
+    <value>保存前使用 Defender 扫描。标准级别检查程序签名，深度级别还要求有效的证书吊销信息。</value>
   </data>
   <data name="SettingsFileTransferScanLevelLabel.Text" xml:space="preserve">
     <value>扫描级别</value>

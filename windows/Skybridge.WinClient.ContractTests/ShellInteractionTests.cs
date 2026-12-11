@@ -50,12 +50,13 @@ internal static class ShellInteractionTests
             && !draft.TryAdd(Enumerable.Range(0, 64).Select(i => A(i.ToString())).ToArray(), false)
             && draft.Files.Count == 2, "Invalid selection changed the pending batch.");
         draft.Bind("peer", "signer");
-        draft.BeginFile(draft.Files[0]);
         draft.Remove(draft.Files[0]);
         Check(!draft.NeedsReceiptCheck && !draft.Accepts("peer", "different") && !draft.Accepts("other", "signer"), "First receipt released the remaining batch's owner.");
-        draft.BeginFile(draft.Files[0]);
+        draft.MarkDeliveryUnconfirmed(draft.Files[0]);
         Check(draft.NeedsReceiptCheck && draft.TryAdd([A("third")], false) && draft.NeedsReceiptCheck,
             "Appending lost the uncertain delivery.");
+        draft.ConfirmRecipientChecked();
+        Check(!draft.NeedsReceiptCheck && !draft.Accepts("different", "signer"), "Receipt confirmation released the pinned recipient.");
         draft.Clear();
         Check(draft.Files.Count == 0 && !draft.NeedsReceiptCheck && draft.Accepts("other", "signer")
             && draft.TryAdd([A("folder")], true) && draft.Files.Single().IsFolder, "Clear did not release the draft and its owner.");

@@ -35,7 +35,8 @@ internal sealed class FileSelectionDraft
         if (!Accepts(id, signer)) throw new InvalidOperationException("The pending files belong to another recipient.");
         _recipient = (id, signer);
     }
-    internal void BeginFile(DraftFile file) => _unconfirmed = file;
+    internal void MarkDeliveryUnconfirmed(DraftFile file) => _unconfirmed = file;
+    internal void ConfirmRecipientChecked() => _unconfirmed = null;
 
     internal void Remove(DraftFile file)
     {

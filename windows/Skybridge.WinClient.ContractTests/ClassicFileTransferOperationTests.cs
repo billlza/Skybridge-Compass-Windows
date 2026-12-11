@@ -10,6 +10,8 @@ internal static class ClassicFileTransferOperationTests
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
         ("classic file workers commit exact disk bytes and authenticated receipts including empty files", RoundTrip),
+        ("a lost final receipt requires checking the recipient and a verified rejection does not", MissingReceipt),
+        ("classic scan refusal discards staged bytes and produces a verified negative receipt", () => ScanAtCommit(null)),
         ("history never marks failed, missing or mismatched receipts as delivered", HistoryRejectsUnverified),
         ("classic receiver rejects a changed whole file and removes its partial output", BadDigest),
         ("classic receiver cancellation retires its partial output without overwriting files", Cancellation),
@@ -52,6 +54,68 @@ internal static class ClassicFileTransferOperationTests
                 "Committed content, receipt digest or existing file changed.");
             Require(Directory.GetFiles(fixture.Destination, "*.part").Length == 0, "A committed transfer leaked its partial file.");
         }
+    }
+
+    private static async Task MissingReceipt()
+    {
+        foreach (var reject in new[] { false, true })
+        {
+            await using var fixture = await Fixture.Connect();
+            var source = Path.Combine(fixture.Root, "receipt.txt");
+            await File.WriteAllTextAsync(source, "receipt", fixture.Token);
+            await using var prepared = await ClassicFileTransferSender.PrepareAsync(source, "receipt-test", Identity, Key, fixture.Token);
+            var sending = ClassicFileTransferSender.SendAsync(fixture.Send, prepared, Key, null, fixture.Token);
+            var metadata = await fixture.Metadata();
+            var chunk = await ClassicFileTransferFrames.ReadAsync(fixture.Receive, fixture.Token);
+            var complete = await ClassicFileTransferFrames.ReadAsync(fixture.Receive, fixture.Token);
+            Require(chunk.Type == ClassicFileFrameType.Chunk && complete.Type == ClassicFileFrameType.Complete, "Did not receive the complete file.");
+            if (reject)
+                await ClassicFileTransferOperation.SendReceiptAsync(fixture.Receive,
+                    new(metadata.TransferId, false, metadata.FileSize, 2, Error: "Receive declined"), Key, fixture.Token);
+            else
+                fixture.Receive.Close();
+            try { await sending; throw new InvalidOperationException("A failed delivery returned a success receipt."); }
+            catch (FileDeliveryUnconfirmedException) when (!reject) { }
+            catch (ClassicFileTransferRejectedException) when (reject) { }
+        }
+    }
+
+    internal static async Task ScanAtCommit(bool? nativeAvailable)
+    {
+        await using var fixture = await Fixture.Connect(nativeAvailable.HasValue ? TimeSpan.FromSeconds(40) : null);
+        var source = Path.Combine(fixture.Root, "scan-test.txt");
+        await File.WriteAllTextAsync(source, "SkyBridge benign local scan check", fixture.Token);
+        var existing = Path.Combine(fixture.Destination, "scan-test.txt");
+        await File.WriteAllTextAsync(existing, "existing", fixture.Token);
+        bool inspected = false;
+        async Task<string> Inspect(string partial, string root, string name, string sha256, Action<Action> authorize, CancellationToken ct)
+        {
+            var bytes = await File.ReadAllBytesAsync(partial, ct);
+            Require(Convert.ToHexStringLower(SHA256.HashData(bytes)) == sha256, "The scan did not receive the authenticated bytes.");
+            inspected = true;
+            if (nativeAvailable.HasValue && OperatingSystem.IsWindows())
+                return await WindowsReceivedFileScan.PublishAsync(partial, root, name, sha256, "standard", authorize, ct);
+            throw new InvalidDataException("The incoming file did not pass inspection.");
+        }
+        await using var prepared = await ClassicFileTransferSender.PrepareAsync(source, "scan-test", Identity, Key, fixture.Token);
+        var sending = ClassicFileTransferSender.SendAsync(fixture.Send, prepared, Key, null, fixture.Token);
+        var metadata = await fixture.Metadata();
+        try
+        {
+            var received = await ClassicFileTransferReceiver.ReceiveAsync(fixture.Receive, metadata, Key, fixture.Destination, null,
+                fixture.Token, publish: Inspect);
+            var sent = await sending;
+            Require(nativeAvailable == true && received.SavedPath == Path.Combine(fixture.Destination, "scan-test (1).txt") &&
+                received.FileHash == sent.FileHash && await File.ReadAllTextAsync(received.SavedPath!, fixture.Token) == await File.ReadAllTextAsync(source, fixture.Token),
+                "The scanner published or acknowledged an unexpected file.");
+        }
+        catch (Exception failure) when (nativeAvailable != true && failure is IOException or InvalidDataException or TimeoutException)
+        {
+            try { await sending; throw new InvalidOperationException("A refused scan produced a success receipt."); }
+            catch (ClassicFileTransferRejectedException) { }
+            Require(Directory.GetFiles(fixture.Destination).SequenceEqual([existing]), "A failed scan published or retained staged content.");
+        }
+        Require(inspected && await File.ReadAllTextAsync(existing, fixture.Token) == "existing", "Inspection was skipped or overwrote an existing file.");
     }
 
     private static Task HistoryRejectsUnverified()
@@ -162,18 +226,18 @@ internal static class ClassicFileTransferOperationTests
     {
         internal string Root { get; } = Path.Combine(AppContext.BaseDirectory, "file-transfer-test-" + Guid.NewGuid().ToString("N"));
         internal string Destination => Path.Combine(Root, "received");
-        private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(20));
+        private readonly CancellationTokenSource _deadline;
         private readonly TcpClient _sender, _receiver;
         internal NetworkStream Send => _sender.GetStream();
         internal NetworkStream Receive => _receiver.GetStream();
         internal CancellationToken Token => _deadline.Token;
-        private Fixture(TcpClient sender, TcpClient receiver)
-        { _sender = sender; _receiver = receiver; Directory.CreateDirectory(Destination); }
-        internal static async Task<Fixture> Connect()
+        private Fixture(TcpClient sender, TcpClient receiver, TimeSpan? timeout)
+        { _sender = sender; _receiver = receiver; _deadline = new(timeout ?? TimeSpan.FromSeconds(20)); Directory.CreateDirectory(Destination); }
+        internal static async Task<Fixture> Connect(TimeSpan? timeout = null)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
             var sender = new TcpClient(); await sender.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
-            return new(sender, await listener.AcceptTcpClientAsync());
+            return new(sender, await listener.AcceptTcpClientAsync(), timeout);
         }
         internal async Task<ClassicFileMetadata> Metadata()
         {

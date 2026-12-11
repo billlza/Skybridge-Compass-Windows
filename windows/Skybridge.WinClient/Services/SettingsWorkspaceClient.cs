@@ -650,8 +650,8 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
         // Card: Security / 安全
         d.Add(new("File Transfer", "Security · Enable encryption", "On (default)", CoreOwned + ". Transfer encryption is enforced by the Core/provider; display-only."));
         d.Add(new("File Transfer", "Security · Strict certificate validation", "Always on", ReadOnly + ". Certificate validation is non-optional; no control."));
-        d.Add(new("File Transfer", "Security · Scan files for virus", "Off (default)", NotWired + ". Malware scanning provider is not wired."));
-        d.Add(new("File Transfer", "Security · Scan level", "Standard (default · Quick/Standard/Deep)", DisplayOnly + ". Disabled unless virus scan is on; not persisted."));
+        d.Add(new("File Transfer", "Security · Scan files for virus", "Off (default)", "Defender must approve the received file before it is saved or acknowledged."));
+        d.Add(new("File Transfer", "Security · Scan level", "Standard (default · Quick/Standard/Deep)", "Standard also verifies Windows executable signatures. Deep requires cached certificate revocation evidence."));
         d.Add(new("File Transfer", "Security · Encryption algorithm", "AES-256-GCM", CoreOwned + ". HMAC/signature and crypto policy remain Core/provider-owned."));
     }
 

@@ -473,9 +473,7 @@
                     </Border>
                 </Grid>
 
-                <!-- 传输前病毒扫描 → Settings.ScanTransferFilesForVirus. PERSIST-ONLY: this build
-                     bundles no antivirus engine; the preference persists and a scan would route to
-                     Windows Defender (MpCmdRun) where present. Honest caption discloses this. -->
+                <!-- The receive owner applies this policy before publication and acknowledgement. -->
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -488,7 +486,7 @@
                             Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                         <TextBlock
                             x:Uid="SettingsFileTransferVirusScanCaption"
-                            Text="需要 Windows Defender — 本应用未内置杀毒引擎，偏好已保存"
+                            Text="保存前使用 Defender 扫描。标准级别检查程序签名，深度级别还要求有效的证书吊销信息。"
                             FontSize="11"
                             TextWrapping="Wrap"
                             Foreground="{StaticResource SkyBridgeTextMutedBrush}" />

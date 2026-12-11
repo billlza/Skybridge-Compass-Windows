@@ -183,6 +183,25 @@ jobs:
           Write-Output "Packaged native core SHA256: $coreHash"
           dotnet $contractAssembly --native-qperiapt
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Q-Periapt runtime validation failed' }
+          # Establish whether the host provider can scan an ordinary file independently of the client.
+          $probe = Join-Path $env:RUNNER_TEMP ("scan-control-" + [guid]::NewGuid().ToString("N") + ".txt")
+          $defender = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Windows Defender/MpCmdRun.exe'
+          $canScan = $false
+          try {
+            [IO.File]::WriteAllText($probe, 'SkyBridge benign local scan check')
+            if (Test-Path -LiteralPath $defender -PathType Leaf) {
+              $start = [Diagnostics.ProcessStartInfo]::new($defender)
+              $start.UseShellExecute = $false
+              foreach ($arg in @('-Scan','-ScanType','3','-File',$probe,'-DisableRemediation')) { $start.ArgumentList.Add($arg) }
+              $process = [Diagnostics.Process]::Start($start)
+              try {
+                if (!$process.WaitForExit(22000)) { $process.Kill(); $process.WaitForExit(); throw 'Defender control scan timed out' }
+                $canScan = $process.ExitCode -eq 0
+              } finally { $process.Dispose() }
+            }
+            dotnet $contractAssembly --native-receive-scan $canScan.ToString()
+            if ($LASTEXITCODE -ne 0) { throw 'Native receive scan and receipt verification failed' }
+          } finally { [IO.File]::Delete($probe) }
           $releaseHelper = Join-Path $bundle 'WebRTC/skybridge-webrtc-helper.exe'
           if (!(Test-Path -LiteralPath $releaseHelper -PathType Leaf)) { throw 'Release WebRTC helper is missing' }
           dotnet $contractAssembly --native-webrtc-file-transfer $releaseHelper
