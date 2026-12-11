@@ -186,12 +186,12 @@ foreach ($signal in @(
     "TargetPlatformMinVersion",
     "10.0.19041.0",
     "Microsoft.WindowsAppSDK",
-    "2.7.0",
+    "2.7.2",
     "Microsoft.Windows.SDK.BuildTools",
     "10.0.28000.3231",
     "QRCoder",
     "1.9.0",
-    "MsQuic v2.6.4",
+    "MsQuic v2.6.5",
     "libdatachannel v0.25.0",
     "verify-windows-stack-freshness.ps1"
 )) {

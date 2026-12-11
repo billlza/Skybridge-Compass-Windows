@@ -30,6 +30,6 @@
   <ItemGroup>
     <Compile Include="..\Skybridge.WinClient\Services\IceServerAddress.cs" Link="IceServerAddress.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcArtifactFileWriter.cs" Link="WebRtcArtifactFileWriter.cs" />
-    <PackageReference Include="SIPSorcery" Version="10.0.21" />
+    <PackageReference Include="SIPSorcery" Version="10.0.22" />
   </ItemGroup>
 </Project>

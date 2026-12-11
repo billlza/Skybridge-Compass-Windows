@@ -1262,15 +1262,15 @@ foreach ($stackFreshnessSignal in @(
     "TargetPlatformMinVersion",
     "10.0.19041.0",
     "Microsoft.WindowsAppSDK",
-    "2.7.0",
+    "2.7.2",
     "Microsoft.Windows.SDK.BuildTools",
     "10.0.28000.3231",
     "edition = `"2021`"",
     "crate-type = [`"rlib`", `"cdylib`"]",
-    "11.0.0",
-    "10.0.404",
+    "11.0.1",
+    "10.0.405",
     "2028-11-14",
-    "v2.6.4",
+    "v2.6.5",
     "v0.25.0",
     "CheckOnline",
     "api.nuget.org",
@@ -2114,7 +2114,7 @@ foreach ($signal in @(
     "Shared protocol ownership and current implementation evidence take precedence over historical paper claims",
     "Docs/CrossPlatformDiscoveryDesign.md",
     "lower precedence than the ADR",
-    "MsQuic v2.6.4"
+    "MsQuic v2.6.5"
 )) {
     Assert-Contains -Text $architecture -Needle $signal -Message "Architecture doc missing current ADR source-hierarchy signal: $signal"
 }

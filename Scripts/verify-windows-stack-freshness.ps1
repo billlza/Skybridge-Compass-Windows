@@ -163,19 +163,19 @@ $agents = Get-Content -Raw -LiteralPath $agentsPath
 Assert-True -Condition ($targetFramework -eq "net10.0-windows10.0.22621.0") -Message "Windows client must target net10.0-windows10.0.22621.0, got $targetFramework"
 Assert-True -Condition ($targetPlatformMinVersion -eq "10.0.19041.0") -Message "Windows client must keep TargetPlatformMinVersion=10.0.19041.0, got $targetPlatformMinVersion"
 Assert-True -Condition ($windowsPackageTypes -contains "None") -Message "Windows client must keep a default WindowsPackageType=None path so unpackaged WinUI auto-initializes the Windows App SDK runtime. Actual=[$($windowsPackageTypes -join ', ')]"
-Assert-True -Condition ($windowsAppSdkVersion -eq "2.7.0") -Message "Windows App SDK must stay on latest stable 2.7.0, got $windowsAppSdkVersion"
+Assert-True -Condition ($windowsAppSdkVersion -eq "2.7.2") -Message "Windows App SDK must stay on latest stable 2.7.2, got $windowsAppSdkVersion"
 Assert-True -Condition ($buildToolsVersion -eq "10.0.28000.3231") -Message "Windows SDK BuildTools must stay on latest stable 10.0.28000.3231, got $buildToolsVersion"
 Assert-True -Condition ($qrCoderVersion -eq "1.9.0") -Message "QRCoder must stay on latest stable 1.9.0, got $qrCoderVersion"
 foreach ($vorticeVersion in @($vorticeDirect3D12Version, $vorticeDxgiVersion, $vorticeWinUiVersion, $vorticeD3DCompilerVersion)) {
     Assert-True -Condition ($vorticeVersion -eq "3.8.3") -Message "All Vortice packages must stay aligned on latest stable 3.8.3, got $vorticeVersion"
 }
 Assert-True -Condition ($vorticeMathematicsVersion -eq "2.1.1") -Message "Vortice.Mathematics must stay on latest stable 2.1.1, got $vorticeMathematicsVersion"
-Assert-True -Condition ($protectedDataVersion -eq "11.0.0") -Message "ProtectedData must stay on latest stable 11.0.0, got $protectedDataVersion"
+Assert-True -Condition ($protectedDataVersion -eq "11.0.1") -Message "ProtectedData must stay on latest stable 11.0.1, got $protectedDataVersion"
 Assert-True -Condition ($contractProtectedDataVersion -eq $protectedDataVersion) -Message "ContractTests ProtectedData version must match the product project. product=$protectedDataVersion tests=$contractProtectedDataVersion"
-Assert-True -Condition ($sipsorceryVersion -eq "10.0.21") -Message "SIPSorcery must stay on latest stable 10.0.21, got $sipsorceryVersion"
+Assert-True -Condition ($sipsorceryVersion -eq "10.0.22") -Message "SIPSorcery must stay on latest stable 10.0.22, got $sipsorceryVersion"
 Assert-Contains -Text $cargoManifest -Needle 'edition = "2021"' -Message "Rust core must stay on Rust 2021 edition until a dedicated migration is scheduled."
 Assert-Contains -Text $cargoManifest -Needle 'crate-type = ["rlib", "cdylib"]' -Message "Rust core must build both reusable rlib and native cdylib artifacts."
-Assert-True -Condition ([string]$globalJson.sdk.version -eq "10.0.404") -Message "global.json must pin the latest .NET 10 SDK 10.0.404."
+Assert-True -Condition ([string]$globalJson.sdk.version -eq "10.0.405") -Message "global.json must pin the latest .NET 10 SDK 10.0.404."
 Assert-True -Condition ([string]$globalJson.sdk.rollForward -eq "latestPatch") -Message "global.json must roll forward only within the pinned feature band."
 Assert-True -Condition (-not [bool]$globalJson.sdk.allowPrerelease) -Message "global.json must reject prerelease SDKs."
 Assert-Contains -Text $rustToolchain -Needle 'channel = "1.100.1"' -Message "rust-toolchain.toml must pin stable Rust 1.100.1."
@@ -188,7 +188,7 @@ $approvedCargoVersions = [ordered]@{
     "thiserror" = "2.0.21"
     "async-trait" = "0.1.92"
     "tokio" = "1.54.1"
-    "serde" = "1.0.229"
+    "serde" = "1.0.230"
     "serde_json" = "1.0.157"
     "time" = "0.3.55"
     "p256" = "0.14.0"
@@ -197,8 +197,8 @@ $approvedCargoVersions = [ordered]@{
     "hkdf" = "0.13.0"
     "sha2" = "0.11.3"
     "zeroize" = "1.9.2"
-    "ml-kem" = "0.3.4"
-    "ml-dsa" = "0.1.2"
+    "ml-kem" = "0.3.7"
+    "ml-dsa" = "0.1.3"
     "x-wing" = "0.1.1"
     "x25519-dalek" = "3.0.0"
 }
@@ -212,18 +212,18 @@ foreach ($architectureSignal in @(
     'Technology stack check',
     'net10.0-windows10.0.22621.0',
     'TargetPlatformMinVersion `10.0.19041.0`',
-    'Windows App SDK `2.7.0`',
+    'Windows App SDK `2.7.2`',
     'Windows SDK BuildTools `10.0.28000.3231`',
     '`WindowsPackageType=None`',
     'QRCoder `1.9.0`',
     '.NET 10',
-    '11.0.0',
-    '10.0.404',
+    '11.0.1',
+    '10.0.405',
     'November 14, 2028',
-    'MsQuic v2.6.4',
+    'MsQuic v2.6.5',
     'libdatachannel',
     'v0.25.0',
-    'SIPSorcery `10.0.21`',
+    'SIPSorcery `10.0.22`',
     'Rust 2021 edition',
     'verify-windows-stack-freshness.ps1',
     '-EvidencePath <json>',
@@ -238,7 +238,7 @@ foreach ($agentSignal in @(
     'WinUI 3 + .NET 10',
     'net10.0-windows10.0.22621.0',
     'TargetPlatformMinVersion `10.0.19041.0`',
-    'Windows App SDK `2.7.0`',
+    'Windows App SDK `2.7.2`',
     'Windows SDK BuildTools `10.0.28000.3231`',
     'QRCoder `1.9.0`',
     '-EvidencePath <json>',
@@ -253,7 +253,7 @@ if ($CheckOnline) {
     Assert-True -Condition ($dotnet10."channel-version" -eq "10.0") -Message ".NET release metadata channel mismatch."
     Assert-True -Condition ($dotnet10."support-phase" -eq "active") -Message ".NET 10 must remain active."
     Assert-True -Condition ($dotnet10."eol-date" -eq "2028-11-14") -Message ".NET 10 EOL date changed: $($dotnet10.'eol-date')"
-    Assert-True -Condition ($dotnet10."latest-runtime" -eq "10.0.15") -Message ".NET 10 latest runtime changed: $($dotnet10.'latest-runtime')"
+    Assert-True -Condition ($dotnet10."latest-runtime" -eq "10.0.16") -Message ".NET 10 latest runtime changed: $($dotnet10.'latest-runtime')"
     Assert-True -Condition ($dotnet10."latest-sdk" -eq [string]$globalJson.sdk.version) -Message ".NET 10 SDK pin is stale: project=$($globalJson.sdk.version) latest=$($dotnet10.'latest-sdk')"
 
     $latestWindowsAppSdk = Get-LatestStableNuGetVersion -PackageId "Microsoft.WindowsAppSDK"
@@ -311,7 +311,7 @@ if ($CheckOnline) {
     Assert-True -Condition (-not [bool]$setupDotnetLatest.prerelease) -Message "actions/setup-dotnet latest release must not be a prerelease."
 
     $msquicLatest = Invoke-RestMethod -Uri $sourceUris.msQuicLatestRelease
-    Assert-True -Condition ($msquicLatest.tag_name -eq "v2.6.4") -Message "MsQuic latest stable changed: $($msquicLatest.tag_name)"
+    Assert-True -Condition ($msquicLatest.tag_name -eq "v2.6.5") -Message "MsQuic latest stable changed: $($msquicLatest.tag_name)"
     Assert-True -Condition (-not [bool]$msquicLatest.prerelease) -Message "MsQuic latest release must not be a prerelease."
 
     $libdatachannelLatest = Invoke-RestMethod -Uri $sourceUris.libdatachannelLatestRelease
@@ -397,15 +397,15 @@ if (-not [string]::IsNullOrWhiteSpace($EvidencePath)) {
             dependencies = $cargoVersions
         }
         approvedVersions = [ordered]@{
-            dotnetLatestRuntime = "10.0.15"
-            dotnetLatestSdk = "10.0.404"
+            dotnetLatestRuntime = "10.0.16"
+            dotnetLatestSdk = "10.0.405"
             dotnetEolDate = "2028-11-14"
             rustStable = "1.100.1"
             cargoLlvmCov = "0.9.4"
             checkout = "v7.0.1"
             setupDotnet = "v6.1.0"
-            sipsorcery = "10.0.21"
-            msquic = "v2.6.4"
+            sipsorcery = "10.0.22"
+            msquic = "v2.6.5"
             libdatachannel = "v0.25.0"
         }
         sourceUris = $sourceUris
