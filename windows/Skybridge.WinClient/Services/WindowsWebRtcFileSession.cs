@@ -41,6 +41,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     private int _receivedHeartbeats, _receivedFileFrames;
     private readonly WindowsWebRtcIncomingFiles? _incoming;
     private readonly WindowsWebRtcPairing _pairing;
+    private readonly LanKemPublicKey[] _localJoinKeys;
     internal Task<RemoteControlPairingMaterial> PairingApproved => _pairing.Approved;
     private bool _disposed;
     private sealed record Pending(string Id, string Op, int? Index,
@@ -48,7 +49,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
 
     internal WindowsWebRtcFileSession(LiveWebRtcProductControlContext context, WebRtcAppSecureSessionKeys keys,
         RemoteControlPairingMaterial local, RemoteControlPairingMaterial paired, WebRtcPairingPolicy policy, ushort establishedSuite,
-        WindowsWebRtcReceiveOptions? receive = null, Action<Action>? authorizeCommit = null)
+        CurrentPathWebRtcSignalingPayload localJoin, WindowsWebRtcReceiveOptions? receive = null, Action<Action>? authorizeCommit = null)
     {
         if (context.SecureSessionState != WebRtcProductControlSecureSessionState.Established ||
             context.SessionIncarnation is not { } owner || context.PeerPublicKeyFingerprint != paired.ProtocolPublicKeyFingerprint ||
@@ -57,6 +58,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         owner.RequireValid();
         _owner = owner;
         _local = local; _peer = paired; _keys = keys; _plane = context.ControlPlane; _token = _lifetime.Token;
+        _localJoinKeys = WindowsWebRtcPairing.PairingKeysFromJoin(local, localJoin);
         _pairing = new(paired, keys.TranscriptHash, policy, establishedSuite);
         _incoming = receive is null ? null : new(PairingApproved, receive,
             (response, token) => SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(response), token),
@@ -101,9 +103,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     }
     private async Task HeartbeatAsync(CancellationToken token)
     {
-        var kem = new List<LanKemPublicKey> { new(0x0101, _local.MlKem768PublicKey.ToArray()) };
-        if (_local.HasQPeriaptKey) kem.Add(new(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound, _local.QPeriaptPublicKey.ToArray()));
-        var identity = new LanProductIdentity(_local.DeviceId, kem.ToArray(),
+        var identity = new LanProductIdentity(_local.DeviceId, _localJoinKeys,
             LanProductControlMessages.Timestamp(DateTimeOffset.UtcNow), [new(_local.ProtocolSigningAlgorithm, _local.ProtocolPublicKey.ToArray())],
             DeviceName: _local.DeviceName, Platform: "Windows", OsVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
             Capabilities: _incoming is null ? [WindowsWebRtcPairing.Capability] : [WindowsWebRtcPairing.Capability, "file_transfer"]);

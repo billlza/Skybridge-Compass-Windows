@@ -16,6 +16,7 @@ namespace Skybridge.WinClient.Services;
 public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSignalingPayload? localJoin = null,
     Action<string>? stage = null, string? publishedAnswererBinding = null)
 {
+    internal CurrentPathWebSocketSignalingClient.BoundPeer? BoundPeer { get; init; }
     internal const string ChangedDescription = "Peer changed its session description during ICE establishment.";
     internal const string OppositeDescription = "Peer sent the opposite description type during ICE establishment.";
 
@@ -186,17 +187,25 @@ public sealed class CurrentPathWebRtcHelperSignalingBridge(CurrentPathWebRtcSign
         var relayedCandidates = 0;
         while (!readyTask.IsCompleted)
         {
-            using var receiveCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var receiveTask = signalingClient.ReceiveNextAsync(receiveCancellation.Token);
-            var completedTask = await Task.WhenAny(readyTask, receiveTask).ConfigureAwait(false);
-            if (completedTask == readyTask)
+            CurrentPathSignalingInboundMessage inbound;
+            if (BoundPeer is { } peer)
             {
-                receiveCancellation.Cancel();
-                await ObserveReceiveAfterReadyAsync(receiveTask, receiveCancellation.Token).ConfigureAwait(false);
-                break;
+                var signal = await peer.ReadUntilAsync(signalingClient, readyTask, cancellationToken).ConfigureAwait(false);
+                if (signal is null) break;
+                inbound = signal;
             }
-
-            var inbound = await receiveTask.ConfigureAwait(false);
+            else
+            {
+                using var receiveCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var receiveTask = signalingClient.ReceiveNextAsync(receiveCancellation.Token);
+                if (await Task.WhenAny(readyTask, receiveTask).ConfigureAwait(false) == readyTask)
+                {
+                    receiveCancellation.Cancel();
+                    await ObserveReceiveAfterReadyAsync(receiveTask, receiveCancellation.Token).ConfigureAwait(false);
+                    break;
+                }
+                inbound = await receiveTask.ConfigureAwait(false);
+            }
             if (inbound.Kind == CurrentPathSignalingInboundMessageKind.ServerFrame)
             {
                 continue;

@@ -11,6 +11,65 @@ internal static class CurrentPathDescriptionReplayTests
     private const string Candidate = "candidate:1 1 udp 2122260223 192.0.2.8 5000 typ host";
     private const string NextCandidate = "candidate:2 1 udp 2122260222 192.0.2.9 5001 typ host";
 
+    internal static async Task DirectedDepartureAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var frames = new OrderedFrames();
+        string Bound(string id) => JsonSerializer.Serialize(new { type = "bound", sessionId = Room, role = "initiator", clientId = id });
+        frames.Add(Bound("first"));
+        await using var ws = new CurrentPathWebSocketSignalingClient(frames, new(
+            "https://signaling.example", "/ws", Room, "fixture", Local, "1.0.2", "1"));
+        await ws.ConnectAndBindAsync(deadline.Token);
+        await using var route = new CurrentPathWebSocketSignalingClient.BoundPeer(ws, Room, Local, Peer);
+        var path = Directory.CreateTempSubdirectory("skybridge-departure-");
+        try
+        {
+            var remote = Path.Combine(path.FullName, "remote.json");
+            WebRtcSignalDocument.Write(remote, "answer", Sdp, []);
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var bridge = new CurrentPathWebRtcHelperSignalingBridge { BoundPeer = route };
+            var ice = bridge.RelayRemoteIceCandidatesUntilAsync(ws,
+                new(Room, Local, Peer, Path.Combine(path.FullName, "local.json"), remote), "answer", ready.Task, deadline.Token);
+            await frames.WaitingForNextFrame.Task.WaitAsync(deadline.Token);
+            ready.SetResult();
+            await ice;
+            void Leave(string from, string? to) => frames.Add(CurrentPathSignalingFrameCodec.EncodeEnvelope(
+                new(Room, from, to, CurrentPathWebRtcSignalingMessageType.Leave)));
+            Leave("unrelated-peer-0001", Local);
+            Leave(Peer, "another-recipient");
+            Leave(Peer, null);
+            var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var watch = route.WatchAsync(stop.Task, deadline.Token);
+            if (watch.IsCompleted) throw new Exception("An undirected or unrelated departure ended the active session.");
+            Leave(Peer, Local);
+            if (await watch != CurrentPathWebSocketSignalingClient.WatchResult.PeerLeft || frames.CancelledReads != 0)
+                throw new Exception("ICE readiness cancelled or lost the directed departure.");
+        }
+        finally { path.Delete(recursive: true); }
+
+        await using var outgoing = new CurrentPathWebSocketSignalingClient.BoundPeer(ws, Room, Local, Peer);
+        int polls = 0;
+        var result = await outgoing.LeaveAsync(() => ++polls < 3);
+        if (result != CurrentPathWebSocketSignalingClient.Departure.PeerClosed || polls != 3 ||
+            !frames.Outbound.SequenceEqual(new[] { ("leave", Peer) }))
+            throw new Exception("Disconnect must notify exactly the bound peer and wait for channel closure.");
+        if (await outgoing.LeaveAsync(() => false) != CurrentPathWebSocketSignalingClient.Departure.Unavailable)
+            throw new Exception("A retired route sent twice.");
+
+        await using var stale = new CurrentPathWebSocketSignalingClient.BoundPeer(ws, Room, Local, Peer);
+        await ws.CloseAsync(deadline.Token);
+        frames.Add(Bound("replacement"));
+        await ws.ConnectAndBindAsync(deadline.Token);
+        if (await stale.LeaveAsync(() => false) != CurrentPathWebSocketSignalingClient.Departure.Unavailable ||
+            frames.Outbound.Count != 1) throw new Exception("An old owner used the replacement socket.");
+        await using var silent = new CurrentPathWebSocketSignalingClient.BoundPeer(ws, Room, Local, Peer);
+        if (await silent.LeaveAsync(() => true).WaitAsync(deadline.Token) != CurrentPathWebSocketSignalingClient.Departure.Deadline)
+            throw new Exception("An unresponsive peer was credited with closing the channel.");
+        await using var noChannel = new CurrentPathWebSocketSignalingClient.BoundPeer(ws, Room, Local, Peer);
+        if (await noChannel.LeaveAsync(() => false) != CurrentPathWebSocketSignalingClient.Departure.NoChannel)
+            throw new Exception("A missing channel was credited as a peer acknowledgment.");
+    }
+
     internal static async Task AnswererPublishesOneJoinPerBinding()
     {
         foreach (bool alreadyPublished in new[] { false, true })
@@ -146,6 +205,7 @@ internal static class CurrentPathDescriptionReplayTests
         private readonly Channel<CurrentPathWebSocketReceiveResult> _frames = Channel.CreateUnbounded<CurrentPathWebSocketReceiveResult>();
         internal TaskCompletionSource WaitingForNextFrame { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal List<(string, string)> Outbound { get; } = [];
+        internal int CancelledReads { get; private set; }
         internal void Add(string text)
         {
             if (!_frames.Writer.TryWrite(CurrentPathWebSocketReceiveResult.TextMessage(text))) throw new InvalidOperationException();
@@ -164,7 +224,12 @@ internal static class CurrentPathDescriptionReplayTests
         {
             if (_frames.Reader.TryRead(out var message)) return Task.FromResult(message);
             WaitingForNextFrame.TrySetResult();
-            return _frames.Reader.ReadAsync(token).AsTask();
+            return ReceivePendingAsync(token);
+        }
+        private async Task<CurrentPathWebSocketReceiveResult> ReceivePendingAsync(CancellationToken token)
+        {
+            try { return await _frames.Reader.ReadAsync(token); }
+            catch (OperationCanceledException) { CancelledReads++; throw; }
         }
         public Task CloseAsync(CancellationToken token) => Task.CompletedTask;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

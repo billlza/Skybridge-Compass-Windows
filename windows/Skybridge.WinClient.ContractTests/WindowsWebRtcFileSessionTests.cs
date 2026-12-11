@@ -16,6 +16,7 @@ internal static class WindowsWebRtcFileSessionTests
     [
         ("bundled Apple-style video and data answer keeps valid RTX and removes RTX for an unnegotiated format", WebRtcMediaAnswerTests.InactiveBundledVideo),
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
+        ("WebRTC preserves the bound ICE reader and directs disconnect only to the original room and peer", CurrentPathDescriptionReplayTests.DirectedDepartureAsync),
         ("a signed iPad issuer can deliver its exact JOIN receipt challenge", AppleIssuerChallenge),
         ("An identical authenticated-room description preserves later ICE and rejects changed SDP, room or peer", CurrentPathDescriptionReplayTests.RunAsync),
         ("Mac candidate-enriched offer and answer preserve the accepted description and bound ICE generation", CurrentPathDescriptionReplayTests.EnrichedReplayAsync),
@@ -407,8 +408,8 @@ internal static class WindowsWebRtcFileSessionTests
             {
                 rightCode = code; userReady.TrySetResult(); await compare.Task.WaitAsync(ct); return WebRtcComparison.AllowOnce;
             }, (_, _) => throw new Exception("Allow once wrote persistent trust."));
-            await using var left = new WindowsWebRtcFileSession(ownerA, ka, alice, bob, leftPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, Receive(dirA, bob.DeviceId));
-            await using var right = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, rightPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, Receive(dirB, alice.DeviceId));
+            await using var left = new WindowsWebRtcFileSession(ownerA, ka, alice, bob, leftPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice), Receive(dirA, bob.DeviceId));
+            await using var right = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, rightPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), Receive(dirB, alice.DeviceId));
             var loopA = left.RunAsync(token); var loopB = right.RunAsync(token);
             try
             {
@@ -564,8 +565,8 @@ internal static class WindowsWebRtcFileSessionTests
                 Require(lastTranscript != transcript && ka.TranscriptHash.Span.SequenceEqual(kb.TranscriptHash.Span),
                     "Each pairing must bind the new, mutually signed handshake.");
                 lastTranscript = transcript;
-                await using var first = new WindowsWebRtcFileSession(owners[0], ka, a, b, Policy(left, b, false), suiteA);
-                await using var second = new WindowsWebRtcFileSession(owners[1], kb, b, a, Policy(right, a, reject), suiteB);
+                await using var first = new WindowsWebRtcFileSession(owners[0], ka, a, b, Policy(left, b, false), suiteA, WindowsWebRtcPairing.JoinPayload(a));
+                await using var second = new WindowsWebRtcFileSession(owners[1], kb, b, a, Policy(right, a, reject), suiteB, WindowsWebRtcPairing.JoinPayload(b));
                 var loops = Task.WhenAll(first.RunAsync(token), second.RunAsync(token));
                 try
                 {
@@ -733,7 +734,7 @@ internal static class WindowsWebRtcFileSessionTests
                 Interlocked.Increment(ref prompts); return Task.FromResult(true);
             }, _ => { }, (_, _, error) => receiveError = error);
             await using var receiver = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, policy,
-                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, receive);
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), receive);
             a.MessageReceived += frame => {
                 var packet = WebRtcControlChannelCodec.DecryptAppPayload(frame, ka, Enum.GetValues<WebRtcAppSecurePacketType>());
                 try
@@ -811,7 +812,7 @@ internal static class WindowsWebRtcFileSessionTests
         var policy = new WebRtcPairingPolicy(false, false, (_, _, ct) => { displayed.SetResult(); return choice.Task.WaitAsync(ct); },
             (_, _) => throw new Exception("Session-only consent was stored."));
         await using var session = new WindowsWebRtcFileSession(owner, localKeys, local, peer, policy,
-            WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65);
+            WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(local));
         var run = session.RunAsync(token);
         try
         {
@@ -974,6 +975,9 @@ internal static class WindowsWebRtcFileSessionTests
             WindowsWebRtcPairing.Material(known.DeviceId, known.DeviceName, known.ProtocolPublicKey.ToArray(), keys, "iOS", "26.1");
         var admitted = Import(q);
         Require(admitted.HasQPeriaptKey && admitted.MlKem768PublicKey.IsEmpty, "A strict JOIN must retain only the actual Q key.");
+        var qJoin = WindowsWebRtcPairing.JoinPayload(admitted, receiveJoinChallenge: true);
+        Require(qJoin.KemPublicKeys is [var only] && only.SuiteWireId == qSuite && only.PublicKey.SequenceEqual(q.PublicKey),
+            "A local Q-only JOIN must advertise the Q key without an empty ML-KEM entry.");
         var identity = new LanProductIdentity(known.DeviceId, [q], 0, [new("ML-DSA-65", known.ProtocolPublicKey.ToArray())],
             Platform: "iOS", OsVersion: "26.1", Capabilities: [WindowsWebRtcPairing.Capability]);
         var policy = new WebRtcPairingPolicy(false, false, (_, _, _) => Task.FromResult(WebRtcComparison.AllowOnce),
@@ -988,6 +992,28 @@ internal static class WindowsWebRtcFileSessionTests
         session.ReceiveIdentity(identity);
         Require(!session.Approved.IsCompleted, "A validated Q key cannot replace the bilateral operator comparison.");
         var ml = new LanKemPublicKey(0x0101, new byte[1184]);
+        var onlyQ = WindowsWebRtcPairing.PairingKeysFromJoin(admitted, qJoin);
+        Require(onlyQ.Length == 1 && onlyQ[0].SuiteWireId == qSuite && onlyQ[0].PublicKey.SequenceEqual(q.PublicKey),
+            "The encrypted Q-only identity must echo the local JOIN.");
+        var dual = Import(ml, q);
+        var encoded = JsonSerializer.SerializeToUtf8Bytes(WindowsWebRtcPairing.JoinPayload(dual));
+        var decoded = JsonSerializer.Deserialize<CurrentPathWebRtcSignalingPayload>(encoded) ?? throw new InvalidDataException();
+        var sent = decoded.KemPublicKeys ?? throw new InvalidDataException();
+        var echo = WindowsWebRtcPairing.PairingKeysFromJoin(dual, decoded);
+        Require(sent.Count == 2 && sent[0].SuiteWireId == qSuite && sent[1].SuiteWireId == ml.SuiteWireId &&
+            echo.Length == sent.Count && echo.Zip(sent).All(pair => pair.First.SuiteWireId == pair.Second.SuiteWireId &&
+                pair.First.PublicKey.SequenceEqual(pair.Second.PublicKey)), "Pairing must echo the canonical serialized JOIN in order.");
+        CurrentPathWebRtcSignalingPayload Changed(params CurrentPathBootstrapKemPublicKey[] inventory) =>
+            new(protocolSigningAlgorithm: dual.ProtocolSigningAlgorithm, protocolPublicKeyFingerprint: dual.ProtocolPublicKeyFingerprint,
+                protocolPublicKeyBytes: dual.ProtocolPublicKey.ToArray(), kemPublicKeys: inventory);
+        MustReject(() => WindowsWebRtcPairing.PairingKeysFromJoin(dual, Changed()));
+        MustReject(() => WindowsWebRtcPairing.PairingKeysFromJoin(dual, Changed(sent[1], sent[0])));
+        MustReject(() => WindowsWebRtcPairing.PairingKeysFromJoin(dual, Changed(sent[0], sent[0])));
+        MustReject(() => WindowsWebRtcPairing.PairingKeysFromJoin(dual, qJoin));
+        MustReject(() => WindowsWebRtcPairing.PairingKeysFromJoin(known, decoded));
+        sent[0].PublicKey[0] ^= 1;
+        Require(echo[0].PublicKey.SequenceEqual(q.PublicKey), "A later JOIN mutation changed an established identity.");
+        MustReject(() => WindowsWebRtcPairing.PairingKeysFromJoin(dual, decoded));
         var other = new LanKemPublicKey(qSuite, Enumerable.Repeat((byte)42, QPeriaptKeyEncoding.PublicLength).ToArray());
         MustReject(() => Session().ReceiveIdentity(identity with { KemPublicKeys = [other] }));
         MustReject(() => Session().ReceiveIdentity(identity with { KemPublicKeys = [ml] }));

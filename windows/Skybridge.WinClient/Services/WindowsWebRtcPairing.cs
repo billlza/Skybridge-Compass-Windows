@@ -64,12 +64,33 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
     }
     internal static CurrentPathWebRtcSignalingPayload JoinPayload(RemoteControlPairingMaterial local, bool receiveJoinChallenge = false)
     {
-        var kem = new List<CurrentPathBootstrapKemPublicKey> { new(0x0101, local.MlKem768PublicKey.ToArray()) };
-        if (local.HasQPeriaptKey) kem.Add(new(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound, local.QPeriaptPublicKey.ToArray()));
+        local.RequireInitiatorKem();
+        var kem = local.ExportKemKeys().Select(key => new CurrentPathBootstrapKemPublicKey(key.Suite, key.PublicKey)).ToArray();
         return new(protocolSigningAlgorithm: local.ProtocolSigningAlgorithm, protocolPublicKeyFingerprint: local.ProtocolPublicKeyFingerprint,
             protocolPublicKeyBytes: local.ProtocolPublicKey.ToArray(), kemPublicKeys: kem,
             platform: "Windows", osVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
             joinReceiptVersion: receiveJoinChallenge ? (byte)1 : null);
+    }
+
+    // Bind the encrypted identity to the exact JOIN this room sent, including its ordering.
+    internal static LanKemPublicKey[] PairingKeysFromJoin(RemoteControlPairingMaterial local, CurrentPathWebRtcSignalingPayload join)
+    {
+        var expected = local.ExportKemKeys();
+        if (join.ProtocolSigningAlgorithm != local.ProtocolSigningAlgorithm ||
+            join.ProtocolPublicKeyFingerprint != local.ProtocolPublicKeyFingerprint ||
+            !join.ProtocolPublicKeyBytes.AsSpan().SequenceEqual(local.ProtocolPublicKey.Span) ||
+            join.KemPublicKeys is not { Count: > 0 } keys || keys.Count != expected.Count)
+            throw new InvalidDataException("The local WebRTC JOIN does not match the session identity.");
+
+        var result = new LanKemPublicKey[keys.Count];
+        for (int i = 0; i < keys.Count; i++)
+        {
+            var key = new LanKemPublicKey(keys[i].SuiteWireId, keys[i].PublicKey.ToArray());
+            if (key.SuiteWireId != expected[i].Suite || !key.PublicKey.AsSpan().SequenceEqual(expected[i].PublicKey))
+                throw new InvalidDataException("The local WebRTC JOIN has a changed or unordered KEM inventory.");
+            result[i] = key;
+        }
+        return result;
     }
 
     internal static RemoteControlPairingMaterial Material(string id, string name, byte[] signer, IEnumerable<LanKemPublicKey> keys,

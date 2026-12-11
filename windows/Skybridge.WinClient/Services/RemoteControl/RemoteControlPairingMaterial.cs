@@ -140,15 +140,15 @@ public sealed class RemoteControlPairingMaterial
         HasSameProtocolIdentity(other) && _kemPublicKey.AsSpan().SequenceEqual(other._kemPublicKey) &&
         _qPublicKey.AsSpan().SequenceEqual(other._qPublicKey);
 
-    private IReadOnlyList<KemKey> ExportKemKeys()
+    internal IReadOnlyList<KemKey> ExportKemKeys()
     {
         var result = new List<KemKey>(2);
-        if (HasQPeriaptKey) { result.Add(new(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound, _qPublicKey)); }
-        if (_kemPublicKey.Length != 0) { result.Add(new(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, _kemPublicKey)); }
+        if (HasQPeriaptKey) { result.Add(new(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound, _qPublicKey.ToArray())); }
+        if (_kemPublicKey.Length != 0) { result.Add(new(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, _kemPublicKey.ToArray())); }
         return result;
     }
 
-    private sealed record KemKey([property: JsonPropertyName("suiteWireId")] ushort Suite,
+    internal sealed record KemKey([property: JsonPropertyName("suiteWireId")] ushort Suite,
         [property: JsonPropertyName("publicKey")] byte[] PublicKey);
 
     private static string RequireString(JsonElement element, string name)

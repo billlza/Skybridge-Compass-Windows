@@ -209,15 +209,20 @@ internal sealed class WindowsLiveConnectionCodes(
                 if (!turn.Covers(TimeSpan.FromSeconds(30)))
                     throw new InvalidDataException("The relay lease cannot cover connection setup.");
                 signaling.HandoffReceived(peer.Early);
+                await using var route = new CurrentPathWebSocketSignalingClient.BoundPeer(signaling, room, local.DeviceId, remoteId);
                 Enter("starting the data channel");
                 var connector = new CurrentPathWebRtcProductControlSessionConnector(
                     new WebRtcHelperLaunchClient(new(helperPath, directory, iceServersCsv: "stun:stun.l.google.com:19302",
                         launchTimeout: TimeSpan.FromSeconds(30), iceCredentialsJson: turn.IceConfiguration)), signaling,
-                    new CurrentPathWebRtcHelperSignalingBridge(localJoin, Enter, publishedAnswererBinding: hosting ? null : ws.BoundClientId),
+                    new CurrentPathWebRtcHelperSignalingBridge(localJoin, Enter, publishedAnswererBinding: hosting ? null : ws.BoundClientId) { BoundPeer = route },
                     new(room, local.DeviceId, remoteId, fingerprint, CurrentPathProtocolSigningAlgorithm.MLDsa65,
                         TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30)));
                 await using var transport = new WebRtcProductControlTransportProvider(connector, new(!hosting, 0, 15_000, useProductFraming: true));
-                var context = await transport.PrepareAsync(adapter, sessionToken).ConfigureAwait(false);
+                // Setup remains cancellable. After authentication the retired helper must
+                // stay alive just long enough for the remote end to close its channel.
+                using var planeLifetime = new CancellationTokenSource();
+                using var setupLink = sessionToken.Register(planeLifetime.Cancel);
+                var context = await transport.PrepareAsync(adapter, planeLifetime.Token).ConfigureAwait(false);
                 var store = new WebRtcProductSecureSessionStore();
                 using var crypto = hosting ? identity.CreateWebRtcInitiator(paired) : identity.CreateCryptoProvider();
                 var handshake = new WebRtcProductHandshakeDriver(crypto, store, new(TimeSpan.FromSeconds(15)));
@@ -227,8 +232,7 @@ internal sealed class WindowsLiveConnectionCodes(
                 try
                 {
                     sessionToken.ThrowIfCancellationRequested();
-                    // The helper pump was established under the bounded setup token; disarm its deadline
-                    // once FIN1 succeeded. Parent cancellation remains bound to the real room lifetime.
+                    setupLink.Dispose();
                     (hosting ? connecting : setup).CancelAfter(Timeout.InfiniteTimeSpan);
                     var trust = identity.FindWebRtcIdentity(remoteId, fingerprint);
                     using var keys = store.RequireEstablishedKeys(established, out var establishedSuite);
@@ -244,13 +248,17 @@ internal sealed class WindowsLiveConnectionCodes(
                     }
                     var policy = new WebRtcPairingPolicy(trust.Compared != null, trust.PreviouslyTrusted != null, compare,
                         (verifiedPeer, ct) => CommitFile(() => identity.RememberComparedWebRtcPeer(verifiedPeer, ct)));
-                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, receive, CommitFile);
+                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, localJoin, receive, CommitFile);
                     using var running = CancellationTokenSource.CreateLinkedTokenSource(token);
                     var lifetime = secure.RunAsync(running.Token);
                     try
                     {
                         Enter("six-digit confirmation");
-                        if (await Task.WhenAny(secure.PairingApproved, lifetime).WaitAsync(token).ConfigureAwait(false) == lifetime)
+                        var comparison = Task.WhenAny(secure.PairingApproved, lifetime);
+                        var beforeApproval = await route.WatchAsync(comparison, token).ConfigureAwait(false);
+                        if (beforeApproval == CurrentPathWebSocketSignalingClient.WatchResult.PeerLeft)
+                            throw new EndOfStreamException("The peer left during six-digit comparison.");
+                        if (await comparison.WaitAsync(token).ConfigureAwait(false) == lifetime)
                         {
                             await lifetime.ConfigureAwait(false);
                             throw new IOException("The authenticated control channel ended before six-digit comparison.");
@@ -268,11 +276,26 @@ internal sealed class WindowsLiveConnectionCodes(
                         op.Started.TrySetResult(new(DateTimeOffset.UtcNow, status, null, []));
                         Changed?.Invoke(op, status, true);
                         Enter("file transfer");
+                        var outcome = beforeApproval == CurrentPathWebSocketSignalingClient.WatchResult.Unavailable
+                            ? beforeApproval : await route.WatchAsync(lifetime, token).ConfigureAwait(false);
+                        if (outcome == CurrentPathWebSocketSignalingClient.WatchResult.PeerLeft)
+                        {
+                            lock (_gate) { if (ReferenceEquals(_current, op)) _fileSession = null; }
+                            if (IsCurrent(op)) Changed?.Invoke(op, "The remote device disconnected.", true);
+                            return;
+                        }
+                        if (outcome == CurrentPathWebSocketSignalingClient.WatchResult.Unavailable)
+                            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "WebRTC", "Signaling closed. Peer liveness now depends on the authenticated channel.");
                         await lifetime.ConfigureAwait(false);
                     }
                     finally
                     {
                         running.Cancel();
+                        if (token.IsCancellationRequested)
+                        {
+                            var departure = await route.LeaveAsync(() => established.ControlPlane.IsConnected).ConfigureAwait(false);
+                            WindowsRuntimeLog.Write(WindowsLogLevel.Info, "WebRTC", $"Directed departure result={departure}");
+                        }
                         try { await lifetime.ConfigureAwait(false); } catch (OperationCanceledException) when (running.IsCancellationRequested) { }
                     }
                 }

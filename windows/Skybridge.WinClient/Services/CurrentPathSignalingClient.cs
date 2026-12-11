@@ -1943,10 +1943,105 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
 
     public event Action<CurrentPathSignalingLifecycleEvent>? LifecycleChanged;
 
+    internal enum Departure { PeerClosed, NoChannel, Unavailable, Deadline }
+    internal enum WatchResult { PeerLeft, SessionEnded, Unavailable }
+
+    // One reader owns this socket from the last trickled ICE candidate through
+    // departure. Cancelling a ClientWebSocket read would abort both directions.
+    internal sealed class BoundPeer : IAsyncDisposable
+    {
+        private readonly CurrentPathWebSocketSignalingClient _client;
+        private readonly int _binding;
+        private readonly CurrentPathWebRtcSignalingEnvelope _leave;
+        private readonly CancellationTokenSource _stop = new();
+        private Task<CurrentPathSignalingInboundMessage>? _pending;
+        private int _retired;
+
+        internal BoundPeer(CurrentPathWebSocketSignalingClient client, string room, string local, string peer)
+        {
+            if (!client.IsBound || room != client._options.SessionId || local != client._options.LocalDeviceId ||
+                string.IsNullOrWhiteSpace(peer) || peer != CurrentPathProtocolIdentityBinding.NormalizeDeviceId(peer) ||
+                string.Equals(local, peer, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("A directed departure requires the original bound room and a distinct peer.");
+            _client = client;
+            _binding = client._generation;
+            _leave = new(room, local, peer, CurrentPathWebRtcSignalingMessageType.Leave);
+        }
+
+        private bool IsCurrent => _binding == _client._generation && _client.IsBound && !_stop.IsCancellationRequested;
+
+        internal async Task<CurrentPathSignalingInboundMessage?> ReadUntilAsync(
+            CurrentPathWebSocketSignalingClient owner, Task completed, CancellationToken token)
+        {
+            if (!ReferenceEquals(owner, _client) || !IsCurrent)
+                throw new InvalidOperationException("The original WebRTC signaling binding is no longer available.");
+            token.ThrowIfCancellationRequested();
+            var read = _pending ??= _client.ReceiveNextAsync(_stop.Token);
+            if (await Task.WhenAny(read, completed).WaitAsync(token).ConfigureAwait(false) != read)
+                return null; // The next phase consumes this same read, even if a LEAVE arrives in between.
+            _pending = null;
+            return await read.ConfigureAwait(false);
+        }
+
+        internal async Task<WatchResult> WatchAsync(Task lifetime, CancellationToken token)
+        {
+            try
+            {
+                while (!lifetime.IsCompleted)
+                {
+                    if (!IsCurrent) return WatchResult.Unavailable;
+                    var inbound = await ReadUntilAsync(_client, lifetime, token).ConfigureAwait(false);
+                    if (inbound is null) break;
+                    if (IsCurrent && inbound.Envelope is { Type: CurrentPathWebRtcSignalingMessageType.Leave, Payload: null } signal &&
+                        signal.SessionId == _leave.SessionId && signal.From == _leave.To && signal.To == _leave.From)
+                        return WatchResult.PeerLeft;
+                }
+                return WatchResult.SessionEnded;
+            }
+            catch (Exception error) when (TransportEnded(error)) { return WatchResult.Unavailable; }
+        }
+
+        internal async Task<Departure> LeaveAsync(Func<bool> channelOpen)
+        {
+            if (Interlocked.Exchange(ref _retired, 1) != 0 || !IsCurrent) return Departure.Unavailable;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try
+            {
+                bool hadChannel = channelOpen();
+                await _client._gate.WaitAsync(deadline.Token).ConfigureAwait(false);
+                try
+                {
+                    if (!IsCurrent) return Departure.Unavailable;
+                    await _client.SendAsync(_leave, deadline.Token).ConfigureAwait(false);
+                }
+                finally { _client._gate.Release(); }
+                if (!hadChannel) return Departure.NoChannel;
+                while (channelOpen()) await Task.Delay(20, deadline.Token).ConfigureAwait(false);
+                return Departure.PeerClosed;
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested) { return Departure.Deadline; }
+            catch (Exception error) when (TransportEnded(error)) { return Departure.Unavailable; }
+        }
+
+        private static bool TransportEnded(Exception error) => error is WebSocketException or IOException or
+            ObjectDisposedException or CurrentPathWebSocketSignalingException { FailureClass: CurrentPathSignalingFailureClass.TransientNetwork };
+
+        public async ValueTask DisposeAsync()
+        {
+            _stop.Cancel();
+            try
+            {
+                if (_pending is not null) await _pending.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+            catch (Exception error) when (TransportEnded(error)) { return; }
+            finally { _stop.Dispose(); }
+        }
+    }
+
     public async Task ConnectAndBindAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var generation = checked(++_generation);
         try
         {
             if (IsBound)
@@ -1954,6 +2049,7 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
                 return;
             }
 
+            var generation = checked(++_generation);
             _handoff.Clear();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(_options.ConnectTimeout);

@@ -137,6 +137,9 @@ internal static class QPeriaptWindowsProductTests
             "Completed Q Finished exchanges produced different directional keys.");
         var messageA = WebRtcProductHandshakeCodec.DecodeMessageA(firstTransport.Sent[0]);
         var messageB = WebRtcProductHandshakeCodec.DecodeMessageB(secondTransport.Sent[0]);
+        QPeriaptProductContractTests.Require(messageA.Policy.RequirePqc && !messageA.Policy.AllowClassicFallback &&
+            messageA.Policy.MinimumTier == "qperiaptPQC",
+            "The signed, isolated ABI2 offer must bind the strict Q-Periapt tier used by the Mac.");
         QPeriaptProductContractTests.Require(messageA.SupportedSuiteWireIds.SequenceEqual(new ushort[] { 0x0012 }) && messageA.InitiatorContribution.IsEmpty &&
             messageB.ResponderShare.IsEmpty && messageA.KeyShares.Single().ShareBytes.Length == 1120,
             "Q must remain v1-single and must not advertise the 0x0102 forward-secret contribution.");
