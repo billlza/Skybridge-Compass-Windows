@@ -37,6 +37,7 @@ public sealed class SettingsEffectSinks
 
     /// <summary>showDeviceIcons → push into the DD card icon-chip visibility.</summary>
     public Action<bool>? SetShowDeviceIcons { get; init; }
+    public Action? RefreshDiscoveredPeerFilter { get; init; }
 
     /// <summary>Top-bar pill visibility (ip/location, speed, latency) → SetField bools the pills bind.</summary>
     public Action<bool, bool, bool>? SetTopBarPillVisibility { get; init; }
@@ -159,6 +160,9 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
                 break;
             case nameof(ShowDeviceIcons):
                 OnShowDeviceIconsChanged(ShowDeviceIcons);
+                break;
+            case nameof(ShowConnectableDevicesOnly):
+                _sinks.RefreshDiscoveredPeerFilter?.Invoke();
                 break;
             case nameof(ShowTopBarIPLocation):
             case nameof(ShowTopBarNetworkSpeed):

@@ -578,6 +578,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
                     ShowDeviceIconChips = value;
                     if (ResolveDeviceDisplayPrefs() is { } prefs) { prefs.ShowIcons = value; }
                 },
+                RefreshDiscoveredPeerFilter = _workspaceCountNotifier.DiscoveryFilterChanged,
                 // 顶部网络信息 — the three pill-visibility bools the top-bar pills bind to.
                 SetTopBarPillVisibility = (ip, speed, latency) =>
                 {
@@ -902,6 +903,9 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     public ObservableCollection<WorkspaceActionItemView> SessionControlActions { get; }
 
     public ObservableCollection<DiscoveredPeerView> DiscoveredPeers { get; }
+    public IReadOnlyList<DiscoveredPeerView> VisibleDiscoveredPeers =>
+        DiscoveredPeerView.ForDiscoveryList(DiscoveredPeers, Settings.ShowConnectableDevicesOnly);
+    public int VisibleDiscoveredPeerCount => VisibleDiscoveredPeers.Count;
 
     public ObservableCollection<DiscoveryBrowserFactView> DiscoveryBrowserFacts { get; }
 

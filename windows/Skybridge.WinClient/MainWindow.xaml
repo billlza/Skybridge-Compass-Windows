@@ -2245,23 +2245,23 @@
                                         <FontIcon Glyph="&#xE701;" FontSize="16" Foreground="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Center" />
                                         <TextBlock x:Uid="DiscoveryDiscoveredDevicesHeader" Grid.Column="1" Text="Discovered Devices" FontWeight="SemiBold" FontSize="15" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" VerticalAlignment="Center" />
                                         <Border Grid.Column="2" Style="{StaticResource BadgeSuccess}" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding DiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeSuccessBrush}" />
+                                            <TextBlock Text="{Binding VisibleDiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeSuccessBrush}" />
                                         </Border>
                                     </Grid>
                                     <!-- Populated rich list (Visible when count > 0) -->
                                     <ListView
-                                        ItemsSource="{Binding DiscoveredPeers}"
+                                        ItemsSource="{Binding VisibleDiscoveredPeers}"
                                         ItemTemplate="{StaticResource DiscoveredPeerItemTemplate}"
                                         MinHeight="86"
                                         SelectionMode="None"
-                                        Visibility="{Binding DiscoveredPeerCount, Converter={StaticResource CountToVisibilityConverter}}" />
+                                        Visibility="{Binding VisibleDiscoveredPeerCount, Converter={StaticResource CountToVisibilityConverter}}" />
                                     <!-- Honest empty state (Visible when count == 0) — Mac
                                          emptyStateView: large muted icon + title + message. -->
                                     <StackPanel
                                         Spacing="8"
                                         Padding="0,28"
                                         HorizontalAlignment="Center"
-                                        Visibility="{Binding DiscoveredPeerCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}">
+                                        Visibility="{Binding VisibleDiscoveredPeerCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}">
                                         <FontIcon Glyph="&#xE721;" FontSize="40" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                         <TextBlock x:Uid="DashboardDeviceDiscoveryEmptyTitle" Text="No Devices Found" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
                                         <TextBlock x:Uid="DiscoveryDiscoveredEmptySubtitle" Text="Start scanning to discover devices broadcasting on this network." FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="320" />
@@ -2285,7 +2285,7 @@
                                 <Border Grid.Column="1" Style="{StaticResource Badge}" VerticalAlignment="Center" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <FontIcon Glyph="&#xE772;" FontSize="12" Foreground="{StaticResource SkyBridgeAccentSecondaryBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding DiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding VisibleDiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Border>
                                 <ItemsControl

@@ -102,6 +102,23 @@ if (args.SequenceEqual(["--file-transfer-only"]))
     return;
 }
 
+VerifyDiscoveredPeerFilter();
+static void VerifyDiscoveredPeerFilter()
+{
+    var device = new DiscoveredPeer(CoreDiscoveryServiceKind.QuicPrimary, "id:test", "Test Mac", CorePeerPlatform.Apple,
+        "macOS", new string('1', 64), "tcp", "1", PeerCapabilities.Apple());
+    var observed = new DiscoveryBrowserPeerCandidate(device, "tcp", "discovered");
+    var endpoint = new DiscoveryPeerEndpoint("_skybridge-control._tcp", "peer.local", 1234, "peer", "resolved");
+    DiscoveredPeerView With(DiscoveryPeerRoutes routes) => DiscoveredPeerView.FromCandidate(observed with { Routes = routes });
+    var control = With(new(endpoint, null, null));
+    var viewer = With(new(null, null, endpoint));
+    DiscoveredPeerView[] rows = [With(DiscoveryPeerRoutes.Empty), control, With(new(null, endpoint, null)), viewer, control with { PublicKeyFingerprint = "" }];
+    AssertEqual(true, DiscoveredPeerView.ForDiscoveryList(rows, true).SequenceEqual([control,viewer]),
+        "only authenticated-capable control and viewer routes appear when filtering");
+    AssertEqual(true, ReferenceEquals(rows, DiscoveredPeerView.ForDiscoveryList(rows, false)),
+        "turning the discovery filter off must restore every original observation");
+}
+
 static async Task VerifyFileTransferWorkspaceAsync()
 {
     var defaults = WindowsNativeRuntimeDependencyFactory.CreateFromEnvironment();

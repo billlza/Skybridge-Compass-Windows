@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Input;
 using Skybridge.WinClient.Converters;
 using Skybridge.WinClient.Services;
@@ -478,6 +479,10 @@ public sealed record DiscoveredPeerView(
 {
     public DiscoveryBrowserPeerCandidate? Candidate { get; init; }
     public bool HasFileService => Candidate?.Routes.FileTransfer is not null && !string.IsNullOrEmpty(PublicKeyFingerprint);
+    private bool CanStartProductConnection => !string.IsNullOrWhiteSpace(DeviceId) && !string.IsNullOrWhiteSpace(PublicKeyFingerprint) &&
+        (Candidate?.Routes.Control is not null || Candidate?.Routes.RemoteDesktop is not null);
+    internal static IReadOnlyList<DiscoveredPeerView> ForDiscoveryList(IReadOnlyList<DiscoveredPeerView> observations, bool connectableOnly) =>
+        connectableOnly ? observations.Where(peer => peer.CanStartProductConnection).ToArray() : observations;
     public static DiscoveredPeerView FromCandidate(DiscoveryBrowserPeerCandidate candidate) =>
         new(
             candidate.Peer.DeviceId,

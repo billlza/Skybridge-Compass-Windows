@@ -13,7 +13,17 @@ internal sealed class WorkspaceCountNotifier
 
     public void DashboardMetricsChanged() => Notify(nameof(SessionViewModel.DashboardMetricCount));
 
-    public void DiscoveredPeersChanged() => Notify(nameof(SessionViewModel.DiscoveredPeerCount));
+    public void DiscoveredPeersChanged()
+    {
+        Notify(nameof(SessionViewModel.DiscoveredPeerCount));
+        DiscoveryFilterChanged();
+    }
+
+    public void DiscoveryFilterChanged()
+    {
+        Notify(nameof(SessionViewModel.VisibleDiscoveredPeers));
+        Notify(nameof(SessionViewModel.VisibleDiscoveredPeerCount));
+    }
 
     public void DiscoveryBrowserFactsChanged() => Notify(nameof(SessionViewModel.DiscoveryBrowserFactCount));
 
