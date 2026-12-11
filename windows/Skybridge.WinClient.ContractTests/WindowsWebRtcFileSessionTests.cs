@@ -24,6 +24,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("Android's signed WebRTC completion binds the transfer, chunks, receive key and saved bytes", SignedMobileCompletion),
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
+        ("Mac cloud directory accepts only the remembered Mac and its matching read-only reply", CloudDirectory),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
         ("the first authenticated offer waits for both comparisons and a successful trust commit", FirstOfferDuringPairingCommit),
         ("the iPad can compare before starting its heartbeat and a silent approved peer still expires", HumanComparisonBeforeHeartbeats),
@@ -503,6 +504,71 @@ internal static class WindowsWebRtcFileSessionTests
             }
             finally { sa.ClearAllForGlobalShutdown(); sb.ClearAllForGlobalShutdown(); }
         }
+    }
+
+    private static async Task CloudDirectory()
+    {
+        var peer = Peer("id:cloud-mac", "Office Mac", 8);
+        var transcript = new byte[32];
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        foreach (var (platform, advertised, choice, expected) in new[]
+        {
+            ("macOS", true, WebRtcComparison.Remember, true),
+            ("macOS", true, WebRtcComparison.AllowOnce, false),
+            ("macOS", false, WebRtcComparison.Remember, false),
+            ("iOS", true, WebRtcComparison.Remember, false)
+        })
+        {
+            var pairing = new WindowsWebRtcPairing(peer, transcript,
+                new(false, false, (_, _, _) => Task.FromResult(choice), (_, ct) => ct.ThrowIfCancellationRequested()));
+            string[] caps = advertised ? [WindowsWebRtcPairing.Capability, MacCloudDirectory.Capability] : [WindowsWebRtcPairing.Capability];
+            var identity = new LanProductIdentity(peer.DeviceId, [new(0x0101, peer.MlKem768PublicKey.ToArray())], 0,
+                [new("ML-DSA-65", peer.ProtocolPublicKey.ToArray())], Platform: platform, Capabilities: caps);
+            pairing.ReceiveIdentity(identity);
+            Require(!pairing.CanReadMacDirectory, "Advertising a directory before comparison granted access.");
+            pairing.ReceiveVote(JsonSerializer.SerializeToElement(new { pairingSASDecision = new {
+                version = 1, transcriptHashHex = Convert.ToHexStringLower(transcript), accepted = true
+            }}), 180);
+            await pairing.RunAsync((_, _) => Task.CompletedTask, deadline.Token);
+            Require(pairing.CanReadMacDirectory == expected, "Directory scope did not follow platform, capability, and durable consent.");
+        }
+
+        var directory = new MacCloudDirectory();
+        var issued = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Send(byte[] bytes, CancellationToken ct)
+        {
+            using var doc = JsonDocument.Parse(bytes);
+            Require(doc.RootElement.GetProperty("kind").GetString() == "skybridge.icloud-directory.request.v1", "Wrong directory request kind.");
+            issued.SetResult(doc.RootElement.GetProperty("requestId").GetGuid());
+            return Task.CompletedTask;
+        }
+        static JsonElement Reply(Guid requestId, string status, object[] devices) => JsonSerializer.SerializeToElement(
+            new { kind = MacCloudDirectory.ResponseKind, requestId, status, devices });
+        object row = new { name = "Tablet", model = "iPad", online = true, lastSeenMs = 1700000000000L };
+        var read = directory.RequestAsync(Send, () => {}, deadline.Token);
+        var id = await issued.Task.WaitAsync(deadline.Token);
+        directory.Receive(Reply(Guid.NewGuid(), "shared", [row]), 200);
+        Require(!read.IsCompleted, "An unrelated directory response completed the request.");
+        directory.Receive(Reply(id, "shared", [row]), 200);
+        Require((await read).Devices.Single().Name == "Tablet", "Approved device missing from the read-only projection.");
+        foreach (var (status, rows) in new (string, object[])[]
+        {
+            ("declined", [row]), ("shared", [new { name = "Tablet", model = "iPad", online = true, lastSeenMs = 1, endpoint = "unexpected" }])
+        })
+        {
+            issued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var invalid = directory.RequestAsync(Send, () => {}, deadline.Token);
+            directory.Receive(Reply(await issued.Task.WaitAsync(deadline.Token), status, rows), 200);
+            try { await invalid; throw new Exception("Invalid directory response was presented."); }
+            catch (Exception error) when (error is JsonException or InvalidDataException) {}
+        }
+        issued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var owner = new CancellationTokenSource();
+        var stopped = directory.RequestAsync(Send, () => owner.Token.ThrowIfCancellationRequested(), owner.Token);
+        await issued.Task.WaitAsync(deadline.Token);
+        owner.Cancel();
+        try { await stopped; throw new Exception("Directory request survived its session."); }
+        catch (OperationCanceledException) when (owner.IsCancellationRequested) {}
     }
 
     private static async Task PairingBoundaries()

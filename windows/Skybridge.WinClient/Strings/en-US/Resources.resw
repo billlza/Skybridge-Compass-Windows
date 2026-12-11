@@ -1672,7 +1672,7 @@
     <comment>Cloud Link mode honest note title (Mac iCloud zero-config section).</comment>
   </data>
   <data name="DiscoveryCloudNoteBody.Text" xml:space="preserve">
-    <value>iCloud device sync is available on Apple devices. This Windows client connects over LAN scan, QR, or a connection code.</value>
+    <value>Connect to a Mac using a connection code and remember it. The Mac approves each request to share its device list.</value>
     <comment>Cloud Link mode honest note body (iCloud is Apple-only).</comment>
   </data>
   <data name="FileTransferTabTransfer.Text" xml:space="preserve">
@@ -2106,4 +2106,12 @@
   <data name="FileTransferClearHistory.Content" xml:space="preserve"><value>Clear history</value></data>
   <data name="FileTransferHistoryCleared" xml:space="preserve"><value>Transfer history cleared.</value></data>
   <data name="FileTransferHistoryUnavailable" xml:space="preserve"><value>Transfer history unavailable.</value></data>
+  <data name="MacDirectoryRequest.Content" xml:space="preserve"><value>Request from Mac</value></data>
+  <data name="MacDirectoryWaiting" xml:space="preserve"><value>Waiting for Mac approval…</value></data>
+  <data name="MacDirectoryDeclined" xml:space="preserve"><value>The Mac declined to share its device list.</value></data>
+  <data name="MacDirectoryBusy" xml:space="preserve"><value>The Mac is reviewing another request.</value></data>
+  <data name="MacDirectoryUnavailable" xml:space="preserve"><value>The Mac could not read its iCloud devices.</value></data>
+  <data name="MacDirectoryEmpty" xml:space="preserve"><value>The Mac shared an empty device list.</value></data>
+  <data name="MacDirectoryOnline" xml:space="preserve"><value>Online</value></data>
+  <data name="MacDirectoryOffline" xml:space="preserve"><value>Offline</value></data>
 </root>

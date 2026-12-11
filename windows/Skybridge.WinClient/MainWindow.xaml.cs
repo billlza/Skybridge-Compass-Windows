@@ -68,6 +68,7 @@ public sealed partial class MainWindow : Window
         _notifications = new WorkspaceNotificationCenter(ShowNotifications);
         ViewModel = new SessionViewModel(SessionViewModelDependencyFactory.CreateConfigured(_fileTransferWorkspace, _notifications, settings, ShowAppearanceMenu, _liveCodes.StartAsync));
         _liveCodes.Changed += OnCodeSessionChanged;
+        _liveCodes.DirectorySourceChanged += OnDirectorySourceChanged;
         _fileTransferWorkspace.Changed += OnFileTransferChanged;
         _fileTransferWorkspace.TransferCompleted += OnTerminalFileTransfer;
         _ = _fileTransferWorkspace.SetHistoryEnabledAsync(settings.KeepTransferHistory);
@@ -190,6 +191,7 @@ public sealed partial class MainWindow : Window
         ViewModel.DarkModeEffectRequested -= OnDarkModeEffectRequested;
         ViewModel.AccentColorEffectRequested -= OnAccentColorEffectRequested;
         _liveCodes.Changed -= OnCodeSessionChanged;
+        _liveCodes.DirectorySourceChanged -= OnDirectorySourceChanged;
         _fileTransferWorkspace.Changed -= OnFileTransferChanged;
         _fileTransferWorkspace.TransferCompleted -= OnTerminalFileTransfer;
         ViewModel.PropertyChanged -= OnFileTransferAccountChanged;

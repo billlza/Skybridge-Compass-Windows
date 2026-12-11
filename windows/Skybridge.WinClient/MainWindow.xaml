@@ -2167,11 +2167,7 @@
                                 </Grid>
                             </Border>
 
-                            <!-- ===================================================================
-                                 Cloud Link mode note — HONEST. iCloud zero-config device chaining is
-                                 an Apple-only (CloudKit) capability with no Windows data source, so
-                                 this tab carries an honest orientation note instead of a fabricated
-                                 device list. Visible only when the Cloud mode tab is selected. -->
+                            <!-- Read-only iCloud devices shared by the currently remembered Mac. -->
                             <Border Style="{StaticResource GlassCard}"
                                 BorderBrush="{StaticResource SkyBridgeNavQuantumBrush}"
                                 BorderThickness="1"
@@ -2186,7 +2182,12 @@
                                     <FontIcon Glyph="&#xE753;" FontSize="26" Foreground="{StaticResource SkyBridgeNavQuantumBrush}" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                         <TextBlock x:Uid="DiscoveryCloudNoteTitle" Text="iCloud Zero-Config" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-                                        <TextBlock x:Uid="DiscoveryCloudNoteBody" Text="iCloud device sync is available on Apple devices. This Windows client connects over LAN scan, QR, or a connection code." FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" TextWrapping="Wrap" />
+                                        <TextBlock x:Uid="DiscoveryCloudNoteBody" Text="Connect to a Mac using a connection code and remember it. The Mac approves each request to share its device list." FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" TextWrapping="Wrap" />
+                                        <Button x:Name="MacDirectoryRequest" x:Uid="MacDirectoryRequest" Content="Request from Mac"
+                                                HorizontalAlignment="Left" IsEnabled="False" Click="OnMacDirectoryRequest"
+                                                AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.RequestMacDirectory" />
+                                        <TextBlock x:Name="MacDirectoryStatus" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="MacDirectoryDevices" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

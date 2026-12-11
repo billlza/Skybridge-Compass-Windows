@@ -34,6 +34,62 @@ public sealed partial class MainWindow
         _accountDevices.SetAccount(account.AccountDeviceScope);
         _accountDevices.Start();
     }
+    private WindowsWebRtcFileRecipient? _directorySource;
+    private object? _pendingDirectoryRead;
+
+    private void OnDirectorySourceChanged() => DispatcherQueue.TryEnqueue(UpdateMacDirectorySource);
+
+    private void UpdateMacDirectorySource()
+    {
+        if (_hostShutdownInProgress) return;
+        var source = ViewModel.IsSignedIn ? _liveCodes.DirectorySource : null;
+        if (source != _directorySource)
+        {
+            _directorySource = source;
+            _pendingDirectoryRead = null;
+            MacDirectoryDevices.Text = "";
+            MacDirectoryStatus.Text = source?.Name ?? "";
+        }
+        MacDirectoryRequest.IsEnabled = source is not null && _pendingDirectoryRead is null;
+    }
+
+    private async void OnMacDirectoryRequest(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)
+    {
+        UpdateMacDirectorySource();
+        if (_directorySource is not { } source || _pendingDirectoryRead is not null) return;
+        var request = _pendingDirectoryRead = new object();
+        var account = ViewModel.AccountSession.AccountDeviceScope;
+        bool IsCurrent() => !_hostShutdownInProgress && ReferenceEquals(_pendingDirectoryRead, request)
+            && account is not null && account == ViewModel.AccountSession.AccountDeviceScope && _liveCodes.DirectorySource == source;
+        MacDirectoryRequest.IsEnabled = false;
+        MacDirectoryDevices.Text = "";
+        MacDirectoryStatus.Text = RemoteControlText("MacDirectoryWaiting");
+        try
+        {
+            var reply = await _liveCodes.ReadMacDirectoryAsync(source);
+            if (!IsCurrent()) return;
+            MacDirectoryStatus.Text = reply.Status switch
+            {
+                "shared" => reply.Devices.Length == 0 ? RemoteControlText("MacDirectoryEmpty") : source.Name,
+                "declined" => RemoteControlText("MacDirectoryDeclined"),
+                "busy" => RemoteControlText("MacDirectoryBusy"),
+                "unavailable" => RemoteControlText("MacDirectoryUnavailable"),
+                _ => throw new InvalidDataException("Unknown Mac directory status.")
+            };
+            MacDirectoryDevices.Text = string.Join(Environment.NewLine, reply.Devices.Select(device =>
+                $"{device.Name} · {device.Model} · {RemoteControlText(device.Online ? "MacDirectoryOnline" : "MacDirectoryOffline")} · {DateTimeOffset.FromUnixTimeMilliseconds(device.LastSeenMs).ToLocalTime():g}"));
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or TimeoutException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            if (IsCurrent()) MacDirectoryStatus.Text = error.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_pendingDirectoryRead, request)) _pendingDirectoryRead = null;
+            UpdateMacDirectorySource();
+        }
+    }
+
     private string? _codeAccountScope;
     private async void OnAccountDevicesIdentityChanged(object? sender, AccountIdentity account)
     {

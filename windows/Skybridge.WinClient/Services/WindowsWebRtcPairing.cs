@@ -19,11 +19,14 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
     ushort establishedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)
 {
     internal const string Capability = "webrtc_pairing_sas_v1";
-    private readonly TaskCompletionSource<(RemoteControlPairingMaterial Material, bool SupportsSas)> _identity = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<(RemoteControlPairingMaterial Material, bool SupportsSas, bool SharesDirectory)> _identity = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<bool> _vote = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<RemoteControlPairingMaterial> _approved = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _acceptedLocally;
     private long _approvedAt;
+    private bool _remembered;
+    internal bool CanReadMacDirectory => _approved.Task.IsCompletedSuccessfully && _remembered
+        && _identity.Task.Result.SharesDirectory;
     internal Task<RemoteControlPairingMaterial> Approved => _approved.Task;
     internal long ApprovedAt => Interlocked.Read(ref _approvedAt);
     internal bool BothComparisonsAccepted => _acceptedLocally && _vote.Task.IsCompletedSuccessfully && _vote.Task.Result;
@@ -50,10 +53,12 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
                 throw new InvalidDataException("The authenticated identity omitted the admitted Q-Periapt key.");
             throw new InvalidDataException("The authenticated Q-Periapt key differs from admission.");
         }
-        if (!_identity.TrySetResult((confirmed, supports)))
+        bool directory = string.Equals(peer.Platform, "macOS", StringComparison.OrdinalIgnoreCase)
+            && peer.Capabilities?.Contains(MacCloudDirectory.Capability, StringComparer.Ordinal) == true;
+        if (!_identity.TrySetResult((confirmed, supports, directory)))
         {
             var previous = _identity.Task.GetAwaiter().GetResult();
-            if (previous.SupportsSas != supports || !previous.Material.HasSameAuthority(confirmed))
+            if (previous.SupportsSas != supports || previous.SharesDirectory != directory || !previous.Material.HasSameAuthority(confirmed))
                 throw new InvalidDataException("The pairing identity changed within this secure session.");
         }
     }
@@ -106,7 +111,7 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         try
         {
-            var (material, supports) = await _identity.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
+            var (material, supports, _) = await _identity.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
             if (!supports)
             {
                 if (policy.Remembered || !policy.LegacyTrusted)
@@ -124,6 +129,7 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
                     throw new WebRtcPairingDeclinedException();
                 deadline.Token.ThrowIfCancellationRequested();
                 if (choice == WebRtcComparison.Remember) policy.Remember(material, deadline.Token);
+                _remembered = policy.Remembered || choice == WebRtcComparison.Remember;
             }
             deadline.Token.ThrowIfCancellationRequested();
             Interlocked.Exchange(ref _approvedAt, System.Diagnostics.Stopwatch.GetTimestamp());

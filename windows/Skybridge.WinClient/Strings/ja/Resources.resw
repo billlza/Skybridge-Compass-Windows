@@ -1627,7 +1627,7 @@
     <comment>クラウドリンクモードの注記タイトル（Mac iCloud 設定不要セクション）。</comment>
   </data>
   <data name="DiscoveryCloudNoteBody.Text" xml:space="preserve">
-    <value>iCloud デバイス同期は Apple デバイスで利用できます。この Windows クライアントは LAN スキャン・QR・接続コードで接続します。</value>
+    <value>接続コードでMacに接続し、6桁の数字を確認して記憶します。デバイス一覧の共有には毎回Macの承認が必要です。</value>
     <comment>クラウドリンクモードの注記本文（iCloud は Apple 専用）。</comment>
   </data>
   <data name="FileTransferTabTransfer.Text" xml:space="preserve">
@@ -2061,4 +2061,12 @@
   <data name="FileTransferClearHistory.Content" xml:space="preserve"><value>履歴を消去</value></data>
   <data name="FileTransferHistoryCleared" xml:space="preserve"><value>転送履歴を消去しました。</value></data>
   <data name="FileTransferHistoryUnavailable" xml:space="preserve"><value>転送履歴を利用できません。</value></data>
+  <data name="MacDirectoryRequest.Content" xml:space="preserve"><value>Macに一覧を要求</value></data>
+  <data name="MacDirectoryWaiting" xml:space="preserve"><value>Macの承認待ち…</value></data>
+  <data name="MacDirectoryDeclined" xml:space="preserve"><value>Macが共有を拒否しました。</value></data>
+  <data name="MacDirectoryBusy" xml:space="preserve"><value>Macは別の要求を確認中です。</value></data>
+  <data name="MacDirectoryUnavailable" xml:space="preserve"><value>MacでiCloudデバイスを読み取れません。</value></data>
+  <data name="MacDirectoryEmpty" xml:space="preserve"><value>Macが共有した一覧は空です。</value></data>
+  <data name="MacDirectoryOnline" xml:space="preserve"><value>オンライン</value></data>
+  <data name="MacDirectoryOffline" xml:space="preserve"><value>オフライン</value></data>
 </root>

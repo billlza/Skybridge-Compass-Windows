@@ -514,6 +514,10 @@ foreach ($templateSignal in @(
 # The file workspace owns explicit pairing, receive and connection lifecycle controls. Check their
 # location and handlers before excluding them from the shared-template inventory.
 [xml]$actionTemplateDocument = $mainWindow
+$cloudButton = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button' and @AutomationProperties.AutomationId='Skybridge.DeviceDiscovery.RequestMacDirectory']"))
+Assert-True ($cloudButton.Count -eq 1 -and $cloudButton[0].GetAttribute("Click") -eq "OnMacDirectoryRequest" -and
+    $null -ne $cloudButton[0].SelectSingleNode("ancestor::*[contains(@Visibility, 'IsDiscoveryCloudModeSelected')]")) "Directory requests belong to the iCloud discovery tab."
+[void]$cloudButton[0].ParentNode.RemoveChild($cloudButton[0])
 foreach ($lifecycle in @(
     @{ Name = "FileClearHistoryButton"; Handler = "OnClearTransferHistoryClicked"; AutomationId = "Skybridge.FileTransfer.ClearHistory" },
     @{ Name = "FileReceiveButton"; Handler = "OnFileReceiveClicked"; AutomationId = "Skybridge.FileTransfer.Receive" },

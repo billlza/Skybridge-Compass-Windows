@@ -20,6 +20,20 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     private readonly object _gate = new();
     private readonly CancellationToken _token;
     private Pending? _waiting;
+    private readonly MacCloudDirectory _directory = new();
+    internal bool SharesMacDirectory => !_token.IsCancellationRequested && _pairing.CanReadMacDirectory;
+    internal async Task<MacCloudDirectoryReply> ReadMacDirectoryAsync(Action requireCurrent, CancellationToken token)
+    {
+        using var scope = CancellationTokenSource.CreateLinkedTokenSource(_token, token);
+        void Check()
+        {
+            scope.Token.ThrowIfCancellationRequested();
+            if (!SharesMacDirectory) throw new InvalidOperationException("A remembered Mac is required.");
+            requireCurrent();
+        }
+        return await _directory.RequestAsync((data, ct) => SendAsync(WebRtcAppSecurePacketType.AppControl, data, ct),
+            Check, scope.Token).ConfigureAwait(false);
+    }
     private ulong _counter;
     private long _lastHeartbeat = Stopwatch.GetTimestamp();
     private long _lastVerifiedAck;
@@ -141,7 +155,12 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                 var root = doc.RootElement;
                 if (clear.PacketType == WebRtcAppSecurePacketType.AppControl)
                 {
-                    if (root.TryGetProperty("pairingSASDecision", out _)) _pairing.ReceiveVote(root, clear.Payload.Length);
+                    if (root.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String
+                        && kind.GetString() == MacCloudDirectory.ResponseKind)
+                    {
+                        if (SharesMacDirectory) _directory.Receive(root, clear.Payload.Length);
+                    }
+                    else if (root.TryGetProperty("pairingSASDecision", out _)) _pairing.ReceiveVote(root, clear.Payload.Length);
                     else if (root.TryGetProperty("heartbeat", out var beat))
                     {
                         string id = beat.GetProperty("deviceId").GetString() ?? throw new InvalidDataException("Heartbeat has no sender.");

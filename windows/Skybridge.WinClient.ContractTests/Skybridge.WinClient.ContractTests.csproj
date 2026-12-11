@@ -140,6 +140,7 @@
     <Compile Include="NativeOfflineWallpaperValidation.cs" />
     <Compile Include="NativeGlassValidation.cs" />
     <Compile Include="..\Skybridge.WinClient\OfflineWallpaperScene.cs" Link="OfflineWallpaperScene.cs" />
+    <Compile Include="../Skybridge.WinClient/Services/MacCloudDirectory.cs" Link="Services/MacCloudDirectory.cs" />
     <Compile Include="WindowsWebRtcFileSessionTests.cs" />
     <Compile Include="WebRtcMediaAnswerTests.cs" />
     <Compile Include="..\Skybridge.WebRtcHelper\ProductControlTransport.cs" Link="ProductControlTransport.cs" />

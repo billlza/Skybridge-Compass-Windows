@@ -18,6 +18,7 @@ internal sealed class WindowsLiveConnectionCodes(
     private Operation? _current;
     private bool _disposed;
     internal event Action<object, string, bool>? Changed;
+    internal event Action? DirectorySourceChanged;
     private sealed class Operation
     {
         internal readonly CancellationTokenSource Stop = new();
@@ -53,6 +54,7 @@ internal sealed class WindowsLiveConnectionCodes(
             _fileSession = null;
             old?.Stop.Cancel();
         }
+        DirectorySourceChanged?.Invoke();
         _ = RunAsync(next, old, request);
         var snapshot = await next.Started.Task.ConfigureAwait(false);
         if (!IsCurrent(next)) throw new OperationCanceledException("The connection request was replaced.");
@@ -260,6 +262,7 @@ internal sealed class WindowsLiveConnectionCodes(
                             if (!ReferenceEquals(_current, op)) throw new OperationCanceledException(token);
                             _fileSession = secure;
                         }
+                        DirectorySourceChanged?.Invoke();
                         var status = $"Connected to {admitted.DeviceName} · WebRTC";
                         op.Started.TrySetResult(new(DateTimeOffset.UtcNow, status, null, []));
                         Changed?.Invoke(op, status, true);
@@ -272,7 +275,12 @@ internal sealed class WindowsLiveConnectionCodes(
                         try { await lifetime.ConfigureAwait(false); } catch (OperationCanceledException) when (running.IsCancellationRequested) { }
                     }
                 }
-                finally { lock (_gate) { if (ReferenceEquals(_current, op)) _fileSession = null; } store.Clear(established); }
+                finally
+                {
+                    lock (_gate) { if (ReferenceEquals(_current, op)) _fileSession = null; }
+                    DirectorySourceChanged?.Invoke();
+                    store.Clear(established);
+                }
             }
             finally
             {
@@ -375,6 +383,33 @@ internal sealed class WindowsLiveConnectionCodes(
     };
 
     private WindowsWebRtcFileSession? _fileSession;
+    internal WindowsWebRtcFileRecipient? DirectorySource
+    {
+        get { lock (_gate) return _fileSession is { SharesMacDirectory: true } source ? source.Recipient : null; }
+    }
+
+    internal async Task<MacCloudDirectoryReply> ReadMacDirectoryAsync(WindowsWebRtcFileRecipient source)
+    {
+        WindowsWebRtcFileSession session;
+        CancellationToken token;
+        lock (_gate)
+        {
+            if (_current is null || _fileSession is not { SharesMacDirectory: true } current || current.Recipient != source)
+                throw new InvalidOperationException("The remembered Mac is no longer connected.");
+            session = current;
+            token = _current.Stop.Token;
+        }
+        void Check()
+        {
+            lock (_gate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(_fileSession, session)) throw new OperationCanceledException(token);
+            }
+        }
+        return await session.ReadMacDirectoryAsync(Check, token).ConfigureAwait(false);
+    }
+
     internal WindowsWebRtcFileRecipient? FileRecipient { get { lock (_gate) return _fileSession?.Recipient; } }
     internal Task<ClassicFileTransferResult> SendFileAsync(WindowsWebRtcFileRecipient recipient, string id, string path,
         IProgress<ClassicFileTransferProgress>? progress, CancellationToken token)

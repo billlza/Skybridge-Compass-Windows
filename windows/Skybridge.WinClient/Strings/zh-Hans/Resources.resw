@@ -1627,7 +1627,7 @@
     <comment>云链接模式诚实说明标题（Mac iCloud 零配置部分）。</comment>
   </data>
   <data name="DiscoveryCloudNoteBody.Text" xml:space="preserve">
-    <value>iCloud 设备同步在 Apple 设备上可用。此 Windows 客户端通过局域网扫描、二维码或连接码进行连接。</value>
+    <value>通过连接码连接 Mac，核对六位数字并记住它。每次读取设备清单都需要 Mac 批准。</value>
     <comment>云链接模式诚实说明正文（iCloud 仅限 Apple）。</comment>
   </data>
   <data name="FileTransferTabTransfer.Text" xml:space="preserve">
@@ -2061,4 +2061,12 @@
   <data name="FileTransferClearHistory.Content" xml:space="preserve"><value>清除历史</value></data>
   <data name="FileTransferHistoryCleared" xml:space="preserve"><value>传输历史已清除。</value></data>
   <data name="FileTransferHistoryUnavailable" xml:space="preserve"><value>传输历史不可用。</value></data>
+  <data name="MacDirectoryRequest.Content" xml:space="preserve"><value>向 Mac 请求设备清单</value></data>
+  <data name="MacDirectoryWaiting" xml:space="preserve"><value>正在等待 Mac 批准…</value></data>
+  <data name="MacDirectoryDeclined" xml:space="preserve"><value>Mac 已拒绝共享设备清单。</value></data>
+  <data name="MacDirectoryBusy" xml:space="preserve"><value>Mac 正在处理另一个请求。</value></data>
+  <data name="MacDirectoryUnavailable" xml:space="preserve"><value>Mac 无法读取 iCloud 设备。</value></data>
+  <data name="MacDirectoryEmpty" xml:space="preserve"><value>Mac 共享的设备清单为空。</value></data>
+  <data name="MacDirectoryOnline" xml:space="preserve"><value>在线</value></data>
+  <data name="MacDirectoryOffline" xml:space="preserve"><value>离线</value></data>
 </root>
