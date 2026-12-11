@@ -1648,10 +1648,7 @@
     <value>Recent Connections</value>
     <comment>Recent-connections placeholder card title (Mac 最近连接 section).</comment>
   </data>
-  <data name="DiscoveryRecentNoteBody.Text" xml:space="preserve">
-    <value>Recently connected devices will appear here once a connection-history store is available on Windows.</value>
-    <comment>Recent-connections placeholder card body (honest empty state).</comment>
-  </data>
+  <data name="DiscoveryNoRecentPeers" xml:space="preserve"><value>No other disconnected devices from this session.</value></data>
   <data name="SystemMonitorLiveSnapshotTitle.Text" xml:space="preserve">
     <value>Live Snapshot</value>
     <comment>System Monitor visible title (Mac liveSnapshotHeader "Live Snapshot").</comment>

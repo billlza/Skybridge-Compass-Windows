@@ -50,12 +50,16 @@ public sealed partial class MainWindow
         var read = ++_rememberedPeersRead;
         var scope = ViewModel.AccountSession.AccountDeviceScope;
         RememberedPeersText.Text = "";
+        RecentPeersText.Text = "";
         if (_hostShutdownInProgress || scope is null || !ViewModel.IsDeviceDiscoverySelected || !ViewModel.IsDiscoveryLocalScanModeSelected) return;
         bool Current() => !_hostShutdownInProgress && read == _rememberedPeersRead && ViewModel.AccountSession.AccountDeviceScope == scope;
         try
         {
             var peers = await _remoteControlWorkspace.ReadRememberedPeersAsync(CancellationToken.None);
             if (!Current()) return;
+            var recent = _remoteControlWorkspace.RecentDevices.Read(ViewModel.AccountSession.ReadAudioAuthorization(), peers);
+            RecentPeersText.Text = recent.Count == 0 ? RemoteControlText("DiscoveryNoRecentPeers") :
+                string.Join(Environment.NewLine, recent.Select(peer => $"{peer.Name} · {peer.ConnectedAt.ToLocalTime():g} · {peer.Fingerprint}"));
             RememberedPeersText.Text = peers.Count == 0 ? RemoteControlText("DiscoveryNoSavedPeers") :
                 string.Join(Environment.NewLine, peers.Select(peer =>
                 {

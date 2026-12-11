@@ -263,6 +263,7 @@ internal sealed class WindowsLiveConnectionCodes(
                             _fileSession = secure;
                         }
                         DirectorySourceChanged?.Invoke();
+                        workspace.RecentDevices.Observe(auth.AudioAuthorization, admitted.DeviceId, admitted.ProtocolPublicKeyFingerprint, admitted.DeviceName, lifetime);
                         var status = $"Connected to {admitted.DeviceName} · WebRTC";
                         op.Started.TrySetResult(new(DateTimeOffset.UtcNow, status, null, []));
                         Changed?.Invoke(op, status, true);

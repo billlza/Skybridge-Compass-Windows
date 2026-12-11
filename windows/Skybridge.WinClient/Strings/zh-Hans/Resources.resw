@@ -1604,9 +1604,7 @@
   <data name="DiscoveryRecentNoteTitle.Text" xml:space="preserve">
     <value>最近连接</value>
   </data>
-  <data name="DiscoveryRecentNoteBody.Text" xml:space="preserve">
-    <value>当 Windows 端支持连接历史存储后，最近连接过的设备将显示在这里。</value>
-  </data>
+  <data name="DiscoveryNoRecentPeers" xml:space="preserve"><value>本次使用期间还没有其他已断开的设备。</value></data>
   <data name="SystemMonitorLiveSnapshotTitle.Text" xml:space="preserve">
     <value>实时快照</value>
     <comment>系统监控可见标题（Mac liveSnapshotHeader "Live Snapshot"）。</comment>

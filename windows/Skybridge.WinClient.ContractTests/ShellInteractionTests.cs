@@ -1,5 +1,7 @@
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.FileTransfer;
+using Skybridge.WinClient.Services.Audio;
+using Skybridge.WinClient.Services.RemoteControl;
 
 internal static class ShellInteractionTests
 {
@@ -7,6 +9,7 @@ internal static class ShellInteractionTests
     [
         ("notification center opens the real surface and bounds unread history", NotificationsAsync),
         ("transfer notifications distinguish repeated files and do not replay after clear", TransfersAsync),
+        ("recent connections omit active, remembered and other-account peers", RecentDevicesAsync),
         ("file batches append distinct selections and retain their authenticated recipient until cleared", DraftAsync),
         ("transfer history survives restart and respects clear and opt-out ordering", HistoryAsync),
         ("appearance menu and settings share persisted theme ownership", AppearanceAsync),
@@ -16,6 +19,25 @@ internal static class ShellInteractionTests
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static Task RecentDevicesAsync()
+    {
+        var authority = SessionAuthority.ForSupabaseProject("https://test.example");
+        var owner = new AccountAudioAuthorization(new(authority, "subject", "tenant"));
+        var other = new AccountAudioAuthorization(new(authority, "other", "tenant"));
+        var recent = new RecentDeviceConnections();
+        var end = new TaskCompletionSource();
+        recent.Observe(owner, "first", "one", "Laptop", end.Task);
+        Check(recent.Read(owner, []).Count == 0, "An active device was displayed as disconnected.");
+        end.SetResult();
+        Check(recent.Read(other, []).Count == 0 && recent.Read(owner, []).Single().DeviceId == "first", "Recent connection crossed an account.");
+        recent.Observe(owner, "second", "two", "Laptop", Task.FromResult(0));
+        Check(recent.Read(owner, [new("first", "Laptop", "one", false, false, true)]).Single().DeviceId == "second",
+            "Equal display names merged distinct devices or a remembered peer was duplicated.");
+        owner.Revoke();
+        Check(recent.Read(owner, []).Count == 0, "A revoked account exposed a recent peer.");
+        return Task.CompletedTask;
     }
 
     private static Task DraftAsync()

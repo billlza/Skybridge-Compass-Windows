@@ -1604,9 +1604,7 @@
   <data name="DiscoveryRecentNoteTitle.Text" xml:space="preserve">
     <value>最近の接続</value>
   </data>
-  <data name="DiscoveryRecentNoteBody.Text" xml:space="preserve">
-    <value>Windows側で接続履歴の保存に対応すると、最近接続したデバイスがここに表示されます。</value>
-  </data>
+  <data name="DiscoveryNoRecentPeers" xml:space="preserve"><value>今回の使用中に切断された他のデバイスはありません。</value></data>
   <data name="SystemMonitorLiveSnapshotTitle.Text" xml:space="preserve">
     <value>ライブスナップショット</value>
     <comment>システム監視の表示タイトル（Mac liveSnapshotHeader "Live Snapshot"）。</comment>

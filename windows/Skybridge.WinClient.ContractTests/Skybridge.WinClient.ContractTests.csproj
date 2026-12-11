@@ -111,6 +111,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\Audio\AccountAudioAuthorization.cs" Link="Services\Audio\AccountAudioAuthorization.cs" />
     <Compile Include="../Skybridge.WinClient/Services/FileTransfer/FileTransferHistoryArchive.cs" Link="Services/FileTransfer/FileTransferHistoryArchive.cs" />
     <Compile Include="../Skybridge.WinClient/Services/FileTransfer/FileSelectionDraft.cs" Link="Services/FileTransfer/FileSelectionDraft.cs" />
+    <Compile Include="../Skybridge.WinClient/Services/RecentDeviceConnections.cs" Link="Services/RecentDeviceConnections.cs" />
     <Compile Include="ShellInteractionTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WorkspaceNotificationCenter.cs" Link="Services\WorkspaceNotificationCenter.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SettingsThemePreferenceClient.cs" Link="Services\SettingsThemePreferenceClient.cs" />

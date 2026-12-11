@@ -70,6 +70,7 @@ public sealed partial class MainWindow : Window
         _liveCodes.Changed += OnCodeSessionChanged;
         _liveCodes.DirectorySourceChanged += OnDirectorySourceChanged;
         _remoteControlWorkspace.RememberedPeersChanged += OnSavedPeersChanged;
+        _remoteControlWorkspace.RecentDevices.Changed += OnSavedPeersChanged;
         ViewModel.PropertyChanged += OnRememberedDiscoveryChanged;
         _fileTransferWorkspace.Changed += OnFileTransferChanged;
         _fileTransferWorkspace.DraftChanged += OnDraftChanged;
@@ -196,6 +197,7 @@ public sealed partial class MainWindow : Window
         _liveCodes.Changed -= OnCodeSessionChanged;
         _liveCodes.DirectorySourceChanged -= OnDirectorySourceChanged;
         _remoteControlWorkspace.RememberedPeersChanged -= OnSavedPeersChanged;
+        _remoteControlWorkspace.RecentDevices.Changed -= OnSavedPeersChanged;
         ViewModel.PropertyChanged -= OnRememberedDiscoveryChanged;
         _fileTransferWorkspace.Changed -= OnFileTransferChanged;
         _fileTransferWorkspace.DraftChanged -= OnDraftChanged;

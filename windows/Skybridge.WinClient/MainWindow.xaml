@@ -2652,7 +2652,9 @@
                                     <FontIcon Glyph="&#xE823;" FontSize="20" Foreground="{StaticResource SkyBridgeTextMutedBrush}" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                         <TextBlock x:Uid="DiscoveryRecentNoteTitle" Text="Recent Connections" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                                        <TextBlock x:Uid="DiscoveryRecentNoteBody" Text="Recently connected devices will appear here once a connection-history store is available on Windows." FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="RecentPeersText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                                   AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.RecentPeers"
+                                                   FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

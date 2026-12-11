@@ -261,6 +261,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                     throw new InvalidOperationException("Eight device sessions are already open.");
                 lock (_stateGate) _controlSessions.Add(session.PeerDeviceId, session);
                 registered = true;
+                RecentDevices.Observe(authorization, session.PeerDeviceId, session.PeerHandshakeIdentity.Fingerprint, session.PeerDisplayName, session.Completion);
                 if (!filesOnly && _audioReceiveHost is { } audio) await audio.AttachAsync(session, token).ConfigureAwait(false);
             }
             finally { _controlOperations.Release(); }
@@ -509,6 +510,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             material.ProtocolPublicKey, material.ProtocolPublicKeyFingerprint);
     }
 
+    internal RecentDeviceConnections RecentDevices { get; } = new();
     internal event Action? RememberedPeersChanged;
     private void OnRememberedPeersChanged() => RememberedPeersChanged?.Invoke();
 

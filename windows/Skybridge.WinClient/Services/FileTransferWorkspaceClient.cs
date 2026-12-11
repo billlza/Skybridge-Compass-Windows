@@ -423,6 +423,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         {
             _observations.RemoveAll(task => task.IsCompletedSuccessfully);
             _observations.Add(ObserveSessionAsync(session));
+            _workspace.RecentDevices.Observe(epoch, session.PeerDeviceId, session.PeerHandshakeIdentity.Fingerprint, session.PeerDisplayName, session.Completion);
         }
         SetStatus(_text("FileTransferLiveConnected"));
         return session;
