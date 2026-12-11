@@ -137,13 +137,18 @@ $vorticeD3DCompilerVersion = Get-PackageReferenceVersion -Project $project -Pack
 $protectedDataVersion = Get-PackageReferenceVersion -Project $project -PackageId "System.Security.Cryptography.ProtectedData"
 $contractTestsProject = [xml](Get-Content -Raw -LiteralPath $contractTestsProjectPath)
 $contractProtectedDataVersion = Get-PackageReferenceVersion -Project $contractTestsProject -PackageId "System.Security.Cryptography.ProtectedData"
-foreach ($consumer in @($project, $contractTestsProject, [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'windows/Skybridge.WinClient.RuntimeSmoke/Skybridge.WinClient.RuntimeSmoke.csproj')), [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'windows/WinClientSmokeServices.props')))) {
-    $portablePqc = Get-PackageReferenceVersion -Project $consumer -PackageId 'BouncyCastle.Cryptography'
-    Assert-True -Condition ($portablePqc -eq '2.7.0') -Message 'The signed handshake and its acceptance gates must use the same portable PQC provider.'
-}
+$runtimeSmoke = [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'windows/Skybridge.WinClient.RuntimeSmoke/Skybridge.WinClient.RuntimeSmoke.csproj'))
+$commandGateSource = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'Scripts/verify-windows-command-gates.ps1')
+$commandGateProject = [xml]([regex]::Match($commandGateSource, '(?s)<Project Sdk="Microsoft.NET.Sdk">.*?</Project>').Value)
+$portablePqc = Get-PackageReferenceVersion -Project $project -PackageId 'BouncyCastle.Cryptography'
+Assert-True -Condition ($portablePqc -eq '2.7.0') -Message 'Unexpected portable PQC provider version.'
 $mediaPins = [ordered]@{ "Vortice.Direct3D11" = "3.8.3"; "Vortice.MediaFoundation" = "3.8.3"; "Concentus" = "2.2.3" }
 $mediaVersions = [ordered]@{}
 $smokeServices = [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/WinClientSmokeServices.props"))
+foreach ($consumer in @($contractTestsProject, $runtimeSmoke, $smokeServices, $commandGateProject)) {
+    $consumerVersion = Get-PackageReferenceVersion -Project $consumer -PackageId 'BouncyCastle.Cryptography'
+    Assert-True -Condition ($consumerVersion -eq $portablePqc) -Message 'The signed handshake and its acceptance gates must use the same portable PQC provider.'
+}
 foreach ($id in $mediaPins.Keys) {
     $version = Get-PackageReferenceVersion -Project $project -PackageId $id
     Assert-True -Condition ($version -eq $mediaPins[$id]) -Message "$id product pin differs from the approved version: product=$version approved=$($mediaPins[$id])"
