@@ -25,6 +25,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC scan rejection withholds publication and successful completion after the final chunk", () => Transfer(true, rejectPublication: true)),
+        ("WebRTC never sends a rejection for a file already committed when its final ACK cannot be written", LostAckAfterCommit),
         ("Mac cloud directory accepts only the remembered Mac and its matching read-only reply", CloudDirectory),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
         ("the first authenticated offer waits for both comparisons and a successful trust commit", FirstOfferDuringPairingCommit),
@@ -268,6 +269,41 @@ internal static class WindowsWebRtcFileSessionTests
         }
     }
     private static Task Decline() => Transfer(accept: false);
+
+    private static async Task LostAckAfterCommit()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "sb-lost-ack-" + Guid.NewGuid().ToString("N")));
+        var peer = Peer("id:lost-ack-peer", "Peer", 7);
+        var id = Guid.NewGuid().ToString("D");
+        var digest = SHA256.HashData([]);
+        int committed = 0;
+        Task Reply(object data, CancellationToken _)
+        {
+            var op = JsonSerializer.SerializeToElement(data).GetProperty("op").GetString();
+            if (op == "completeAck")
+            {
+                Require(committed == 1 && File.Exists(Path.Combine(directory.FullName, "saved.txt")), "A success receipt preceded the durable commit.");
+                throw new IOException("Final ACK write failed");
+            }
+            if (op == "error") throw new InvalidOperationException(committed == 1
+                ? "The receiver rejected a file it had already saved." : "The receiver rejected the offer before the failure condition was reached.");
+            return Task.CompletedTask;
+        }
+        try
+        {
+            var receiver = new WindowsWebRtcIncomingFiles(Task.FromResult(peer), new(() => directory.FullName,
+                (_, _, _) => Task.FromResult(true), _ => { }, (_, result, _) => { if (result?.SavedPath is not null) committed++; }),
+                Reply, effect => effect(), new byte[32]);
+            receiver.Enqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "metadata", transferId = id, senderDeviceId = peer.DeviceId,
+                fileName = "saved.txt", fileSize = 0, chunkSize = 65536, totalChunks = 0 }));
+            receiver.Enqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "complete", transferId = id, fileSha256 = digest, receivedBytes = 0 }));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try { await receiver.RunAsync(timeout.Token); throw new InvalidOperationException("The ACK failure was lost."); }
+            catch (IOException) { }
+            Require(committed == 1 && File.Exists(Path.Combine(directory.FullName, "saved.txt")), "The acknowledged local commit was lost.");
+        }
+        finally { directory.Delete(true); }
+    }
 
     internal static Task TransferOverHelpers(IWebRtcProductControlPlane left, IWebRtcProductControlPlane right) =>
         Transfer(true, left, right);

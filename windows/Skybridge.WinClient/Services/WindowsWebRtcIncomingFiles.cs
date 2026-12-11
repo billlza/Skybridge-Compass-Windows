@@ -37,6 +37,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
             var id = first.GetProperty("transferId").GetString()!;
             var op = first.GetProperty("op").GetString();
             ClassicFileMetadata? metadata = null;
+            bool replyingToVerifiedFile = false;
             try
             {
                 if (lastCompleted == id && op == "complete" && completedHash is not null)
@@ -45,6 +46,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                         !first.GetProperty("fileSha256").GetBytesFromBase64().AsSpan().SequenceEqual(completedHash) ||
                         !WebRtcFileCompletionProof.Same(completedProof, WebRtcFileCompletionProof.Read(first)))
                         throw new InvalidDataException("The repeated file completion differs from the verified receipt.");
+                    replyingToVerifiedFile = true;
                     await reply(new { version = 1, op = "completeAck", transferId = id, receivedBytes = completedBytes, fileSha256 = completedHash }, token);
                     continue;
                 }
@@ -73,6 +75,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                 var (result, proof) = await ReceiveAsync(metadata, count, destination, declaredHash, token).ConfigureAwait(false);
                 completedProof = proof;
                 lastCompleted = id; completedHash = Convert.FromHexString(result.FileHash); completedBytes = result.Bytes;
+                replyingToVerifiedFile = true;
                 options.Completed(metadata, result, null);
                 await reply(new { version = 1, op = "completeAck", transferId = id, receivedBytes = result.Bytes, fileSha256 = completedHash }, token);
             }
@@ -80,6 +83,9 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
             catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException or
                 ArgumentException or FormatException or InvalidOperationException or KeyNotFoundException or OperationCanceledException or TimeoutException)
             {
+                // A peer may retry only after checking a committed file. Closing the session leaves
+                // the sender's final receipt uncertain instead of reporting that the file was refused.
+                if (replyingToVerifiedFile) throw new IOException("The file was saved but its final receipt could not be confirmed.", failure);
                 await reply(new { version = 1, op = "error", transferId = id, message = "The receiver declined or could not verify this transfer." }, token);
                 if (metadata is not null && lastCompleted != id) options.Completed(metadata, null, failure);
             }
