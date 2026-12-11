@@ -28,17 +28,7 @@ namespace Skybridge.WinClient.Settings;
 //      is obtained from this control's XamlRoot.ContentIslandEnvironment.AppWindowId, so no
 //      reference to MainWindow / App is needed (this file is the only file touched).
 //    • The 清除传输历史记录 action handler. Its affordance is likewise a tappable Border+FontIcon
-//      (NOT a <Button>). On tap it clears the REAL in-memory FileTransferHistory
-//      ObservableCollection that the SessionViewModel owns (the same buffer the 文件传输 history
-//      list binds to) and reports the cleared count back into ClearHistoryStatusText. No
-//      fabricated data — it empties the live history buffer.
-//    • The 预计吞吐 computed read-only display. It recomputes EstimatedRateValue from the ACTUAL
-//      selected 传输速率限制 · 最大并发传输数 · 分片大小 coordinator props whenever any of them
-//      change (it subscribes to the coordinator's PropertyChanged). Unlimited rate honestly
-//      reports "受网络与磁盘限制" rather than inventing a throughput figure.
-//
-//  DataContext is the SessionViewModel inherited from SettingsView; Settings is its
-//  SettingsCoordinator (SessionViewModel.Settings).
+//      Both clear actions use the window-owned transfer archive.
 // =====================================================================================
 public sealed partial class SettingsFileTransferView : UserControl
 {
@@ -180,45 +170,10 @@ public sealed partial class SettingsFileTransferView : UserControl
         }
     }
 
-    // 清除传输历史记录 — clear the REAL in-memory FileTransferHistory ObservableCollection the
-    // SessionViewModel owns (the same buffer the 文件传输 history list binds to). This is genuine
-    // work against the live history buffer — no fabricated data, no dead affordance. The cleared
-    // count is reported back into the status caption. Defensive: a missing VM / collection is a
-    // no-op and never crashes the Settings surface.
-    private void OnClearTransferHistoryTapped(object sender, TappedRoutedEventArgs e)
+    private async void OnClearTransferHistoryTapped(object sender, TappedRoutedEventArgs e)
     {
-        if (DataContext is not SessionViewModel viewModel)
-        {
-            return;
-        }
-
-        var history = viewModel.FileTransferHistory;
-        if (history is null)
-        {
-            return;
-        }
-
-        var cleared = history.Count;
-        if (cleared == 0)
-        {
-            if (ClearHistoryStatusText is not null)
-            {
-                ClearHistoryStatusText.Text = "暂无传输历史记录";
-            }
-
-            return;
-        }
-
-        // Clear() raises CollectionChanged so the bound history list empties immediately.
-        history.Clear();
-
-        if (ClearHistoryStatusText is not null)
-        {
-            ClearHistoryStatusText.Text = string.Format(
-                CultureInfo.InvariantCulture,
-                "已清除 {0} 条传输历史记录",
-                cleared);
-        }
+        if (DataContext is SessionViewModel viewModel)
+            ClearHistoryStatusText.Text = await viewModel.ClearFileTransferHistoryAsync();
     }
 
     // Obtain the owning window HWND from the XamlRoot's content-island environment. Returns

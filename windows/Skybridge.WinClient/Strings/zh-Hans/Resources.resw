@@ -1049,7 +1049,7 @@
     <value>保持传输历史记录</value>
   </data>
   <data name="SettingsFileTransferClearHistoryStatus.Text" xml:space="preserve">
-    <value>清空当前会话已记录的传输条目</value>
+    <value>清除已保存的传输记录</value>
   </data>
   <data name="SettingsFileTransferClearHistoryAffordance.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>清除传输历史记录</value>
@@ -2058,4 +2058,7 @@
   <data name="FileRecipientHeading.Text" xml:space="preserve"><value>收件设备</value></data>
   <data name="FileConnectionOptions.Header" xml:space="preserve"><value>连接与共享</value></data>
   <data name="RemoteSessionCommands.Header" xml:space="preserve"><value>会话控制</value></data>
+  <data name="FileTransferClearHistory.Content" xml:space="preserve"><value>清除历史</value></data>
+  <data name="FileTransferHistoryCleared" xml:space="preserve"><value>传输历史已清除。</value></data>
+  <data name="FileTransferHistoryUnavailable" xml:space="preserve"><value>传输历史不可用。</value></data>
 </root>

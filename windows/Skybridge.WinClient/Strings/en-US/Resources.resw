@@ -1085,7 +1085,7 @@
     <value>Keep transfer history</value>
   </data>
   <data name="SettingsFileTransferClearHistoryStatus.Text" xml:space="preserve">
-    <value>Clear transfer entries recorded in the current session</value>
+    <value>Clear saved transfer entries</value>
     <comment>Default before code-behind updates.</comment>
   </data>
   <data name="SettingsFileTransferClearHistoryAffordance.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
@@ -2103,4 +2103,7 @@
   <data name="FileRecipientHeading.Text" xml:space="preserve"><value>Receiving device</value></data>
   <data name="FileConnectionOptions.Header" xml:space="preserve"><value>Connection and sharing</value></data>
   <data name="RemoteSessionCommands.Header" xml:space="preserve"><value>Session controls</value></data>
+  <data name="FileTransferClearHistory.Content" xml:space="preserve"><value>Clear history</value></data>
+  <data name="FileTransferHistoryCleared" xml:space="preserve"><value>Transfer history cleared.</value></data>
+  <data name="FileTransferHistoryUnavailable" xml:space="preserve"><value>Transfer history unavailable.</value></data>
 </root>

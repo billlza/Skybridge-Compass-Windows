@@ -90,14 +90,27 @@ public sealed partial class MainWindow
         finally { FileReceiveButton.Content = RemoteControlText(_fileTransferWorkspace.HasPassiveReception ? "FileReceiveStop" : "FileReceiveStart"); _disconnectingFileTransfer = false; if (!_hostShutdownInProgress) FileTransferDisconnectButton.IsEnabled = true; }
     }
 
+    private void OnTerminalFileTransfer(FileTransferHistoryItem item)
+    {
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_hostShutdownComplete)
+                _notifications.ObserveTransfers([item], RemoteControlText, ViewModel.Settings.ShowFileTransferNotifications);
+        }) && !_hostShutdownComplete)
+            throw new InvalidOperationException("The transfer notification could not be dispatched.");
+    }
+
+    private async void OnClearTransferHistoryClicked(object sender, RoutedEventArgs args) =>
+        await ViewModel.ClearFileTransferHistoryAsync();
+
     private void OnFileTransferChanged(FileTransferWorkspaceSnapshot snapshot, string status)
     {
         if (!DispatcherQueue.TryEnqueue(() =>
         {
             if (!_hostShutdownComplete)
             {
-                ViewModel.ApplyLiveFileTransfer(snapshot, status);
-                _notifications.ObserveTransfers(snapshot.History, RemoteControlText, ViewModel.Settings.ShowFileTransferNotifications);
+                var current = _fileTransferWorkspace.Snapshot();
+                ViewModel.ApplyLiveFileTransfer(current, _fileTransferWorkspace.BuildCompletedStatus(current));
             }
         }) && !_hostShutdownComplete)
             throw new InvalidOperationException("The transfer state could not be presented in the application window.");

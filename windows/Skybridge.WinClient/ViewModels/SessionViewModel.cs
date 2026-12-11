@@ -973,6 +973,21 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         if (clearCode) CrossNetworkGeneratedCode = string.Empty;
     }
 
+    internal async Task<string> ClearFileTransferHistoryAsync()
+    {
+        try
+        {
+            await _fileTransferClient.ClearHistoryAsync();
+            var current = await _fileTransferClient.BuildReadOnlySnapshotAsync();
+            ApplyLiveFileTransfer(current, _fileTransferClient.BuildCompletedStatus(current));
+            return FileTransferStatus = new Microsoft.Windows.ApplicationModel.Resources.ResourceLoader().GetString("FileTransferHistoryCleared");
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return FileTransferStatus = failure.Message;
+        }
+    }
+
     internal void ApplyLiveFileTransfer(FileTransferWorkspaceSnapshot snapshot, string status)
     {
         _readOnlyWorkspaceSnapshotHandlers.ApplyFileTransfer(snapshot);

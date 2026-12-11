@@ -290,12 +290,7 @@
                         IsOn="{Binding Settings.KeepTransferHistory, Mode=TwoWay}" />
                 </Grid>
 
-                <!-- 清除传输历史记录 — REAL action affordance (tappable Border + FontIcon, NOT a
-                     <Button>, preserving the frozen 1/5/3 push-button surfaces). On tap it clears the
-                     REAL in-memory FileTransferHistory ObservableCollection on the SessionViewModel
-                     (via coordinator.ClearTransferHistory()) and reports the cleared count back into
-                     ClearHistoryStatusText. No fabricated data — it empties the live history buffer
-                     the 文件传输 history list binds to. Disabled-looking dim state when nothing to clear. -->
+                <!-- Clear the same saved history displayed on the transfer page. -->
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -309,7 +304,7 @@
                         <TextBlock
                             x:Name="ClearHistoryStatusText"
                             x:Uid="SettingsFileTransferClearHistoryStatus"
-                            Text="清空当前会话已记录的传输条目"
+                            Text="清除已保存的传输记录"
                             FontSize="11"
                             TextWrapping="Wrap"
                             Foreground="{StaticResource SkyBridgeTextMutedBrush}" />

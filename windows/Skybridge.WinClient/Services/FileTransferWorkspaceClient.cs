@@ -40,7 +40,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource _connectionsLifetime = new();
     private readonly Dictionary<string, FileTransferQueueItem> _active = new(StringComparer.Ordinal);
-    private readonly List<FileTransferHistoryItem> _history = [];
+    private readonly FileTransferHistoryArchive _history;
     private readonly HashSet<string> _connected = new(StringComparer.Ordinal);
     private readonly List<Task> _observations = [];
     private readonly TransferProgress _progress;
@@ -56,11 +56,22 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         Func<RemoteControlViewerAccount?> account, Func<string, string> text, WindowsLiveConnectionCodes? codes, Func<Audio.AccountAudioAuthorization?> accountEpoch)
     {
         _workspace = workspace; _codes = codes; _accountEpoch = accountEpoch; _selection = selection; _account = account; _text = text;
+        _history = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyBridge"));
+        _history.Changed += Publish;
         _status = text("FileTransferLiveReady");
         _progress = new(ReportProgress);
     }
 
     internal event Action<FileTransferWorkspaceSnapshot, string>? Changed;
+    internal event Action<FileTransferHistoryItem>? TransferCompleted;
+
+    internal Task SetHistoryEnabledAsync(bool enabled) => _history.SetEnabledAsync(enabled);
+    public async Task ClearHistoryAsync()
+    {
+        await _history.ClearAsync().ConfigureAwait(false);
+        if (_history.Snapshot().Error is string error)
+            throw new IOException(_text("FileTransferHistoryUnavailable") + " " + error);
+    }
     public static string DefaultInitialStatus => "Ready";
     public static string DefaultPendingStatus => "Refreshing...";
     public static string DefaultCompletedStatusMessage => "File transfer workspace updated";
@@ -73,7 +84,11 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
     public static FileTransferWorkspaceActionResult BuildDefaultShareQrActionResult() => new("Unavailable", "QR sharing is not available for the current LAN transfer session.", "");
     public string BuildInitialStatus() => _text("FileTransferLiveReady");
     public string BuildPendingStatus() => DefaultPendingStatus;
-    public string BuildCompletedStatus(FileTransferWorkspaceSnapshot snapshot) { lock (_state) return _status; }
+    public string BuildCompletedStatus(FileTransferWorkspaceSnapshot snapshot)
+    {
+        var error = _history.Snapshot().Error;
+        lock (_state) return error is null ? _status : _status + " · " + _text("FileTransferHistoryUnavailable") + " " + error;
+    }
     public string BuildCompletedStatusMessage() => DefaultCompletedStatusMessage;
     public bool CanSelectFiles() => !_disposed;
     public bool CanSelectFolder() => !_disposed;
@@ -342,21 +357,22 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         {
             if (transferId is not null) _active.Remove(transferId);
             _status = failure?.Message ?? _text("FileTransferLiveCompleted");
-            _history.Insert(0, item);
-            if (_history.Count > 100) _history.RemoveRange(100, _history.Count - 100);
+
         }
+        _history.Record(item);
+        TransferCompleted?.Invoke(item);
         Publish();
     }
 
-    private FileTransferWorkspaceSnapshot Snapshot()
+    internal FileTransferWorkspaceSnapshot Snapshot()
     {
-        lock (_state) return new(DateTimeOffset.UtcNow, _active.Values.ToArray(), _history.ToArray(),
+        lock (_state) return new(DateTimeOffset.UtcNow, _active.Values.ToArray(), _history.Snapshot().Entries,
             [new(_text("FileTransferLiveConnectionLabel"), _connected.Count.ToString(), _text("FileTransferLiveProtocol")),
              new(_text("FileTransferLiveDestinationLabel"), _destinationDirectory ?? _text("FileTransferLiveDestinationPending"), _text("FileTransferLiveReceiptVerified"))]);
     }
     private FileTransferWorkspaceActionResult Result(string key) { SetStatus(_text(key)); return new(_text(key), _text(key), ""); }
     private void SetStatus(string status) { lock (_state) _status = status; Publish(); }
-    private void Publish() { var snapshot = Snapshot(); string status; lock (_state) status = _status; Changed?.Invoke(snapshot, status); }
+    private void Publish() { var snapshot = Snapshot(); Changed?.Invoke(snapshot, BuildCompletedStatus(snapshot)); }
 
     public async ValueTask DisposeAsync()
     {
@@ -371,6 +387,8 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             await _listenerObservation;
             await _workspace.DisconnectControlSessionsAsync();
             await Task.WhenAll(_observations);
+            await _history.DrainAsync().ConfigureAwait(false);
+            _history.Changed -= Publish;
             _disposed = true;
             _lifetime.Dispose();
             _connectionsLifetime.Dispose();

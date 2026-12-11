@@ -1049,7 +1049,7 @@
     <value>転送履歴を保持</value>
   </data>
   <data name="SettingsFileTransferClearHistoryStatus.Text" xml:space="preserve">
-    <value>現在のセッションで記録された転送項目を消去</value>
+    <value>保存した転送履歴を消去します</value>
   </data>
   <data name="SettingsFileTransferClearHistoryAffordance.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>転送履歴を消去</value>
@@ -2058,4 +2058,7 @@
   <data name="FileRecipientHeading.Text" xml:space="preserve"><value>受信デバイス</value></data>
   <data name="FileConnectionOptions.Header" xml:space="preserve"><value>接続と共有</value></data>
   <data name="RemoteSessionCommands.Header" xml:space="preserve"><value>セッション操作</value></data>
+  <data name="FileTransferClearHistory.Content" xml:space="preserve"><value>履歴を消去</value></data>
+  <data name="FileTransferHistoryCleared" xml:space="preserve"><value>転送履歴を消去しました。</value></data>
+  <data name="FileTransferHistoryUnavailable" xml:space="preserve"><value>転送履歴を利用できません。</value></data>
 </root>

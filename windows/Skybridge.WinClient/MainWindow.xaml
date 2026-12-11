@@ -2982,7 +2982,13 @@
                                          revealed when the History tab (index 1) is active. -->
                                     <Border Style="{StaticResource GlassCard}" Margin="16,0" Visibility="{Binding SelectedFileTransferTab, Converter={StaticResource IntEqualsToVisibilityConverter}, ConverterParameter=1}">
                                         <StackPanel Spacing="8">
-                                            <TextBlock x:Uid="FileTransferHistoryHeader" Text="Transfer History" AutomationProperties.AutomationId="Skybridge.FileTransfer.HistoryHeading" FontWeight="SemiBold" />
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock x:Uid="FileTransferHistoryHeader" Text="Transfer History" AutomationProperties.AutomationId="Skybridge.FileTransfer.HistoryHeading" FontWeight="SemiBold" />
+                                                <Button Grid.Column="1" x:Name="FileClearHistoryButton" x:Uid="FileTransferClearHistory" Content="Clear history"
+                                                        AutomationProperties.AutomationId="Skybridge.FileTransfer.ClearHistory"
+                                                        Click="OnClearTransferHistoryClicked"
+                                                        Visibility="{Binding FileTransferHistoryCount, Converter={StaticResource CountToVisibilityConverter}}" />
+                                            </Grid>
                                             <ListView
                                                 ItemsSource="{Binding FileTransferHistory}"
                                                 ItemTemplate="{StaticResource FileTransferHistoryItemTemplate}"

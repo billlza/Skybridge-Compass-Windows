@@ -30,6 +30,8 @@ public interface IFileTransferWorkspaceClient
 
     Task<FileTransferWorkspaceSnapshot> BuildReadOnlySnapshotAsync();
 
+    Task ClearHistoryAsync() => throw new NotSupportedException("Transfer history is unavailable.");
+
     Task<FileTransferWorkspaceActionResult> BuildSelectFilesActionAsync();
 
     Task<FileTransferWorkspaceActionResult> BuildSelectFolderActionAsync();

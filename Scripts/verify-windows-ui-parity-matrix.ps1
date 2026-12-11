@@ -515,6 +515,7 @@ foreach ($templateSignal in @(
 # location and handlers before excluding them from the shared-template inventory.
 [xml]$actionTemplateDocument = $mainWindow
 foreach ($lifecycle in @(
+    @{ Name = "FileClearHistoryButton"; Handler = "OnClearTransferHistoryClicked"; AutomationId = "Skybridge.FileTransfer.ClearHistory" },
     @{ Name = "FileReceiveButton"; Handler = "OnFileReceiveClicked"; AutomationId = "Skybridge.FileTransfer.Receive" },
     @{ Name = "FileTransferConnectButton"; Handler = "OnFileTransferConnectClicked"; AutomationId = "Skybridge.FileTransfer.Connect" },
     @{ Name = "FileTransferDisconnectButton"; Handler = "OnFileTransferDisconnectClicked"; AutomationId = "Skybridge.FileTransfer.Disconnect" }

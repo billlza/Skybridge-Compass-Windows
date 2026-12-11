@@ -69,6 +69,8 @@ public sealed partial class MainWindow : Window
         ViewModel = new SessionViewModel(SessionViewModelDependencyFactory.CreateConfigured(_fileTransferWorkspace, _notifications, settings, ShowAppearanceMenu, _liveCodes.StartAsync));
         _liveCodes.Changed += OnCodeSessionChanged;
         _fileTransferWorkspace.Changed += OnFileTransferChanged;
+        _fileTransferWorkspace.TransferCompleted += OnTerminalFileTransfer;
+        _ = _fileTransferWorkspace.SetHistoryEnabledAsync(settings.KeepTransferHistory);
         ViewModel.PropertyChanged += OnFileTransferAccountChanged;
         RootShell.DataContext = ViewModel;
         RemoteControlHost = new RemoteControlHostViewModel(
@@ -189,6 +191,7 @@ public sealed partial class MainWindow : Window
         ViewModel.AccentColorEffectRequested -= OnAccentColorEffectRequested;
         _liveCodes.Changed -= OnCodeSessionChanged;
         _fileTransferWorkspace.Changed -= OnFileTransferChanged;
+        _fileTransferWorkspace.TransferCompleted -= OnTerminalFileTransfer;
         ViewModel.PropertyChanged -= OnFileTransferAccountChanged;
         DisposeShellActions();
         ViewModel.Dispose();

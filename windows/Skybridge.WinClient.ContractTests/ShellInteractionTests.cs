@@ -1,4 +1,5 @@
 using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.FileTransfer;
 
 internal static class ShellInteractionTests
 {
@@ -6,6 +7,7 @@ internal static class ShellInteractionTests
     [
         ("notification center opens the real surface and bounds unread history", NotificationsAsync),
         ("transfer notifications distinguish repeated files and do not replay after clear", TransfersAsync),
+        ("transfer history survives restart and respects clear and opt-out ordering", HistoryAsync),
         ("appearance menu and settings share persisted theme ownership", AppearanceAsync),
         ("legacy dark setting survives migration and invalid backgrounds are rejected", MigrationAsync)
     ];
@@ -13,6 +15,43 @@ internal static class ShellInteractionTests
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static async Task HistoryAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("skybridge-history-");
+        try
+        {
+            var archive = new FileTransferHistoryArchive(directory.FullName);
+            var item = new FileTransferHistoryItem("first.txt", "Sent", new string('a', 64), "verified", "one", 12);
+            await archive.SetEnabledAsync(true);
+            archive.Record(item);
+            await archive.DrainAsync();
+            var reopened = new FileTransferHistoryArchive(directory.FullName);
+            await reopened.SetEnabledAsync(true);
+            Check(reopened.Snapshot().Entries.SequenceEqual([item]), "Relaunched history lost the verified transfer.");
+            reopened.Record(item with { Name = "second.txt", TransferId = "two" });
+            await reopened.ClearAsync();
+            Check(reopened.Snapshot() is { Entries.Count: 0, Error: null }, "Clear did not follow the pending append.");
+            reopened.Record(item);
+            await reopened.SetEnabledAsync(false);
+            reopened.Record(item with { Name = "private.txt" });
+            await reopened.SetEnabledAsync(true);
+            Check(reopened.Snapshot() is { Entries.Count: 0, Error: null }, "Re-enabling retention resurrected a private or cleared transfer.");
+            var path = Path.Combine(directory.FullName, "transfer-history.json");
+            await File.WriteAllTextAsync(path, "broken");
+            var damaged = new FileTransferHistoryArchive(directory.FullName);
+            await damaged.SetEnabledAsync(true);
+            damaged.Record(item);
+            await damaged.DrainAsync();
+            Check(damaged.Snapshot().Error is not null && await File.ReadAllTextAsync(path) == "broken", "Loading or appending masked corrupt history.");
+            await damaged.ClearAsync();
+            Check(!File.Exists(path) && damaged.Snapshot().Error is null, "Explicit clear could not recover a corrupt history.");
+            damaged.Record(item);
+            await damaged.DrainAsync();
+            Check(damaged.Snapshot().Entries.SequenceEqual([item]), "Clear suppressed a later transfer.");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     private static Task NotificationsAsync()
