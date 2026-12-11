@@ -94,7 +94,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             try
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                _identity ??= await RemoteControlIdentityStore.LoadOrCreateAsync(_stateDirectory, _displayName, token).ConfigureAwait(false);
+                _identity = await OpenIdentityLockedAsync(token).ConfigureAwait(false);
                 identity = _identity;
             }
             finally { _operations.Release(); }
@@ -491,7 +491,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _identity ??= await RemoteControlIdentityStore.LoadOrCreateAsync(_stateDirectory, _displayName, cancellationToken).ConfigureAwait(false);
+            _identity = await OpenIdentityLockedAsync(cancellationToken).ConfigureAwait(false);
             localIdentity = new(account.AccountDisplayName, account.NebulaId, _identity.PublicMaterial.DeviceId, _identity.PublicMaterial.DeviceName);
             localIdentity.Validate();
             localPairing = _identity.PublicMaterial;
@@ -509,13 +509,40 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             material.ProtocolPublicKey, material.ProtocolPublicKeyFingerprint);
     }
 
+    internal event Action? RememberedPeersChanged;
+    private void OnRememberedPeersChanged() => RememberedPeersChanged?.Invoke();
+
+    // Caller owns _operations. Reuse the live protected store for both sessions and presentation.
+    private async Task<RemoteControlIdentityStore> OpenIdentityLockedAsync(CancellationToken token)
+    {
+        if (_identity is null)
+        {
+            _identity = await RemoteControlIdentityStore.LoadOrCreateAsync(_stateDirectory, _displayName, token).ConfigureAwait(false);
+            _identity.RememberedPeersChanged += OnRememberedPeersChanged;
+        }
+        return _identity;
+    }
+
+    internal async Task<IReadOnlyList<RemoteControlIdentityStore.RememberedPeer>> ReadRememberedPeersAsync(CancellationToken token)
+    {
+        await _operations.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _identity is null
+                ? await RemoteControlIdentityStore.ReadSavedPeersAsync(_stateDirectory, _displayName, token).ConfigureAwait(false)
+                : _identity.RememberedPeers();
+        }
+        finally { _operations.Release(); }
+    }
+
     internal async Task<RemoteControlIdentityStore> GetConnectionIdentityAsync(CancellationToken cancellationToken)
     {
         await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _identity ??= await RemoteControlIdentityStore.LoadOrCreateAsync(_stateDirectory, _displayName, cancellationToken).ConfigureAwait(false);
+            _identity = await OpenIdentityLockedAsync(cancellationToken).ConfigureAwait(false);
             return _identity;
         }
         finally { _operations.Release(); }
@@ -527,7 +554,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _identity ??= await RemoteControlIdentityStore.LoadOrCreateAsync(_stateDirectory, _displayName, cancellationToken).ConfigureAwait(false);
+            _identity = await OpenIdentityLockedAsync(cancellationToken).ConfigureAwait(false);
             return await BuildPreparationAsync(_identity, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -548,7 +575,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                 throw new InvalidOperationException("Stop incoming connections before changing the trusted peer list.");
             }
 
-            _identity ??= await RemoteControlIdentityStore.LoadOrCreateAsync(_stateDirectory, _displayName, cancellationToken).ConfigureAwait(false);
+            _identity = await OpenIdentityLockedAsync(cancellationToken).ConfigureAwait(false);
             // Complete fallible network discovery before committing authority. A
             // later adapter failure must not report an already trusted peer as unimported.
             var preparation = await BuildPreparationAsync(_identity, cancellationToken).ConfigureAwait(false);
@@ -688,6 +715,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         await _operations.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (_identity is not null) _identity.RememberedPeersChanged -= OnRememberedPeersChanged;
             _identity?.Dispose();
             _identity = null;
         }

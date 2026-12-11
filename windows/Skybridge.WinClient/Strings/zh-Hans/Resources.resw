@@ -639,13 +639,10 @@
     <comment>Local-machine online status capsule. Mac discovery.device.status.online.</comment>
   </data>
   <data name="DiscoveryTrustedRecentNoteTitle.Text" xml:space="preserve">
-    <value>已信任设备与最近连接</value>
+    <value>已信任设备</value>
     <comment>Honest-omission note title (no persisted trust/recent store on Windows yet). Mac 已信任设备 / 最近连接 sections.</comment>
   </data>
-  <data name="DiscoveryTrustedRecentNoteBody.Text" xml:space="preserve">
-    <value>配对后的设备会显示在这里。当前版本尚未持久化已信任设备列表或连接历史，因此暂不显示已信任或最近连接的设备。</value>
-    <comment>Honest-omission note body explaining why trusted/recent sections are not shown.</comment>
-  </data>
+
   <data name="DiscoveryDiscoveredDevicesHeader.Text" xml:space="preserve">
     <value>已发现设备</value>
     <comment>Discovered-devices group section header. Mac discovery.diagnostics.discoveredDevices / dashboard.discoveredDevices.</comment>
@@ -2069,4 +2066,8 @@
   <data name="MacDirectoryEmpty" xml:space="preserve"><value>Mac 共享的设备清单为空。</value></data>
   <data name="MacDirectoryOnline" xml:space="preserve"><value>在线</value></data>
   <data name="MacDirectoryOffline" xml:space="preserve"><value>离线</value></data>
+  <data name="DiscoveryNoSavedPeers" xml:space="preserve"><value>这台电脑还没有记住任何设备。</value></data>
+  <data name="DiscoverySavedPeersUnavailable" xml:space="preserve"><value>无法读取已保存的设备。</value></data>
+  <data name="DiscoveryTrustRemote" xml:space="preserve"><value>远程控制</value></data>
+  <data name="DiscoveryTrustFiles" xml:space="preserve"><value>局域网文件</value></data>
 </root>

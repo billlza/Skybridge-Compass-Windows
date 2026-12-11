@@ -2611,23 +2611,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- ===================================================================
-                                 已信任设备 / 最近连接 — HONEST OMISSION note. The Mac discovery
-                                 screen has dedicated "已信任设备" (trusted) and "最近连接" (recent)
-                                 sections, sourced on the Mac from TrustSyncService.activeTrustRecords
-                                 (a persisted PQC trust store) and a recent-connections history. The
-                                 Windows client has NEITHER yet: discovered peers carry only a
-                                 fingerprint (the candidate's TrustSummary literally says "fingerprint
-                                 only; pairing must provide the peer public key"), there is no
-                                 persisted trust store and no connection-history store in the
-                                 ViewModel/Services. Rather than fabricate a trusted/recent list, this
-                                 honest one-line note states why those sections are not shown — the
-                                 "omit honestly" path. (When a Windows trust/recent store lands, replace
-                                 this note with the real sections.) -->
-                            <!-- Split into two labeled placeholder cards (Trusted = green ring,
-                                 Recent = faint-green ring) so the section COUNT + headers match the
-                                 Mac 已信任设备 / 最近连接 sections. Honest empty state until a Windows
-                                 trust/recent store lands. -->
+                            <!-- Saved pairing scopes come from the local protected identity store. -->
                             <Border Style="{StaticResource GlassCard}"
                                 BorderBrush="{StaticResource SkyBridgeSuccessBrush}"
                                 BorderThickness="1"
@@ -2640,8 +2624,10 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xEB95;" FontSize="20" Foreground="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                                        <TextBlock x:Uid="DiscoveryTrustedRecentNoteTitle" Text="Trusted Devices &amp; Recent Connections" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                                        <TextBlock x:Uid="DiscoveryTrustedRecentNoteBody" Text="Paired devices will appear here. This version does not yet persist a trusted-device list or connection history, so trusted and recent devices are not shown yet." FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextWrapping="Wrap" />
+                                        <TextBlock x:Uid="DiscoveryTrustedRecentNoteTitle" Text="Trusted Devices" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                        <TextBlock x:Name="RememberedPeersText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                                   AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.RememberedPeers"
+                                                   FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

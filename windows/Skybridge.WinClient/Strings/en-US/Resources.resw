@@ -647,13 +647,10 @@
     <comment>Local-machine online status capsule. Mac discovery.device.status.online.</comment>
   </data>
   <data name="DiscoveryTrustedRecentNoteTitle.Text" xml:space="preserve">
-    <value>Trusted Devices &amp; Recent Connections</value>
+    <value>Trusted devices</value>
     <comment>Honest-omission note title (no persisted trust/recent store on Windows yet). Mac 已信任设备 / 最近连接 sections.</comment>
   </data>
-  <data name="DiscoveryTrustedRecentNoteBody.Text" xml:space="preserve">
-    <value>Paired devices will appear here. This version does not yet persist a trusted-device list or connection history, so trusted and recent devices are not shown yet.</value>
-    <comment>Honest-omission note body explaining why trusted/recent sections are not shown.</comment>
-  </data>
+
   <data name="DiscoveryDiscoveredDevicesHeader.Text" xml:space="preserve">
     <value>Discovered Devices</value>
     <comment>Discovered-devices group section header. Mac discovery.diagnostics.discoveredDevices / dashboard.discoveredDevices.</comment>
@@ -2114,4 +2111,8 @@
   <data name="MacDirectoryEmpty" xml:space="preserve"><value>The Mac shared an empty device list.</value></data>
   <data name="MacDirectoryOnline" xml:space="preserve"><value>Online</value></data>
   <data name="MacDirectoryOffline" xml:space="preserve"><value>Offline</value></data>
+  <data name="DiscoveryNoSavedPeers" xml:space="preserve"><value>No devices remembered on this PC.</value></data>
+  <data name="DiscoverySavedPeersUnavailable" xml:space="preserve"><value>Could not read saved devices.</value></data>
+  <data name="DiscoveryTrustRemote" xml:space="preserve"><value>Remote control</value></data>
+  <data name="DiscoveryTrustFiles" xml:space="preserve"><value>LAN files</value></data>
 </root>

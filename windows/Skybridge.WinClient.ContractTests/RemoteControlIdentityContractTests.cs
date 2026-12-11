@@ -43,6 +43,9 @@ public static class RemoteControlIdentityContractTests
         Reject<WebRtcProductHandshakeCodecException>(() => RemoteControlPairingMaterial.Create(peerId, "Peer", new byte[32], new byte[1184]), "wrong protocol public key length");
         Reject<InvalidDataException>(() => RemoteControlPairingMaterial.Create(peerId, "Peer", new byte[1952], new byte[32]), "wrong KEM public key length");
 
+        var absent = Path.Combine(Path.GetTempPath(), "skybridge-absent-" + Guid.NewGuid().ToString("N"));
+        Require((await RemoteControlIdentityStore.ReadSavedPeersAsync(absent, "Local", default)).Count == 0
+            && !Directory.Exists(absent), "Viewing an empty saved-device list must not provision an identity.");
         if (!MLDsa.IsSupported || !MLKem.IsSupported || !OperatingSystem.IsWindows())
         {
             if (requireNativePqc) { throw new PlatformNotSupportedException("Identity persistence acceptance requires Windows DPAPI and native PQC."); }
@@ -128,6 +131,13 @@ public static class RemoteControlIdentityContractTests
                 Require(await store.ImportApprovedPibPeerAsync(third, () => { }, default),
                     "approved PIB identity-only record committed for restart verification");
             }
+            var savedPath = Path.Combine(directory, "remote-control-identity.bin");
+            var beforeRead = await File.ReadAllBytesAsync(savedPath);
+            var savedPeers = await RemoteControlIdentityStore.ReadSavedPeersAsync(directory, "Display only", default, protector);
+            var rememberedWeb = savedPeers.Single(p => p.Id == webPeer.DeviceId);
+            Require(rememberedWeb.WebRtc && !rememberedWeb.RemoteControl && !rememberedWeb.LanFiles
+                && rememberedWeb.Fingerprint == webPeer.ProtocolPublicKeyFingerprint, "discovery preserves the remembered peer's exact pairing scope");
+            Require((await File.ReadAllBytesAsync(savedPath)).SequenceEqual(beforeRead), "display-only discovery rewrote the protected identity");
             using (var reopened = await RemoteControlIdentityStore.LoadOrCreateAsync(directory, "Windows test host", protector: protector).ConfigureAwait(false))
             {
                 Require(reopened.PublicMaterial.DeviceId == localId && reopened.PublicMaterial.ProtocolPublicKeyFingerprint == localFingerprint,

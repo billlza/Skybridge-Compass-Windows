@@ -639,13 +639,10 @@
     <comment>Local-machine online status capsule. Mac discovery.device.status.online.</comment>
   </data>
   <data name="DiscoveryTrustedRecentNoteTitle.Text" xml:space="preserve">
-    <value>信頼済みデバイスと最近の接続</value>
+    <value>信頼済みデバイス</value>
     <comment>Honest-omission note title (no persisted trust/recent store on Windows yet). Mac 已信任设备 / 最近连接 sections.</comment>
   </data>
-  <data name="DiscoveryTrustedRecentNoteBody.Text" xml:space="preserve">
-    <value>ペアリングしたデバイスはここに表示されます。このバージョンでは信頼済みデバイス一覧や接続履歴をまだ保存しないため、信頼済み・最近の接続デバイスは表示されません。</value>
-    <comment>Honest-omission note body explaining why trusted/recent sections are not shown.</comment>
-  </data>
+
   <data name="DiscoveryDiscoveredDevicesHeader.Text" xml:space="preserve">
     <value>検出されたデバイス</value>
     <comment>Discovered-devices group section header. Mac discovery.diagnostics.discoveredDevices / dashboard.discoveredDevices.</comment>
@@ -2069,4 +2066,8 @@
   <data name="MacDirectoryEmpty" xml:space="preserve"><value>Macが共有した一覧は空です。</value></data>
   <data name="MacDirectoryOnline" xml:space="preserve"><value>オンライン</value></data>
   <data name="MacDirectoryOffline" xml:space="preserve"><value>オフライン</value></data>
+  <data name="DiscoveryNoSavedPeers" xml:space="preserve"><value>このPCに記憶されたデバイスはありません。</value></data>
+  <data name="DiscoverySavedPeersUnavailable" xml:space="preserve"><value>保存済みのデバイスを読み取れません。</value></data>
+  <data name="DiscoveryTrustRemote" xml:space="preserve"><value>リモート操作</value></data>
+  <data name="DiscoveryTrustFiles" xml:space="preserve"><value>LANファイル</value></data>
 </root>

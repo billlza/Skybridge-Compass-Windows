@@ -34,6 +34,44 @@ public sealed partial class MainWindow
         _accountDevices.SetAccount(account.AccountDeviceScope);
         _accountDevices.Start();
     }
+    private int _rememberedPeersRead;
+
+    private void OnSavedPeersChanged() => DispatcherQueue.TryEnqueue(RefreshRememberedPeers);
+
+    private void OnRememberedDiscoveryChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(ViewModel.IsDeviceDiscoverySelected) or nameof(ViewModel.IsDiscoveryLocalScanModeSelected)
+            or nameof(ViewModel.IsSignedIn) or nameof(ViewModel.SelectedFeature))
+            RefreshRememberedPeers();
+    }
+
+    private async void RefreshRememberedPeers()
+    {
+        var read = ++_rememberedPeersRead;
+        var scope = ViewModel.AccountSession.AccountDeviceScope;
+        RememberedPeersText.Text = "";
+        if (_hostShutdownInProgress || scope is null || !ViewModel.IsDeviceDiscoverySelected || !ViewModel.IsDiscoveryLocalScanModeSelected) return;
+        bool Current() => !_hostShutdownInProgress && read == _rememberedPeersRead && ViewModel.AccountSession.AccountDeviceScope == scope;
+        try
+        {
+            var peers = await _remoteControlWorkspace.ReadRememberedPeersAsync(CancellationToken.None);
+            if (!Current()) return;
+            RememberedPeersText.Text = peers.Count == 0 ? RemoteControlText("DiscoveryNoSavedPeers") :
+                string.Join(Environment.NewLine, peers.Select(peer =>
+                {
+                    var scopes = new List<string>();
+                    if (peer.RemoteControl) scopes.Add(RemoteControlText("DiscoveryTrustRemote"));
+                    if (peer.LanFiles) scopes.Add(RemoteControlText("DiscoveryTrustFiles"));
+                    if (peer.WebRtc) scopes.Add("WebRTC");
+                    return $"{peer.Name} · {string.Join(" / ", scopes)} · {peer.Fingerprint}";
+                }));
+        }
+        catch (Exception error)
+        {
+            if (Current()) RememberedPeersText.Text = RemoteControlText("DiscoverySavedPeersUnavailable") + " " + error.Message;
+        }
+    }
+
     private WindowsWebRtcFileRecipient? _directorySource;
     private object? _pendingDirectoryRead;
 
@@ -98,6 +136,7 @@ public sealed partial class MainWindow
         if (_codeAccountScope != scope)
         {
             _codeAccountScope = scope;
+            RefreshRememberedPeers();
             await _liveCodes.StopAsync();
             ViewModel.ApplyLiveConnectionCodeStatus(RemoteControlText("FileTransferLiveDisconnected"), true);
         }

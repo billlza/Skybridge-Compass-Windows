@@ -66,6 +66,31 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
 
     public RemoteControlPairingMaterial PublicMaterial { get; private set; }
 
+    internal sealed record RememberedPeer(string Id, string Name, string Fingerprint, bool RemoteControl, bool LanFiles, bool WebRtc);
+    internal event Action? RememberedPeersChanged;
+
+    internal IReadOnlyList<RememberedPeer> RememberedPeers()
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            return _trusted.Concat(_filePaired).Concat(_webRtcCompared)
+                .DistinctBy(p => (p.DeviceId, p.ProtocolPublicKeyFingerprint))
+                .OrderBy(p => p.DeviceName, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.DeviceId, StringComparer.Ordinal)
+                .Select(peer => new RememberedPeer(peer.DeviceId, peer.DeviceName, peer.ProtocolPublicKeyFingerprint,
+                    _trusted.Any(peer.HasSameProtocolIdentity), _filePaired.Any(peer.HasSameProtocolIdentity),
+                    _webRtcCompared.Any(peer.HasSameProtocolIdentity))).ToArray();
+        }
+    }
+
+    internal static Task<IReadOnlyList<RememberedPeer>> ReadSavedPeersAsync(string directory, string displayName,
+        CancellationToken token, ISessionProtector? protector = null) => Task.Run<IReadOnlyList<RememberedPeer>>(() =>
+    {
+        using var existing = Open(directory, displayName, protector ?? new DpapiSessionProtector(),
+            AtomicSessionFileCommitter.Instance, token, existingOnly: true);
+        return existing?.RememberedPeers() ?? [];
+    }, token);
+
     public IReadOnlyList<RemoteControlPairingMaterial> TrustedMaterials
     {
         get { lock (_gate) { ThrowIfDisposed(); return _trusted.ToArray(); } }
@@ -90,19 +115,30 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
 
     internal static Task<RemoteControlIdentityStore> LoadOrCreateAsync(string stateDirectory, string displayName,
         ISessionProtector protector, ISessionFileCommitter committer, CancellationToken cancellationToken = default) =>
-        Task.Run(() => LoadOrCreate(stateDirectory, displayName, protector, committer, cancellationToken), cancellationToken);
+        Task.Run(() => Open(stateDirectory, displayName, protector, committer, cancellationToken, existingOnly: false)
+            ?? throw new InvalidOperationException("Local device identity was not created."), cancellationToken);
 
-    private static RemoteControlIdentityStore LoadOrCreate(string stateDirectory, string displayName,
-        ISessionProtector protector, ISessionFileCommitter committer, CancellationToken cancellationToken)
+    private static RemoteControlIdentityStore? Open(string stateDirectory, string displayName,
+        ISessionProtector protector, ISessionFileCommitter committer, CancellationToken cancellationToken, bool existingOnly)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stateDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         ArgumentNullException.ThrowIfNull(protector);
         ArgumentNullException.ThrowIfNull(committer);
-        RequireNativePqc();
         cancellationToken.ThrowIfCancellationRequested();
         var directory = Path.GetFullPath(stateDirectory);
-        Directory.CreateDirectory(directory);
+        if (existingOnly)
+        {
+            try
+            {
+                RejectLink(directory);
+                RejectLink(Path.Combine(directory, "remote-control-identity.bin"));
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+        }
+        RequireNativePqc();
+        if (!existingOnly) Directory.CreateDirectory(directory);
         RejectLink(directory);
         var lockPath = Path.Combine(directory, ".remote-control-identity.lock");
         RejectLinkIfPresent(lockPath);
@@ -118,6 +154,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             try { document = ReadDocument(path, protector, out protectedPreimage); }
             catch (FileNotFoundException)
             {
+                if (existingOnly) return null;
                 cancellationToken.ThrowIfCancellationRequested();
                 document = CreateDocument(displayName);
                 created = true;
@@ -127,7 +164,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             var store = new RemoteControlIdentityStore(directory, lease, protector, committer, document);
             try
             {
-                store.PreparePolicyBoundIdentity(document, created, protectedPreimage, cancellationToken);
+                if (!existingOnly) store.PreparePolicyBoundIdentity(document, created, protectedPreimage, cancellationToken);
                 transferred = true;
                 return store;
             }
@@ -254,6 +291,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
                     upgraded[upgradeIndex] = material;
                     Persist(upgraded, cancellationToken, requireCommit);
                     _trusted[upgradeIndex] = material;
+                    RememberedPeersChanged?.Invoke();
                     return true;
                 }
                 if (!CheckImport(material)) { return false; }
@@ -262,6 +300,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
                 var replacement = new List<RemoteControlPairingMaterial>(_trusted) { material };
                 Persist(replacement, cancellationToken, requireCommit);
                 _trusted.Add(material);
+                RememberedPeersChanged?.Invoke();
                 return true;
             }
         }, cancellationToken);
@@ -298,6 +337,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             var replacement = new List<RemoteControlPairingMaterial>(_webRtcCompared) { peer };
             Persist(_trusted, token, compared: replacement);
             _webRtcCompared.Add(peer);
+            RememberedPeersChanged?.Invoke();
         }
     }
 

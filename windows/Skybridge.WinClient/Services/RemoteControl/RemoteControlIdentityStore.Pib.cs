@@ -53,6 +53,7 @@ public sealed partial class RemoteControlIdentityStore
             var replacement = new List<RemoteControlPairingMaterial>(_filePaired) { peer };
             Persist(_trusted, token, requireCommit, filePeers: replacement);
             _filePaired.Add(peer);
+            RememberedPeersChanged?.Invoke();
         }
     }
 
