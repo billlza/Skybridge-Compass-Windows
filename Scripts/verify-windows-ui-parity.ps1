@@ -1187,7 +1187,7 @@ Assert-ItemsControlTemplate -Text $mainWindow -Binding "FileTransferQueue" -Item
 Assert-ItemsControlTemplate -Text $mainWindow -Binding "FileTransferHistory" -ItemTemplate "FileTransferHistoryItemTemplate"
 # BATCH 3 (A9) — the FT sidebar Recent Transfers card binds FileTransferHistory to the compact
 # recent-row template; the main History tab keeps the full carded template above.
-Assert-ItemsControlTemplate -Text $mainWindow -Binding "FileTransferHistory" -ItemTemplate "FileTransferRecentItemTemplate"
+Assert-ItemsControlTemplate -Text $mainWindow -Binding "RecentFileTransfers" -ItemTemplate "FileTransferRecentItemTemplate"
 Assert-ItemsControlTemplate -Text $mainWindow -Binding "RemoteDesktopSessions" -ItemTemplate "RemoteDesktopSessionItemTemplate"
 # BATCH 3 (B3) — the right-pane Trusted Active Sessions card also binds RemoteDesktopSessions to
 # the named summary-card template (Transport + Quality pills). The sidebar Active Sessions list

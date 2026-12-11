@@ -52,7 +52,7 @@ public sealed partial class MainWindow
 
     private void OnFileTransferDragOver(object sender, DragEventArgs args)
     {
-        args.AcceptedOperation = !_hostShutdownInProgress && !ViewModel.IsBusy &&
+        args.AcceptedOperation = !_hostShutdownInProgress && !ViewModel.InteractiveActionIsBusy &&
             args.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None;
     }
 
@@ -62,20 +62,52 @@ public sealed partial class MainWindow
         try
         {
             if (_hostShutdownInProgress || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
-            var items = await args.DataView.GetStorageItemsAsync();
-            var hasFolder = items.Any(item => item.IsOfType(StorageItemTypes.Folder));
-            if (hasFolder && items.Count != 1) throw new InvalidOperationException(RemoteControlText("FileTransferLiveSelectionLimit"));
-            var result = await _fileTransferWorkspace.SendSelectedPathsAsync(items.Select(item => item.Path).ToArray(), hasFolder);
-            ViewModel.ApplyLiveFileTransfer(await _fileTransferWorkspace.BuildReadOnlySnapshotAsync(), result.Status);
+            await ViewModel.RunFileSelectionAsync(async () =>
+            {
+                var items = await args.DataView.GetStorageItemsAsync();
+                var hasFolder = items.Any(item => item.IsOfType(StorageItemTypes.Folder));
+                if (hasFolder && items.Count != 1) throw new InvalidOperationException(RemoteControlText("FileTransferLiveSelectionLimit"));
+                var result = await _fileTransferWorkspace.StageDroppedPathsAsync(items.Select(item => item.Path).ToArray(), hasFolder);
+                ViewModel.ApplyLiveFileTransfer(await _fileTransferWorkspace.BuildReadOnlySnapshotAsync(), result.Status);
+            });
         }
         catch (Exception failure) { ViewModel.ApplyLiveFileTransfer(await _fileTransferWorkspace.BuildReadOnlySnapshotAsync(), failure.Message); }
         finally { deferral.Complete(); }
     }
 
+    private void OnDraftChanged() => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_hostShutdownInProgress) return;
+        var (files, sending) = _fileTransferWorkspace.DraftSnapshot();
+        DraftPanel.Visibility = files.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        DraftFiles.ItemsSource = files;
+        DraftFiles.IsEnabled = DraftClear.IsEnabled = DraftSend.IsEnabled = !sending;
+        DraftCancel.Visibility = sending ? Visibility.Visible : Visibility.Collapsed;
+    });
+
+    private async void OnSendDraft(object sender, RoutedEventArgs args)
+    {
+        try { await ViewModel.RunFileSelectionAsync(async () => { await _fileTransferWorkspace.SendDraftAsync(); }); }
+        catch (Exception failure) { ViewModel.ApplyLiveFileTransfer(_fileTransferWorkspace.Snapshot(), failure.Message); }
+    }
+
+    private void OnCancelDraft(object sender, RoutedEventArgs args) => _fileTransferWorkspace.CancelBatch();
+    private void OnEditDraft(object sender, RoutedEventArgs args)
+    {
+        var isClear = ReferenceEquals(sender, DraftClear);
+        var file = (sender as FrameworkElement)?.DataContext as DraftFile;
+        if (!isClear && file is null) return;
+        try { _fileTransferWorkspace.EditDraft(isClear ? null : file); }
+        catch (InvalidOperationException failure) { ViewModel.ApplyLiveFileTransfer(_fileTransferWorkspace.Snapshot(), failure.Message); }
+    }
+
     private async void OnFileTransferAccountChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(ViewModel.IsSignedIn) && !ViewModel.IsSignedIn && !_hostShutdownInProgress)
+        {
+            _fileTransferWorkspace.ForgetAccountDraft();
             await DisconnectFileTransferAsync();
+        }
     }
 
     private async void OnFileTransferDisconnectClicked(object sender, RoutedEventArgs args) => await DisconnectFileTransferAsync();
@@ -97,7 +129,25 @@ public sealed partial class MainWindow
             if (!_hostShutdownComplete)
                 _notifications.ObserveTransfers([item], RemoteControlText, ViewModel.Settings.ShowFileTransferNotifications);
         }) && !_hostShutdownComplete)
-            throw new InvalidOperationException("The transfer notification could not be dispatched.");
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "notifications", "The transfer notification could not be dispatched.");
+    }
+
+    private async void OnRevealReceivedFile(object sender, RoutedEventArgs args)
+    {
+        if (sender is not FrameworkElement { DataContext: ViewModels.FileTransferHistoryItemView { CanRevealReceivedFile: true } item }) return;
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(item.Detail);
+            var folder = await file.GetParentAsync() ?? throw new DirectoryNotFoundException(RemoteControlText("FileTransferRevealFailed"));
+            var options = new Windows.System.FolderLauncherOptions();
+            options.ItemsToSelect.Add(file);
+            if (!await Windows.System.Launcher.LaunchFolderAsync(folder, options))
+                throw new IOException(RemoteControlText("FileTransferRevealFailed"));
+        }
+        catch (Exception error)
+        {
+            ViewModel.ApplyLiveFileTransfer(_fileTransferWorkspace.Snapshot(), error.Message);
+        }
     }
 
     private async void OnClearTransferHistoryClicked(object sender, RoutedEventArgs args) =>
@@ -157,15 +207,30 @@ public sealed partial class MainWindow
 
         public async Task<IReadOnlyList<string>> SelectPathsAsync(bool folder, CancellationToken cancellationToken)
         {
+            var files = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(window.AppWindow.Id);
             if (folder)
             {
                 var picker = new Microsoft.Windows.Storage.Pickers.FolderPicker(window.AppWindow.Id);
                 var selected = await picker.PickSingleFolderAsync().AsTask(cancellationToken);
-                return selected is null ? [] : [selected.Path];
+                if (selected is null) return [];
+                files.SuggestedFolder = selected.Path;
             }
-            var files = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(window.AppWindow.Id);
             var selection = await files.PickMultipleFilesAsync().AsTask(cancellationToken);
             return selection.Select(file => file.Path).ToArray();
+        }
+
+        public async Task<bool> ConfirmResendAsync(string name, CancellationToken token)
+        {
+            var result = await window._dialogs.ShowAsync(() => new NativeWindowDialog(new ContentDialog
+            {
+                XamlRoot = window.RootShell.XamlRoot,
+                Title = window.RemoteControlText("FileTransferDraftCheckReceipt"),
+                Content = name,
+                PrimaryButtonText = window.RemoteControlText("FileTransferDraftResend"),
+                CloseButtonText = window.RemoteControlText("FileTransferLiveCancel"),
+                DefaultButton = ContentDialogButton.Close
+            }), token);
+            return result == WindowDialogResult.Primary;
         }
 
         public async Task<FileRecipientSelection?> SelectRecipientAsync(IReadOnlyList<LanFileRecipient> connected, WindowsWebRtcFileRecipient? webRtc, CancellationToken cancellationToken)

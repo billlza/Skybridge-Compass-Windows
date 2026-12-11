@@ -27,7 +27,11 @@ internal sealed class WorkspaceCountNotifier
 
     public void CoreDiagnosticFactsChanged() => Notify(nameof(SessionViewModel.CoreDiagnosticFactCount));
 
-    public void FileTransferHistoryChanged() => Notify(nameof(SessionViewModel.FileTransferHistoryCount));
+    public void FileTransferHistoryChanged()
+    {
+        Notify(nameof(SessionViewModel.FileTransferHistoryCount));
+        Notify(nameof(SessionViewModel.RecentFileTransfers));
+    }
 
     public void UsbDevicesChanged() => Notify(nameof(SessionViewModel.UsbDeviceCount));
 

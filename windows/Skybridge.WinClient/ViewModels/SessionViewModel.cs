@@ -1916,6 +1916,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
 
     public string ConnectionStatus => ConnectionState.ToString();
 
+    internal Task RunFileSelectionAsync(Func<Task> action) => _workspaceBusyCoordinator.RunFileSelectionAsync(action);
     internal bool InteractiveActionIsBusy => _workspaceBusyCoordinator.InteractiveActionIsBusy;
 
     public bool IsBusy
@@ -2180,6 +2181,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     }
 
     public int FileTransferHistoryCount => FileTransferHistory.Count;
+    public IReadOnlyList<FileTransferHistoryItemView> RecentFileTransfers => FileTransferHistory.Take(3).ToArray();
 
     public string RemoteDesktopStatus
     {

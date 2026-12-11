@@ -136,6 +136,7 @@ public sealed partial class MainWindow
         if (_codeAccountScope != scope)
         {
             _codeAccountScope = scope;
+            _fileTransferWorkspace.ForgetAccountDraft();
             RefreshRememberedPeers();
             await _liveCodes.StopAsync();
             ViewModel.ApplyLiveConnectionCodeStatus(RemoteControlText("FileTransferLiveDisconnected"), true);

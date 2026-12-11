@@ -2070,4 +2070,16 @@
   <data name="DiscoverySavedPeersUnavailable" xml:space="preserve"><value>无法读取已保存的设备。</value></data>
   <data name="DiscoveryTrustRemote" xml:space="preserve"><value>远程控制</value></data>
   <data name="DiscoveryTrustFiles" xml:space="preserve"><value>局域网文件</value></data>
+  <data name="FileTransferDraftReady" xml:space="preserve"><value>已选择文件。检查待发送清单后点击发送。</value></data>
+  <data name="FileTransferDraftEmpty" xml:space="preserve"><value>请选择要发送的文件。</value></data>
+  <data name="FileTransferDraftOtherPeer" xml:space="preserve"><value>待发送文件已绑定到之前选择的设备。</value></data>
+  <data name="FileTransferDraftCheckReceipt" xml:space="preserve"><value>请先核对接收方是否已收到这个文件。</value></data>
+  <data name="FileTransferDraftResend" xml:space="preserve"><value>再次发送</value></data>
+  <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>待发送文件</value></data>
+  <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>移除</value></data>
+  <data name="FileTransferDraftSend.Content" xml:space="preserve"><value>发送…</value></data>
+  <data name="FileTransferDraftClear.Content" xml:space="preserve"><value>清空选择</value></data>
+  <data name="FileTransferDraftCancel.Content" xml:space="preserve"><value>取消传输</value></data>
+  <data name="FileTransferReveal.Content" xml:space="preserve"><value>在文件资源管理器中显示</value></data>
+  <data name="FileTransferRevealFailed" xml:space="preserve"><value>无法在文件资源管理器中显示接收的文件。</value></data>
 </root>

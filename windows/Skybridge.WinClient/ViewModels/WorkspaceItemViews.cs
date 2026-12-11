@@ -362,6 +362,7 @@ public sealed record FileTransferHistoryItemView(
     string? ReceiptReference = null)
 {
     public bool HasReceiptReference => ReceiptReference is not null;
+    public bool CanRevealReceivedFile => Result == "Received" && HasReceiptReference && System.IO.Path.IsPathFullyQualified(Detail);
 
     public static FileTransferHistoryItemView FromItem(FileTransferHistoryItem item) =>
         new(item.Name, item.Result, item.FileHash, item.Detail,

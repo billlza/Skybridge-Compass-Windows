@@ -7,7 +7,7 @@ using Skybridge.WinClient.Services.RemoteControl;
 
 namespace Skybridge.WinClient.Services;
 
-internal sealed record WindowsWebRtcFileRecipient(WebRtcProductSessionIncarnation Owner, string DeviceId, string Name);
+internal sealed record WindowsWebRtcFileRecipient(WebRtcProductSessionIncarnation Owner, string DeviceId, string Name, string SignerFingerprint);
 internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
 {
     private readonly IWebRtcProductControlPlane _plane;
@@ -70,7 +70,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         {
             if (!PairingApproved.IsCompletedSuccessfully) throw new InvalidOperationException("Confirm the six digits on both devices first.");
             var peer = PairingApproved.GetAwaiter().GetResult();
-            return new(_owner, peer.DeviceId, peer.DeviceName);
+            return new(_owner, peer.DeviceId, peer.DeviceName, peer.ProtocolPublicKeyFingerprint);
         }
     }
     private void Inbound(byte[] payload)

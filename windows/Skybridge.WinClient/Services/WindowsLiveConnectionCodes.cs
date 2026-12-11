@@ -482,6 +482,7 @@ internal sealed class WindowsLiveConnectionCodes(
     {
         Operation? previous;
         lock (_gate) { previous = _current; _current = null; _fileSession = null; previous?.Stop.Cancel(); }
+        DirectorySourceChanged?.Invoke();
         if (previous is not null) { await previous.Ended.Task.ConfigureAwait(false); previous.Stop.Dispose(); }
     }
     public async ValueTask DisposeAsync()

@@ -644,7 +644,7 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
         // Card: Options / 选项
         d.Add(new("File Transfer", "Options · Show notification", "On (default)", DisplayOnly + "."));
         d.Add(new("File Transfer", "Options · Resume enabled", "On (default)", NotPersisted + ". Bound to auto-retry policy on mac; display-only here."));
-        d.Add(new("File Transfer", "Options · Keep history", "On (default)", NotWired + ". History retention needs a store before mutation."));
+        d.Add(new("File Transfer", "Options · Keep history", "On (default)", "The transfer archive follows the saved retention preference."));
         d.Add(new("File Transfer", "Options · Keep system awake", "Off (default)", DisplayOnly + ". Power requests require explicit runtime ownership."));
         d.Add(new("File Transfer", "Options · Retry count", "3 (default)", NotPersisted + "."));
         // Card: Security / 安全

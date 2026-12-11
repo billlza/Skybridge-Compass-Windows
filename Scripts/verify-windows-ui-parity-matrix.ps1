@@ -514,6 +514,22 @@ foreach ($templateSignal in @(
 # The file workspace owns explicit pairing, receive and connection lifecycle controls. Check their
 # location and handlers before excluding them from the shared-template inventory.
 [xml]$actionTemplateDocument = $mainWindow
+$draft = $actionTemplateDocument.SelectSingleNode("//*[local-name()='Border' and @*[local-name()='Name' and .='DraftPanel']]")
+Assert-True ($null -ne $draft -and $null -ne $draft.SelectSingleNode("ancestor::*[contains(@Visibility, 'IsFileTransferTransferTabSelected')]")) "The pending batch must belong to the transfer tab."
+foreach ($entry in @{Send="OnSendDraft"; Clear="OnEditDraft"; Cancel="OnCancelDraft"}.GetEnumerator()) {
+    $id = "Skybridge.FileTransfer.Draft." + $entry.Key
+    $buttons = @($draft.SelectNodes(".//*[local-name()='Button' and @AutomationProperties.AutomationId='$id']"))
+    Assert-True ($buttons.Count -eq 1 -and $buttons[0].GetAttribute("Click") -eq $entry.Value) "Missing native draft action: $id"
+    [void]$buttons[0].ParentNode.RemoveChild($buttons[0])
+}
+foreach ($item in @(
+    @{Template="PendingFileItemTemplate"; Id="Skybridge.FileTransfer.Draft.Remove"; Handler="OnEditDraft"},
+    @{Template="FileTransferHistoryItemTemplate"; Id="Skybridge.FileTransfer.History.Reveal"; Handler="OnRevealReceivedFile"}
+)) {
+    $button = @($actionTemplateDocument.SelectNodes("//*[local-name()='DataTemplate' and @*[local-name()='Key' and .='$($item.Template)']]//*[local-name()='Button' and @AutomationProperties.AutomationId='$($item.Id)']"))
+    Assert-True ($button.Count -eq 1 -and $button[0].GetAttribute("Click") -eq $item.Handler) "File row action is missing its owner or handler: $($item.Id)"
+    [void]$button[0].ParentNode.RemoveChild($button[0])
+}
 $cloudButton = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button' and @AutomationProperties.AutomationId='Skybridge.DeviceDiscovery.RequestMacDirectory']"))
 Assert-True ($cloudButton.Count -eq 1 -and $cloudButton[0].GetAttribute("Click") -eq "OnMacDirectoryRequest" -and
     $null -ne $cloudButton[0].SelectSingleNode("ancestor::*[contains(@Visibility, 'IsDiscoveryCloudModeSelected')]")) "Directory requests belong to the iCloud discovery tab."

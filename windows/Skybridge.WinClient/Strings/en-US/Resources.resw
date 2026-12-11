@@ -2115,4 +2115,16 @@
   <data name="DiscoverySavedPeersUnavailable" xml:space="preserve"><value>Could not read saved devices.</value></data>
   <data name="DiscoveryTrustRemote" xml:space="preserve"><value>Remote control</value></data>
   <data name="DiscoveryTrustFiles" xml:space="preserve"><value>LAN files</value></data>
+  <data name="FileTransferDraftReady" xml:space="preserve"><value>Files selected. Review your batch, then choose Send.</value></data>
+  <data name="FileTransferDraftEmpty" xml:space="preserve"><value>Select a file to send.</value></data>
+  <data name="FileTransferDraftOtherPeer" xml:space="preserve"><value>The pending batch belongs to the previously selected device.</value></data>
+  <data name="FileTransferDraftCheckReceipt" xml:space="preserve"><value>Check whether the recipient already received this file.</value></data>
+  <data name="FileTransferDraftResend" xml:space="preserve"><value>Send again</value></data>
+  <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>Selected files</value></data>
+  <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>Remove</value></data>
+  <data name="FileTransferDraftSend.Content" xml:space="preserve"><value>Send…</value></data>
+  <data name="FileTransferDraftClear.Content" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="FileTransferDraftCancel.Content" xml:space="preserve"><value>Cancel transfer</value></data>
+  <data name="FileTransferReveal.Content" xml:space="preserve"><value>Show in File Explorer</value></data>
+  <data name="FileTransferRevealFailed" xml:space="preserve"><value>Could not show the received file in File Explorer.</value></data>
 </root>

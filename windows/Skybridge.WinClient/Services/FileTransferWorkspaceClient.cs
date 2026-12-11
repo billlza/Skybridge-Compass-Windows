@@ -22,6 +22,8 @@ internal interface IFileTransferSelectionClient
     }
     Task<bool> ApproveIncomingAsync(ClassicFileMetadata metadata, string destinationDirectory, CancellationToken cancellationToken);
     Task<bool> CompareLanDeviceAsync(string device, string digits, CancellationToken token);
+    Task<bool> ConfirmResendAsync(string name, CancellationToken token) =>
+        throw new InvalidOperationException("Confirm the previous delivery before resending.");
     string DestinationDirectory { get; }
 }
 
@@ -44,6 +46,39 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
     private readonly HashSet<string> _connected = new(StringComparer.Ordinal);
     private readonly List<Task> _observations = [];
     private readonly TransferProgress _progress;
+    private readonly FileSelectionDraft _draft = new();
+    private Audio.AccountAudioAuthorization? _draftAccount;
+    private CancellationTokenSource? _sending;
+    internal event Action? DraftChanged;
+    internal (IReadOnlyList<DraftFile> Files, bool Sending) DraftSnapshot()
+    {
+        lock (_state) return (_draft.Files, _sending is not null);
+    }
+
+    internal void EditDraft(DraftFile? remove)
+    {
+        lock (_state)
+        {
+            if (_sending is not null) throw new InvalidOperationException(_text("FileTransferLiveBusy"));
+            if (remove is null) _draft.Clear();
+            else _draft.Remove(remove);
+        }
+        DraftChanged?.Invoke();
+    }
+
+    internal void ForgetAccountDraft()
+    {
+        lock (_state)
+        {
+            _sending?.Cancel();
+            _draft.Clear();
+            _draftAccount = null;
+        }
+        DraftChanged?.Invoke();
+    }
+
+    internal void CancelBatch() { lock (_state) _sending?.Cancel(); }
+
     private ClassicFileTransferListener? _listener;
     private Task _listenerObservation = Task.CompletedTask;
     private long _lastProgress;
@@ -97,8 +132,8 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
     public string BuildSelectFolderPendingStatus() => DefaultSelectFolderPendingStatus;
     public string BuildShareQrPendingStatus() => DefaultShareQrPendingStatus;
     public Task<FileTransferWorkspaceSnapshot> BuildReadOnlySnapshotAsync() => Task.FromResult(Snapshot());
-    public Task<FileTransferWorkspaceActionResult> BuildSelectFilesActionAsync() => SelectAndSendAsync(false);
-    public Task<FileTransferWorkspaceActionResult> BuildSelectFolderActionAsync() => SelectAndSendAsync(true);
+    public Task<FileTransferWorkspaceActionResult> BuildSelectFilesActionAsync() => SelectDraftAsync(false);
+    public Task<FileTransferWorkspaceActionResult> BuildSelectFolderActionAsync() => SelectDraftAsync(true);
     public Task<FileTransferWorkspaceActionResult> BuildShareQrActionAsync() => Task.FromResult(BuildDefaultShareQrActionResult());
 
     private CancellationTokenSource? _passiveScope;
@@ -204,20 +239,58 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         finally { Volatile.Write(ref _disconnecting, 0); }
     }
 
-    internal Task<FileTransferWorkspaceActionResult> SendSelectedPathsAsync(IReadOnlyList<string> paths, bool folder) => SelectAndSendAsync(folder, paths);
+    internal Task<FileTransferWorkspaceActionResult> StageDroppedPathsAsync(IReadOnlyList<string> paths, bool folder) =>
+        SelectDraftAsync(folder, paths);
 
-    private async Task<FileTransferWorkspaceActionResult> SelectAndSendAsync(bool folder, IReadOnlyList<string>? selectedPaths = null)
+    private async Task<FileTransferWorkspaceActionResult> SelectDraftAsync(bool folder, IReadOnlyList<string>? dropped = null)
     {
         if (!await _outbound.WaitAsync(0)) throw new InvalidOperationException(_text("FileTransferLiveBusy"));
-        string? staging = null;
         try
         {
             var account = RequireAccount();
-            var paths = selectedPaths ?? await _selection.SelectPathsAsync(folder, _lifetime.Token);
+            using var selection = CancellationTokenSource.CreateLinkedTokenSource(_connectionsLifetime.Token, _lifetime.Token);
+            var paths = dropped ?? await _selection.SelectPathsAsync(folder, selection.Token);
             if (paths.Count == 0) return Result("FileTransferLiveCancelled");
-            if (paths.Count > 64 || (folder && paths.Count != 1) || paths.Any(string.IsNullOrWhiteSpace))
-                throw new InvalidOperationException(_text("FileTransferLiveSelectionLimit"));
-            using var batch = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, _connectionsLifetime.Token);
+            selection.Token.ThrowIfCancellationRequested();
+            var epoch = _accountEpoch() ?? throw new InvalidOperationException(_text("FileTransferLiveSignIn"));
+            if (RequireAccount().NebulaId != account.NebulaId) throw new InvalidOperationException(_text("FileTransferLiveSignIn"));
+            lock (_state)
+            {
+                epoch.RequireCurrent();
+                if (!ReferenceEquals(_draftAccount, epoch)) _draft.Clear();
+                _draftAccount = epoch;
+                if (!_draft.TryAdd(paths, dropped is not null && folder)) throw new InvalidOperationException(_text("FileTransferLiveSelectionLimit"));
+            }
+            DraftChanged?.Invoke();
+            return Result("FileTransferDraftReady");
+        }
+        finally { _outbound.Release(); }
+    }
+
+    internal async Task<FileTransferWorkspaceActionResult> SendDraftAsync()
+    {
+        if (!await _outbound.WaitAsync(0)) throw new InvalidOperationException(_text("FileTransferLiveBusy"));
+        string? staging = null;
+        CancellationTokenSource? batch = null;
+        try
+        {
+            var account = RequireAccount();
+            batch = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, _connectionsLifetime.Token);
+            Audio.AccountAudioAuthorization epoch;
+            IReadOnlyList<DraftFile> files;
+            bool confirmRetry;
+            lock (_state)
+            {
+                epoch = _draftAccount ?? throw new InvalidOperationException(_text("FileTransferLiveSignIn"));
+                epoch.RequireCurrent();
+                files = _draft.Files;
+                if (files.Count == 0) throw new InvalidOperationException(_text("FileTransferDraftEmpty"));
+                confirmRetry = _draft.NeedsReceiptCheck;
+                _sending = batch;
+            }
+            DraftChanged?.Invoke();
+            if (confirmRetry && !await _selection.ConfirmResendAsync(files[0].Name, batch.Token))
+                return Result("FileTransferLiveCancelled");
             var choice = await _selection.SelectRecipientAsync(_workspace.ConnectedFileRecipients(account), _codes?.FileRecipient, batch.Token);
             if (choice is null) return Result("FileTransferLiveCancelled");
             batch.Token.ThrowIfCancellationRequested();
@@ -225,23 +298,39 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                 throw new InvalidOperationException(_text("FileTransferLiveSignIn"));
             Func<string, string, CancellationToken, Task<ClassicFileTransferResult>> send;
             CancellationToken lifetime = batch.Token;
+            void CheckRecipient(string id, string signer)
+            {
+                epoch.RequireCurrent();
+                lock (_state)
+                    if (!_draft.Accepts(id, signer)) throw new InvalidOperationException(_text("FileTransferDraftOtherPeer"));
+            }
+            string deviceId, signerFingerprint;
             switch (choice)
             {
                 case FileRecipientSelection.Connected live:
                     var connected = _workspace.RequireConnectedFileRecipient(live.Recipient, account);
+                    deviceId = live.Recipient.DeviceId;
+                    signerFingerprint = live.Recipient.SignerFingerprint;
                     lifetime = connected.Lifetime;
                     send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(connected, live.Recipient, id, path, _progress, ct);
                     break;
                 case FileRecipientSelection.WebRtc online:
+                    deviceId = online.Recipient.DeviceId;
+                    signerFingerprint = online.Recipient.SignerFingerprint;
                     var codes = _codes ?? throw new InvalidOperationException(_text("FileTransferLiveNoPeers"));
                     send = (id,path,ct) => codes.SendFileAsync(online.Recipient, id, path, new TransferProgress(ReportWebRtcProgress), ct);
                     break;
                 case FileRecipientSelection.Discovered discovery:
+                    CheckRecipient(RemoteControlHandshakeBinding.CanonicalDeviceId(discovery.Candidate.Peer.DeviceId),
+                        discovery.Candidate.Peer.PublicKeyFingerprint);
+                    batch.Token.ThrowIfCancellationRequested();
                     var session = await ConnectAsync(discovery.Candidate, account);
                     session.RequireFileTransferRoute(discovery.Candidate);
                     var recipient = session.CurrentFileRecipient() ?? throw new InvalidOperationException(_text("FileTransferLiveNoPeers"));
                     if (recipient.Port != discovery.Candidate.Routes.FileTransfer?.Port)
                         throw new InvalidOperationException(_text("FileTransferLiveNoPeers"));
+                    deviceId = recipient.DeviceId;
+                    signerFingerprint = recipient.SignerFingerprint;
                     lifetime = session.Lifetime;
                     send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(session, recipient, id, path, _progress, ct);
                     break;
@@ -249,13 +338,28 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             }
             using var admission = CancellationTokenSource.CreateLinkedTokenSource(batch.Token, lifetime);
             using var power = WindowsPowerKeepAwake.Arm();
-            if (folder)
+            CheckRecipient(deviceId, signerFingerprint);
+            lock (_state) _draft.Bind(deviceId, signerFingerprint);
+            foreach (var file in files)
             {
-                SetStatus(_text("FileTransferLivePackaging"));
-                staging = Path.Combine(Path.GetTempPath(), "SkyBridgeTransfer-" + Guid.NewGuid().ToString("N"));
-                paths = [await FileTransferFolderArchive.CreateAsync(paths[0], staging, admission.Token)];
+                epoch.RequireCurrent();
+                admission.Token.ThrowIfCancellationRequested();
+                var path = file.Path;
+                if (file.IsFolder)
+                {
+                    SetStatus(_text("FileTransferLivePackaging"));
+                    staging = Path.Combine(Path.GetTempPath(), "SkyBridgeTransfer-" + Guid.NewGuid().ToString("N"));
+                    path = await FileTransferFolderArchive.CreateAsync(path, staging, admission.Token);
+                }
+                lock (_state)
+                {
+                    epoch.RequireCurrent();
+                    _draft.BeginFile(file);
+                }
+                await SendFileAsync(send, path, admission.Token);
+                lock (_state) _draft.Remove(file);
+                DraftChanged?.Invoke();
             }
-            foreach (var path in paths) await SendFileAsync(send, path, admission.Token);
             return Result("FileTransferLiveCompleted");
         }
         catch (Exception failure)
@@ -268,7 +372,13 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         finally
         {
             try { if (staging is not null) Directory.Delete(staging, recursive: true); }
-            finally { _outbound.Release(); }
+            finally
+            {
+                lock (_state) _sending = null;
+                batch?.Dispose();
+                _outbound.Release();
+                DraftChanged?.Invoke();
+            }
         }
     }
 

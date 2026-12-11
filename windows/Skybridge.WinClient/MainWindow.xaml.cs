@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window
         _remoteControlWorkspace.RememberedPeersChanged += OnSavedPeersChanged;
         ViewModel.PropertyChanged += OnRememberedDiscoveryChanged;
         _fileTransferWorkspace.Changed += OnFileTransferChanged;
+        _fileTransferWorkspace.DraftChanged += OnDraftChanged;
         _fileTransferWorkspace.TransferCompleted += OnTerminalFileTransfer;
         _ = _fileTransferWorkspace.SetHistoryEnabledAsync(settings.KeepTransferHistory);
         ViewModel.PropertyChanged += OnFileTransferAccountChanged;
@@ -197,6 +198,7 @@ public sealed partial class MainWindow : Window
         _remoteControlWorkspace.RememberedPeersChanged -= OnSavedPeersChanged;
         ViewModel.PropertyChanged -= OnRememberedDiscoveryChanged;
         _fileTransferWorkspace.Changed -= OnFileTransferChanged;
+        _fileTransferWorkspace.DraftChanged -= OnDraftChanged;
         _fileTransferWorkspace.TransferCompleted -= OnTerminalFileTransfer;
         ViewModel.PropertyChanged -= OnFileTransferAccountChanged;
         DisposeShellActions();

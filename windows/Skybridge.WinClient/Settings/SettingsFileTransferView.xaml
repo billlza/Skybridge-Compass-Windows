@@ -309,7 +309,7 @@
                             TextWrapping="Wrap"
                             Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                     </StackPanel>
-                    <Border
+                    <Button
                         Grid.Column="1"
                         x:Name="ClearHistoryAffordance"
                         x:Uid="SettingsFileTransferClearHistoryAffordance"
@@ -319,7 +319,7 @@
                         CornerRadius="{StaticResource SkyBridgeButtonCornerRadius}"
                         Padding="12,6"
                         VerticalAlignment="Center"
-                        Tapped="OnClearTransferHistoryTapped"
+                        Click="OnClearTransferHistoryClicked" AutomationProperties.AutomationId="Skybridge.Settings.ClearTransferHistory"
                         ToolTipService.ToolTip="清除传输历史记录">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon
@@ -334,7 +334,7 @@
                                 Foreground="{StaticResource SkyBridgeTextPrimaryBrush}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </Border>
+                    </Button>
                 </Grid>
 
                 <!-- 传输时保持唤醒 → Settings.KeepSystemAwakeDuringTransfer. The preference flips a

@@ -7,6 +7,7 @@ internal static class ShellInteractionTests
     [
         ("notification center opens the real surface and bounds unread history", NotificationsAsync),
         ("transfer notifications distinguish repeated files and do not replay after clear", TransfersAsync),
+        ("file batches append distinct selections and retain their authenticated recipient until cleared", DraftAsync),
         ("transfer history survives restart and respects clear and opt-out ordering", HistoryAsync),
         ("appearance menu and settings share persisted theme ownership", AppearanceAsync),
         ("legacy dark setting survives migration and invalid backgrounds are rejected", MigrationAsync)
@@ -15,6 +16,28 @@ internal static class ShellInteractionTests
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static Task DraftAsync()
+    {
+        var draft = new FileSelectionDraft();
+        string A(string name) => Path.Combine(Path.GetTempPath(), name);
+        Check(draft.TryAdd([A("first")], false) && draft.TryAdd([A("second"), A("first")], false)
+            && draft.Files.Select(f => f.Name).SequenceEqual(["first", "second"]), "Selected files were replaced, duplicated, or reordered.");
+        Check(!draft.TryAdd([A("folder")], true) && !draft.TryAdd(["relative"], false)
+            && !draft.TryAdd(Enumerable.Range(0, 64).Select(i => A(i.ToString())).ToArray(), false)
+            && draft.Files.Count == 2, "Invalid selection changed the pending batch.");
+        draft.Bind("peer", "signer");
+        draft.BeginFile(draft.Files[0]);
+        draft.Remove(draft.Files[0]);
+        Check(!draft.NeedsReceiptCheck && !draft.Accepts("peer", "different") && !draft.Accepts("other", "signer"), "First receipt released the remaining batch's owner.");
+        draft.BeginFile(draft.Files[0]);
+        Check(draft.NeedsReceiptCheck && draft.TryAdd([A("third")], false) && draft.NeedsReceiptCheck,
+            "Appending lost the uncertain delivery.");
+        draft.Clear();
+        Check(draft.Files.Count == 0 && !draft.NeedsReceiptCheck && draft.Accepts("other", "signer")
+            && draft.TryAdd([A("folder")], true) && draft.Files.Single().IsFolder, "Clear did not release the draft and its owner.");
+        return Task.CompletedTask;
     }
 
     private static async Task HistoryAsync()

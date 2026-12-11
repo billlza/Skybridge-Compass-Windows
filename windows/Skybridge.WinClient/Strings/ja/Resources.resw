@@ -2070,4 +2070,16 @@
   <data name="DiscoverySavedPeersUnavailable" xml:space="preserve"><value>保存済みのデバイスを読み取れません。</value></data>
   <data name="DiscoveryTrustRemote" xml:space="preserve"><value>リモート操作</value></data>
   <data name="DiscoveryTrustFiles" xml:space="preserve"><value>LANファイル</value></data>
+  <data name="FileTransferDraftReady" xml:space="preserve"><value>ファイルを選択しました。内容を確認して送信してください。</value></data>
+  <data name="FileTransferDraftEmpty" xml:space="preserve"><value>送信するファイルを選択してください。</value></data>
+  <data name="FileTransferDraftOtherPeer" xml:space="preserve"><value>残りのファイルは前回選択したデバイス宛てです。</value></data>
+  <data name="FileTransferDraftCheckReceipt" xml:space="preserve"><value>相手がすでにこのファイルを受け取っていないか確認してください。</value></data>
+  <data name="FileTransferDraftResend" xml:space="preserve"><value>再送信</value></data>
+  <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>選択したファイル</value></data>
+  <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>削除</value></data>
+  <data name="FileTransferDraftSend.Content" xml:space="preserve"><value>送信…</value></data>
+  <data name="FileTransferDraftClear.Content" xml:space="preserve"><value>選択を解除</value></data>
+  <data name="FileTransferDraftCancel.Content" xml:space="preserve"><value>転送を中止</value></data>
+  <data name="FileTransferReveal.Content" xml:space="preserve"><value>エクスプローラーで表示</value></data>
+  <data name="FileTransferRevealFailed" xml:space="preserve"><value>受信ファイルをエクスプローラーで表示できません。</value></data>
 </root>

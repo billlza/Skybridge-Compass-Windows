@@ -170,7 +170,7 @@ public sealed partial class SettingsFileTransferView : UserControl
         }
     }
 
-    private async void OnClearTransferHistoryTapped(object sender, TappedRoutedEventArgs e)
+    private async void OnClearTransferHistoryClicked(object sender, RoutedEventArgs e)
     {
         if (DataContext is SessionViewModel viewModel)
             ClearHistoryStatusText.Text = await viewModel.ClearFileTransferHistoryAsync();

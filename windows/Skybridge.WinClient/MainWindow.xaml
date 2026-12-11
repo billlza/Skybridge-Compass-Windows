@@ -1038,6 +1038,13 @@
              Name/Result/FileHash/Detail). Carded per-row (GlassCard) to match the Mac
              EnhancedHistoryRowView's own ultraThinMaterial card. No inline Button.
              =================================================================== -->
+        <DataTemplate x:Key="PendingFileItemTemplate">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="{Binding Name}" ToolTipService.ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Button Grid.Column="1" x:Uid="FileTransferDraftRemove" Content="Remove" Click="OnEditDraft" AutomationProperties.AutomationId="Skybridge.FileTransfer.Draft.Remove" />
+            </Grid>
+        </DataTemplate>
+
         <DataTemplate x:Key="FileTransferHistoryItemTemplate">
             <Border Style="{StaticResource GlassCard}" Padding="12" Margin="0,0,0,8">
                 <Grid ColumnSpacing="12">
@@ -1069,6 +1076,9 @@
                                 <TextBlock x:Uid="FileTransferReceiptReferenceHint" Text="Verified byte count and transfer ID" />
                             </ToolTipService.ToolTip>
                         </TextBlock>
+                        <Button x:Uid="FileTransferReveal" Content="Show in File Explorer" Click="OnRevealReceivedFile"
+                                HorizontalAlignment="Left" AutomationProperties.AutomationId="Skybridge.FileTransfer.History.Reveal"
+                                Visibility="{Binding CanRevealReceivedFile, Converter={StaticResource BoolToVisibilityConverter}}" />
                     </StackPanel>
                     <!-- Verification shield pill (Mac scan-result capsule) -->
                     <Border
@@ -2826,7 +2836,7 @@
                                                  FileTransferHistoryItemTemplate stays on the main
                                                  History tab. Both bind the REAL FileTransferHistory. -->
                                             <ItemsControl
-                                                ItemsSource="{Binding FileTransferHistory}"
+                                                ItemsSource="{Binding RecentFileTransfers}"
                                                 ItemTemplate="{StaticResource FileTransferRecentItemTemplate}"
                                                 Visibility="{Binding FileTransferHistoryCount, Converter={StaticResource CountToVisibilityConverter}}" />
                                         </StackPanel>
@@ -2914,6 +2924,18 @@
                                                 <TextBlock AutomationProperties.AutomationId="Skybridge.FileTransfer.RecipientHeading" x:Uid="FileRecipientHeading" Text="Receiving device" FontWeight="SemiBold" VerticalAlignment="Center" />
                                                 <Button Grid.Column="1" x:Name="FileTransferConnectButton" x:Uid="FileTransferLiveConnectButton" Content="Choose device" Click="OnFileTransferConnectClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Connect" VerticalAlignment="Center" />
                                             </Grid>
+                                        </Border>
+
+                                        <Border x:Name="DraftPanel" Style="{StaticResource GlassCard}" Visibility="Collapsed" Margin="16,0">
+                                            <StackPanel Spacing="8">
+                                                <TextBlock x:Uid="FileTransferDraftHeading" Text="Selected files" FontWeight="SemiBold" />
+                                                <ListView x:Name="DraftFiles" SelectionMode="None" MaxHeight="220" ItemTemplate="{StaticResource PendingFileItemTemplate}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button x:Name="DraftSend" x:Uid="FileTransferDraftSend" Content="Send…" Click="OnSendDraft" AutomationProperties.AutomationId="Skybridge.FileTransfer.Draft.Send" />
+                                                    <Button x:Name="DraftClear" x:Uid="FileTransferDraftClear" Content="Clear selection" Click="OnEditDraft" AutomationProperties.AutomationId="Skybridge.FileTransfer.Draft.Clear" />
+                                                    <Button x:Name="DraftCancel" x:Uid="FileTransferDraftCancel" Content="Cancel transfer" Click="OnCancelDraft" AutomationProperties.AutomationId="Skybridge.FileTransfer.Draft.Cancel" />
+                                                </StackPanel>
+                                            </StackPanel>
                                         </Border>
 
                                         <!-- QR preview (gated by IsFileTransferShareQrCodeVisible) -->
