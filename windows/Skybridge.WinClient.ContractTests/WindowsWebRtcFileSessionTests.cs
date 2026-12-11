@@ -26,6 +26,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC scan rejection withholds publication and successful completion after the final chunk", () => Transfer(true, rejectPublication: true)),
         ("WebRTC never sends a rejection for a file already committed when its final ACK cannot be written", LostAckAfterCommit),
+        ("a full transfer queue holds WebRTC offers before consent and before opening a file", IncomingWaitsForSlot),
         ("Mac cloud directory accepts only the remembered Mac and its matching read-only reply", CloudDirectory),
         ("WebRTC SAS rejects mismatch, stale transcript, signer change and silent capability downgrade", PairingBoundaries),
         ("the first authenticated offer waits for both comparisons and a successful trust commit", FirstOfferDuringPairingCommit),
@@ -269,6 +270,40 @@ internal static class WindowsWebRtcFileSessionTests
         }
     }
     private static Task Decline() => Transfer(accept: false);
+
+    private static async Task IncomingWaitsForSlot()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "sb-incoming-slot-" + Guid.NewGuid().ToString("N")));
+        var slots = new FileTransferSlots();
+        slots.SetLimit(1);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var otherTransfer = await slots.AcquireAsync(stop.Token);
+        var peer = Peer("id:slot-peer", "Peer", 6);
+        var rejected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool atDestination = false, prompted = false;
+        try
+        {
+            var worker = new WindowsWebRtcIncomingFiles(Task.FromResult(peer), new(() => { atDestination = true; return directory.FullName; },
+                (_, _, _) => { prompted = true; return Task.FromResult(false); }, _ => { }, (_, _, _) => { }, Slots: slots),
+                (data, _) =>
+                {
+                    Require(JsonSerializer.SerializeToElement(data).GetProperty("op").GetString() == "error", "A declined file was acknowledged.");
+                    rejected.TrySetResult(); return Task.CompletedTask;
+                }, effect => effect(), new byte[32]);
+            worker.Enqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "metadata", transferId = Guid.NewGuid().ToString("D"),
+                senderDeviceId = peer.DeviceId, fileName = "queued.txt", fileSize = 0, chunkSize = 65536, totalChunks = 0 }));
+            var running = worker.RunAsync(stop.Token);
+            try
+            {
+                Require(atDestination && !prompted && Directory.GetFiles(directory.FullName).Length == 0, "A saturated receiver admitted the next file.");
+                otherTransfer.Dispose();
+                await rejected.Task.WaitAsync(stop.Token);
+                Require(prompted && Directory.GetFiles(directory.FullName).Length == 0, "The next file did not follow normal consent after release.");
+            }
+            finally { stop.Cancel(); try { await running; } catch (OperationCanceledException) when (stop.IsCancellationRequested) { } }
+        }
+        finally { directory.Delete(true); }
+    }
 
     private static async Task LostAckAfterCommit()
     {

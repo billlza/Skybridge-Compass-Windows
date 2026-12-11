@@ -14,6 +14,8 @@ internal static class ClassicFileTransferOperationTests
         ("a lost final receipt requires checking the recipient and a verified rejection does not", MissingReceipt),
         ("classic scan refusal discards staged bytes and produces a verified negative receipt", () => ScanAtCommit(null)),
         ("sender settings reject unsupported values and cancellation interrupts the rate limiter", SettingsBoundary),
+        ("file concurrency follows live limits, retains FIFO order, and releases cancelled waiters", SlotAdmission),
+        ("file concurrency defaults and legacy imports remain independent of network connections", SlotSettings),
         ("history never marks failed, missing or mismatched receipts as delivered", HistoryRejectsUnverified),
         ("classic receiver rejects a changed whole file and removes its partial output", BadDigest),
         ("classic receiver cancellation retires its partial output without overwriting files", Cancellation),
@@ -77,6 +79,68 @@ internal static class ClassicFileTransferOperationTests
         try { await wait; throw new InvalidOperationException("A cancelled pacing wait succeeded."); }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         await new FileSendSettings.Pacer(0).WaitAsync(65536, CancellationToken.None);
+    }
+
+    private static async Task SlotAdmission()
+    {
+        var slots = new FileTransferSlots();
+        using var time = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var active = await Task.WhenAll(Enumerable.Range(0,3).Select(_ => slots.AcquireAsync(time.Token)));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(time.Token);
+        var cancelled = slots.AcquireAsync(cancel.Token);
+        var first = slots.AcquireAsync(time.Token);
+        var second = slots.AcquireAsync(time.Token);
+        Require(!first.IsCompleted && !second.IsCompleted, "Default capacity exceeded three files.");
+        slots.SetLimit(1);
+        cancel.Cancel();
+        try { using var unexpected = await cancelled; throw new InvalidOperationException("A cancelled waiter acquired a slot."); }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        active[0].Dispose(); active[0].Dispose(); active[1].Dispose();
+        Require(!first.IsCompleted && !second.IsCompleted, "Shrinking the limit released a still-active slot.");
+        active[2].Dispose();
+        using var granted = await first;
+        Require(!second.IsCompleted, "A later file bypassed the first waiting file.");
+        slots.SetLimit(2);
+        using var next = await second;
+        using var backlog = CancellationTokenSource.CreateLinkedTokenSource(time.Token);
+        var blocked = Enumerable.Range(0,32).Select(_ => slots.AcquireAsync(backlog.Token)).ToArray();
+        try { using var overflow = await slots.AcquireAsync(time.Token); throw new InvalidOperationException("The pending file limit was ignored."); }
+        catch (IOException) { }
+        backlog.Cancel();
+        foreach (var waiter in blocked)
+        {
+            try { using var unexpected = await waiter; throw new InvalidOperationException("A cancelled file remained admitted."); }
+            catch (OperationCanceledException) when (backlog.IsCancellationRequested) { }
+        }
+        slots.SetLimit(3);
+        using var afterCancel = await slots.AcquireAsync(time.Token);
+    }
+
+    private static Task SlotSettings()
+    {
+        var root = Directory.CreateTempSubdirectory("sb-file-settings-");
+        try
+        {
+            var store = new SettingsStore(root.FullName);
+            Require(store.Load().Settings.MaxConcurrentFileTransfers == 3, "A new profile did not use three file slots.");
+            foreach (var (old, expected) in new[] { (1,1), (4,4), (10,3), (20,5) })
+            {
+                File.WriteAllText(store.FilePath, System.Text.Json.JsonSerializer.Serialize(new { SchemaVersion = 1, MaxConcurrentConnections = old }));
+                var migrated = store.ImportFrom(store.FilePath);
+                Require(migrated.Trusted && migrated.Settings.MaxConcurrentFileTransfers == expected && migrated.Settings.MaxConcurrentConnections == old,
+                    "An older file or network limit was migrated incorrectly.");
+            }
+            var settings = new SkyBridgeSettings { MaxConcurrentConnections = 20, MaxConcurrentFileTransfers = 2 };
+            Require(store.Save(settings).Succeeded && store.Load().Settings.MaxConcurrentFileTransfers == 2, "The separate limit was not persisted.");
+            settings.MaxConcurrentFileTransfers = 6;
+            Require(!store.Save(settings).Succeeded, "An unsupported file limit was saved.");
+            File.WriteAllText(store.FilePath, "{invalid");
+            using var service = new SettingsService(store);
+            try { service.RequireTrustedTransferSettings(); throw new InvalidOperationException("A corrupt store authorized default transfer policy."); }
+            catch (InvalidDataException) { }
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
     }
 
     private static async Task MissingReceipt()

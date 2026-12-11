@@ -18,19 +18,21 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
     private readonly Action? _requireCurrent;
     private readonly PublishReceivedFile? _publish;
     private readonly Func<bool>? _keepAwake;
+    private readonly FileTransferSlots? _slots;
     private readonly CancellationTokenSource _lifetime;
     private readonly Task _run;
 
     internal ClassicFileTransferListener(Func<string, LanProductControlSession> resolveSession, string destination,
         Func<ClassicFileMetadata, string, CancellationToken, Task<bool>> approve, IProgress<ClassicFileTransferProgress> progress,
         Action<ClassicFileMetadata?, ClassicFileTransferResult?, Exception?> completed, CancellationToken cancellationToken, IPAddress? localAddress = null,
-        Action? requireCurrent = null, PublishReceivedFile? publish = null, Func<bool>? keepAwake = null)
+        Action? requireCurrent = null, PublishReceivedFile? publish = null, Func<bool>? keepAwake = null, FileTransferSlots? slots = null)
     {
         _resolveSession = resolveSession; _destination = destination; _approve = approve; _progress = progress; _completed = completed;
         _listener = new(localAddress ?? IPAddress.IPv6Any, 0);
         _requireCurrent = requireCurrent;
         _publish = publish;
         _keepAwake = keepAwake;
+        _slots = slots;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
@@ -48,12 +50,12 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
 
     private async Task RunAsync()
     {
-        var workers = new List<Task>(2);
+        var workers = new List<Task>(FileTransferSlots.Maximum);
         try
         {
             while (true)
             {
-                if (workers.Count == 2)
+                if (workers.Count == FileTransferSlots.Maximum)
                 {
                     var finished = await Task.WhenAny(workers).ConfigureAwait(false);
                     await finished.ConfigureAwait(false);
@@ -98,6 +100,19 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
                 {
                     using var approval = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
                     approval.CancelAfter(TimeSpan.FromSeconds(45));
+                    IDisposable? admitted = null;
+                    if (_slots is not null)
+                    {
+                        try { admitted = await _slots.AcquireAsync(approval.Token).ConfigureAwait(false); }
+                        catch (Exception error) when (error is IOException || (error is OperationCanceledException && !operation.IsCancellationRequested))
+                        {
+                            await ClassicFileTransferOperation.SendReceiptAsync(stream,
+                                new(metadata.TransferId, false, 0, 2, Error: "The receiver's transfer queue is busy."), key, operation.Token).ConfigureAwait(false);
+                            throw;
+                        }
+                    }
+                    using var slot = admitted;
+                    operation.Token.ThrowIfCancellationRequested();
                     var accepted = await _approve(metadata, _destination, approval.Token).ConfigureAwait(false);
                     if (!accepted)
                     {

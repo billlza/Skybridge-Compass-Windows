@@ -255,6 +255,7 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     // ---- File Transfer ---------------------------------------------------------------
     public string DefaultTransferPath { get => _service.DefaultTransferPath; set => _service.DefaultTransferPath = value; }
     public int MaxConcurrentConnections { get => _service.MaxConcurrentConnections; set => _service.MaxConcurrentConnections = value; }
+    public int MaxConcurrentFileTransfers { get => _service.MaxConcurrentFileTransfers; set => _service.MaxConcurrentFileTransfers = value; }
     public int TransferBufferSize { get => _service.TransferBufferSize; set => _service.TransferBufferSize = value; }
     public double TransferSpeedLimitMBps { get => _service.TransferSpeedLimitMBps; set => _service.TransferSpeedLimitMBps = value; }
     public bool ShowFileTransferNotifications { get => _service.ShowFileTransferNotifications; set => _service.ShowFileTransferNotifications = value; }

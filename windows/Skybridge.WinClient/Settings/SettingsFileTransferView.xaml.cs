@@ -89,7 +89,7 @@ public sealed partial class SettingsFileTransferView : UserControl
         // only recompute when one of the three throughput inputs changed.
         if (string.IsNullOrEmpty(e.PropertyName)
             || e.PropertyName == nameof(SettingsCoordinator.TransferSpeedLimitMBps)
-            || e.PropertyName == nameof(SettingsCoordinator.MaxConcurrentConnections)
+            || e.PropertyName == nameof(SettingsCoordinator.MaxConcurrentFileTransfers)
             || e.PropertyName == nameof(SettingsCoordinator.TransferBufferSize))
         {
             UpdateEstimatedRate();
@@ -117,7 +117,7 @@ public sealed partial class SettingsFileTransferView : UserControl
             return;
         }
 
-        var concurrency = Math.Max(1, coordinator.MaxConcurrentConnections);
+        var concurrency = coordinator.MaxConcurrentFileTransfers;
         var aggregateMBps = rateLimitMBps * concurrency;
         var chunkKB = Math.Max(1, coordinator.TransferBufferSize / 1024);
 

@@ -536,7 +536,6 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
     private const string NotPersisted = "Not persisted";
     private const string NotWired = "Not wired";
     private const string DefaultTransferPathKey = "defaultTransferPath";
-    private const string MaxConcurrentConnectionsKey = "maxConcurrentConnections";
     private const string CurrentConfigKey = "currentConfig";
     private const string VideoQualityKey = "videoQuality";
     private const string RefreshIntervalKey = "refreshInterval";
@@ -638,7 +637,7 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
     {
         // Card: Config / 配置
         d.Add(new("File Transfer", "Config · Default path", "~/Downloads (default)", $"{DisplayOnly}. Settings key: {DefaultTransferPathKey}. Receive directory picker is visible; saving the path is not wired on Windows."));
-        d.Add(new("File Transfer", "Config · Max concurrent transfers", "10 (default)", $"{NotPersisted}. Settings key: {MaxConcurrentConnectionsKey}. Runtime concurrency must be applied through the file-transfer settings bridge."));
+        d.Add(new("File Transfer", "Config · Max concurrent transfers", "3 (default · 1–5)", $"Ordinary LAN and WebRTC files share the {nameof(SkyBridgeSettings.MaxConcurrentFileTransfers)} limit."));
         d.Add(new("File Transfer", "Config · Chunk size", "128 KiB (default · 64/128/256/512 KiB)", "New outgoing files advertise the saved chunk size."));
         d.Add(new("File Transfer", "Config · Rate limit", "Unlimited (default · 0…500 MiB/s)", "The LAN and WebRTC senders pace outgoing file data."));
         // Card: Options / 选项

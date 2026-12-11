@@ -99,7 +99,7 @@ public sealed class SettingsStore : ISettingsStore
                 return SettingsStoreLoadResult.EmptyFile(new SkyBridgeSettings());
             }
 
-            var loaded = JsonSerializer.Deserialize<SkyBridgeSettings>(bytes, JsonOptions);
+            var loaded = DeserializeSettings(bytes);
             if (loaded is null)
             {
                 return SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), "settings_json_empty");
@@ -193,7 +193,7 @@ public sealed class SettingsStore : ISettingsStore
                 return SettingsStoreLoadResult.EmptyFile(new SkyBridgeSettings());
             }
 
-            var loaded = JsonSerializer.Deserialize<SkyBridgeSettings>(bytes, JsonOptions);
+            var loaded = DeserializeSettings(bytes);
             if (loaded is null)
             {
                 return SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), "settings_json_empty");
@@ -217,6 +217,18 @@ public sealed class SettingsStore : ISettingsStore
         {
             return SettingsStoreLoadResult.IoFailure(new SkyBridgeSettings());
         }
+    }
+
+    private static SkyBridgeSettings? DeserializeSettings(byte[] bytes)
+    {
+        using var document = JsonDocument.Parse(bytes);
+        var settings = document.RootElement.Deserialize<SkyBridgeSettings>(JsonOptions);
+        // Old files used the network slider for both purposes. Retain a non-default
+        // choice up to the file protocol's limit without changing the network preference.
+        if (settings is not null && !document.RootElement.TryGetProperty(nameof(SkyBridgeSettings.MaxConcurrentFileTransfers), out _) &&
+            settings.MaxConcurrentConnections is > 0 and not 10)
+            settings.MaxConcurrentFileTransfers = Math.Min(settings.MaxConcurrentConnections, SkyBridgeSettings.MaximumConcurrentFileTransfers);
+        return settings;
     }
 
     private static string? Validate(SkyBridgeSettings? settings)
@@ -265,6 +277,7 @@ public sealed class SettingsStore : ISettingsStore
         if (string.IsNullOrWhiteSpace(settings.DefaultTransferPath)
             || settings.MaxConcurrentConnections < 1
             || settings.MaxConcurrentConnections > 128
+            || settings.MaxConcurrentFileTransfers is < 1 or > SkyBridgeSettings.MaximumConcurrentFileTransfers
             || settings.TransferBufferSize < 4096
             || settings.TransferBufferSize > 16 * 1024 * 1024
             || settings.TransferSpeedLimitMBps < 0)

@@ -2452,7 +2452,7 @@ foreach ($signal in @(
     "ResetMonitorData",
     "ClearHistoryData",
     "defaultTransferPath",
-    "maxConcurrentConnections",
+    "nameof(SkyBridgeSettings.MaxConcurrentFileTransfers)",
     "currentConfig",
     "videoQuality",
     "refreshInterval",

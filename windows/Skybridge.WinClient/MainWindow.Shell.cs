@@ -71,8 +71,10 @@ public sealed partial class MainWindow
 
     private async void OnShellSettingsChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModels.SettingsCoordinator.KeepTransferHistory))
+        if (_operatorSettings.RuntimeTruth.Trusted && (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModels.SettingsCoordinator.KeepTransferHistory)))
             await _fileTransferWorkspace.SetHistoryEnabledAsync(ViewModel.Settings.KeepTransferHistory);
+        if (_operatorSettings.RuntimeTruth.Trusted && (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModels.SettingsCoordinator.MaxConcurrentFileTransfers)))
+            _fileTransferSlots.SetLimit(ViewModel.Settings.MaxConcurrentFileTransfers);
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName is nameof(ViewModels.SettingsCoordinator.BackgroundTheme) or nameof(ViewModels.SettingsCoordinator.CustomBackgroundPath))
             await ApplyShellBackgroundAsync();
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModels.SettingsCoordinator.ShowSystemNotifications))

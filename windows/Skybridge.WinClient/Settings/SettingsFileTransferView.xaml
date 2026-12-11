@@ -108,7 +108,7 @@
                         Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                 </StackPanel>
 
-                <!-- 最大并发传输数 → Settings.MaxConcurrentConnections (REAL-PERSIST, 1…20). -->
+                <!-- 同时进行的收发任务共用 1–5 个传输名额。 -->
                 <StackPanel Spacing="2">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -121,14 +121,14 @@
                             Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                         <TextBlock
                             Grid.Column="1"
-                            Text="{Binding Settings.MaxConcurrentConnections, Converter={StaticResource CountLabelConverter}}"
+                            Text="{Binding Settings.MaxConcurrentFileTransfers, Converter={StaticResource CountLabelConverter}}"
                             Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                     </Grid>
                     <Slider
                         Minimum="1"
-                        Maximum="20"
+                        Maximum="5"
                         StepFrequency="1"
-                        Value="{Binding Settings.MaxConcurrentConnections, Mode=TwoWay}" />
+                        Value="{Binding Settings.MaxConcurrentFileTransfers, Mode=TwoWay}" />
                 </StackPanel>
 
                 <!-- The native Windows and Apple file frames admit 64–512 KiB chunks. -->
@@ -190,7 +190,7 @@
 
                 <!-- 预计吞吐 — REAL computed read-only status row. The value is derived in code-behind
                      from the ACTUAL selected 传输速率限制 (TransferSpeedLimitMBps), 最大并发传输数
-                     (MaxConcurrentConnections), and 分片大小 (TransferBufferSize) — no fabricated
+                     (MaxConcurrentFileTransfers), and 分片大小 (TransferBufferSize) — no fabricated
                      numbers. It recomputes whenever any of those three coordinator props change. When
                      the rate limit is 0 (unlimited) it honestly reports "受网络与磁盘限制" instead of
                      inventing a throughput figure. NOT a stored setting — pure computed display. -->

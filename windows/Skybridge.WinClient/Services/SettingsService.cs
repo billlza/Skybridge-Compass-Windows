@@ -20,6 +20,8 @@ namespace Skybridge.WinClient.Services;
 
 public sealed class SkyBridgeSettings
 {
+    public const int DefaultConcurrentFileTransfers = 3;
+    public const int MaximumConcurrentFileTransfers = 5;
     // Schema version stamped into every saved file; SettingsStore rejects mismatches.
     public int SchemaVersion { get; set; } = SettingsStore.CurrentSchemaVersion;
 
@@ -65,7 +67,8 @@ public sealed class SkyBridgeSettings
 
     // ---- File Transfer ---------------------------------------------------------------
     public string DefaultTransferPath { get; set; } = "%USERPROFILE%\\Downloads";
-    public int MaxConcurrentConnections { get; set; } = 10; // single source of truth; shared w/ Advanced
+    public int MaxConcurrentConnections { get; set; } = 10;
+    public int MaxConcurrentFileTransfers { get; set; } = DefaultConcurrentFileTransfers;
     public int TransferBufferSize { get; set; } = 131072;
     public double TransferSpeedLimitMBps { get; set; } = 0;
     public bool ShowFileTransferNotifications { get; set; } = true;
@@ -189,6 +192,11 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public SkyBridgeSettings Snapshot => _model.Clone();
 
     public SettingsRuntimeTruth RuntimeTruth => _runtimeTruth;
+    internal void RequireTrustedTransferSettings()
+    {
+        var truth = RuntimeTruth;
+        if (!truth.Trusted) throw new InvalidDataException("Restore or import valid file-transfer settings before transferring files. " + truth.LastErrorCode);
+    }
 
     // ---- Write-through plumbing ------------------------------------------------------
 
@@ -363,6 +371,15 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     // ---- File Transfer ---------------------------------------------------------------
     public string DefaultTransferPath { get => _model.DefaultTransferPath; set => Set(_model.DefaultTransferPath, value, v => _model.DefaultTransferPath = v); }
     public int MaxConcurrentConnections { get => _model.MaxConcurrentConnections; set => Set(_model.MaxConcurrentConnections, value, v => _model.MaxConcurrentConnections = v); }
+    public int MaxConcurrentFileTransfers
+    {
+        get => _model.MaxConcurrentFileTransfers;
+        set
+        {
+            if (value is < 1 or > SkyBridgeSettings.MaximumConcurrentFileTransfers) throw new ArgumentOutOfRangeException(nameof(value));
+            Set(_model.MaxConcurrentFileTransfers, value, v => _model.MaxConcurrentFileTransfers = v);
+        }
+    }
     public int TransferBufferSize { get => _model.TransferBufferSize; set => Set(_model.TransferBufferSize, value, v => _model.TransferBufferSize = v); }
     public double TransferSpeedLimitMBps { get => _model.TransferSpeedLimitMBps; set => Set(_model.TransferSpeedLimitMBps, value, v => _model.TransferSpeedLimitMBps = v); }
     public bool ShowFileTransferNotifications { get => _model.ShowFileTransferNotifications; set => Set(_model.ShowFileTransferNotifications, value, v => _model.ShowFileTransferNotifications = v); }

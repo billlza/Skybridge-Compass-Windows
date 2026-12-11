@@ -209,13 +209,32 @@ public sealed partial class MainWindow
     {
         private readonly WindowsDiscoveryBrowserClient _peerDiscovery =
             WindowsNativeRuntimeDependencyFactory.CreateFeaturePeerDiscoveryClient();
-        public string DestinationDirectory => Environment.ExpandEnvironmentVariables(window.ViewModel.Settings.DefaultTransferPath);
+        public string DestinationDirectory
+        {
+            get { window._operatorSettings.RequireTrustedTransferSettings(); return Environment.ExpandEnvironmentVariables(window.ViewModel.Settings.DefaultTransferPath); }
+        }
         public bool KeepAwakeDuringTransfer => window.ViewModel.Settings.KeepSystemAwakeDuringTransfer;
-        public FileSendSettings SendSettings => new(window.ViewModel.Settings.TransferBufferSize, window.ViewModel.Settings.TransferSpeedLimitMBps);
+        public FileTransferSlots TransferSlots => window._fileTransferSlots;
+        public FileSendSettings SendSettings
+        {
+            get { window._operatorSettings.RequireTrustedTransferSettings(); return new(window.ViewModel.Settings.TransferBufferSize, window.ViewModel.Settings.TransferSpeedLimitMBps); }
+        }
         public PublishReceivedFile PublishIncoming => (partial, root, name, hash, authorize, token) =>
-            window.ViewModel.Settings.ScanTransferFilesForVirus
-                ? WindowsReceivedFileScan.PublishAsync(partial, root, name, hash, window.ViewModel.Settings.ScanLevel, authorize, token)
-                : ClassicFileTransferReceiver.PublishVerifiedAsync(partial, root, name, hash, authorize, token);
+        {
+            var settings = window._operatorSettings;
+            settings.RequireTrustedTransferSettings();
+            var scan = settings.ScanTransferFilesForVirus;
+            var level = settings.ScanLevel;
+            void AuthorizePublication(Action publish) => authorize(() =>
+            {
+                settings.RequireTrustedTransferSettings();
+                if (settings.ScanTransferFilesForVirus && (!scan || level != settings.ScanLevel))
+                    throw new IOException("File scan settings changed before the file could be saved.");
+                publish();
+            });
+            return scan ? WindowsReceivedFileScan.PublishAsync(partial, root, name, hash, level, AuthorizePublication, token)
+                : ClassicFileTransferReceiver.PublishVerifiedAsync(partial, root, name, hash, AuthorizePublication, token);
+        };
 
         public async Task<IReadOnlyList<string>> SelectPathsAsync(bool folder, CancellationToken cancellationToken)
         {

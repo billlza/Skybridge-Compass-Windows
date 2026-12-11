@@ -4390,7 +4390,7 @@ foreach ($settingsSignal in @(
     "ResetMonitorData",
     "ClearHistoryData",
     "defaultTransferPath",
-    "maxConcurrentConnections",
+    "nameof(SkyBridgeSettings.MaxConcurrentFileTransfers)",
     "Config · Chunk size",
     "Config · Rate limit",
     "Options · Resume enabled",

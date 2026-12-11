@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
     public RemoteControlHostViewModel RemoteControlHost { get; }
     private readonly WindowsDeviceWorkspace _remoteControlWorkspace = new();
     private readonly FileTransferWorkspaceClient _fileTransferWorkspace;
+    private readonly Services.FileTransfer.FileTransferSlots _fileTransferSlots = new();
     private readonly WindowsLiveConnectionCodes _liveCodes;
 
     private RemoteControl.RemoteControlViewerWindow? _remoteControlViewer;
@@ -61,7 +62,7 @@ public sealed partial class MainWindow : Window
             Path.Combine(AppContext.BaseDirectory, "WebRTC", "skybridge-webrtc-helper.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyBridgeCompass"),
             new(() => selection.DestinationDirectory, selection.ApproveIncomingAsync, ReportIncomingWebRtcProgress, CompleteIncomingWebRtc,
-                selection.PublishIncoming, () => selection.KeepAwakeDuringTransfer), CopyConnectionCode, CompareWebRtcPairingAsync);
+                selection.PublishIncoming, () => selection.KeepAwakeDuringTransfer, selection.TransferSlots), CopyConnectionCode, CompareWebRtcPairingAsync);
         _fileTransferWorkspace = new(_remoteControlWorkspace, selection,
             ReadCurrentDeviceAccount, RemoteControlText, _liveCodes, ReadFileAccountOwner);
         var settings = new SettingsService();
@@ -76,7 +77,11 @@ public sealed partial class MainWindow : Window
         _fileTransferWorkspace.Changed += OnFileTransferChanged;
         _fileTransferWorkspace.DraftChanged += OnDraftChanged;
         _fileTransferWorkspace.TransferCompleted += OnTerminalFileTransfer;
-        _ = _fileTransferWorkspace.SetHistoryEnabledAsync(settings.KeepTransferHistory);
+        if (settings.RuntimeTruth.Trusted)
+        {
+            _ = _fileTransferWorkspace.SetHistoryEnabledAsync(settings.KeepTransferHistory);
+            _fileTransferSlots.SetLimit(settings.MaxConcurrentFileTransfers);
+        }
         ViewModel.PropertyChanged += OnFileTransferAccountChanged;
         RootShell.DataContext = ViewModel;
         RemoteControlHost = new RemoteControlHostViewModel(
