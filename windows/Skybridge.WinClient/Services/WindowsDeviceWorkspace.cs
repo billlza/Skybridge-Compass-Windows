@@ -104,7 +104,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             var material = identity.PublicMaterial;
             var local = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId, material.DeviceId, material.DeviceName);
             local.Validate();
-            var osVersion = QPeriaptPeerPlatform.LocalVersion();
+            var osVersion = QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version);
             var refresh = identity.CreateKemRefreshResponder(authorization.RequireCurrent, osVersion, transferListener != null);
             var pairing = identity.CreatePibResponder(pairingApproval, authorization.RequireCurrent, transferListener != null);
             LanProductControlListener? audioListener = null;

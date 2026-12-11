@@ -15,14 +15,14 @@ public sealed partial class RemoteControlIdentityStore
             route.Port == 0 || string.IsNullOrWhiteSpace(route.HostName)) throw new InvalidDataException("Select a resolved local file device.");
         var id = RemoteControlHandshakeBinding.CanonicalDeviceId(deviceId);
         RemoteControlPairingMaterial? peer;
-        string authProfile;
+        string? authProfile;
         lock (_gate)
         {
             ThrowIfDisposed(); requireCurrent(); token.ThrowIfCancellationRequested();
             CheckKnownSigner(id, fingerprint);
             peer = _trusted.SingleOrDefault(p => p.DeviceId == id) ?? _filePaired.SingleOrDefault(p => p.DeviceId == id);
             if (peer != null && !peer.IsProtocolIdentityOnly) return peer;
-            authProfile = RequirePolicySession().AuthProfile;
+            authProfile = _qSession?.AuthProfile;
         }
         if (peer is null)
         {
@@ -31,9 +31,9 @@ public sealed partial class RemoteControlIdentityStore
             peer = await PairSignerAsync(deviceId, fingerprint, route, compare, requireCurrent, transaction.Token).ConfigureAwait(false);
         }
         requireCurrent(); token.ThrowIfCancellationRequested();
-        var refresh = new LanKemRefreshRequest(PublicMaterial.DeviceId, deviceId, [0x0012, 0x0101], SignedLanKemRefreshCanonical.PolicyHash(3),
+        var refresh = new LanKemRefreshRequest(PublicMaterial.DeviceId, deviceId, authProfile is null ? [0x0101] : [0x0012, 0x0101], SignedLanKemRefreshCanonical.PolicyHash(3),
             Nonce(), Now(), Version: 3, RequesterProtocolIdentityFingerprint: PublicMaterial.ProtocolPublicKeyFingerprint,
-            TargetProtocolIdentityFingerprint: fingerprint, Platform: "windows", OsVersion: QPeriaptPeerPlatform.LocalVersion(), QPeriaptAuthProfile: authProfile);
+            TargetProtocolIdentityFingerprint: fingerprint, Platform: "windows", OsVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version), QPeriaptAuthProfile: authProfile);
         var wire = await ExchangeBootstrapAsync(route, SignedLanKemRefreshWire.EncodeRequest(refresh), TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
         var response = SignedLanKemRefreshWire.DecodeResponse(wire.Span);
         SignedLanKemRefreshCanonical.RequireResponseBindings(refresh, response, fingerprint, Wall());

@@ -71,7 +71,7 @@ public sealed partial class RemoteControlIdentityStore
     }
     internal static void VerifyPibSignature(ImmutableArray<byte> key, byte[] preimage, ImmutableArray<byte> signature)
     {
-        var verifier = MLDsa.ImportMLDsaPublicKey(MLDsaAlgorithm.MLDsa65, key.AsSpan());
+        var verifier = DesktopSigningKey.ImportPublic(key.AsSpan());
         Exception? failure = null;
         try
         {

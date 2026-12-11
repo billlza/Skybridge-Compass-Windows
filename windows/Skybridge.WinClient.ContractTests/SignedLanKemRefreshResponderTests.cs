@@ -15,6 +15,7 @@ internal static class SignedLanKemRefreshResponderTests
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
         ("SKR responder signs the actual supported v3 intersection and original bindings", FullIntersection),
+        ("SKR on Windows 10 issues only ML-KEM with no Q enrollment claim", MlOnlyInventory),
         ("SKR replies stay within an Android authority containing only the requested ID", NoAliasExpansion),
         ("SKR responder excludes mismatched Q and signs a valid empty v3 intersection", MismatchedProfile),
         ("SKR responder preserves distinct v1 and v2 fields without advertising X-Wing", LegacyVersions),
@@ -106,7 +107,7 @@ internal static class SignedLanKemRefreshResponderTests
     }
     private static Task MismatchedProfile()
     {
-        var f = new Fixture(); var request = f.Request with { QPeriaptAuthProfile = f.Inventory.QAuthProfile.Replace("/7/", "/8/", StringComparison.Ordinal) };
+        var f = new Fixture(); var request = f.Request with { QPeriaptAuthProfile = (f.Inventory.QAuthProfile ?? throw new InvalidDataException("Fixture missing the signed Q profile.")).Replace("/7/", "/8/", StringComparison.Ordinal) };
         Require(f.Send(request).KemPublicKeys.Select(k => k.SuiteWireId).SequenceEqual(new[] { 257 }), "Profile mismatch did not exclude only Q.");
         request = request with { RequestedSuiteWireIds = [18] };
         var empty = f.Send(request);
@@ -149,6 +150,20 @@ internal static class SignedLanKemRefreshResponderTests
         _ = alias.Respond(f.Fresh(1) with { RequesterDeviceId = "existing-alias" }, default);
         return Task.CompletedTask;
     }
+    private static Task MlOnlyInventory()
+    {
+        var f = new Fixture();
+        var inventory = f.Inventory with { OsVersion = "Windows 10.0.19044", QAuthProfile = null,
+            Keys = f.Inventory.Keys.Where(key => key.SuiteWireId == 0x0101).ToImmutableArray() };
+        var responder = new SignedLanKemRefreshResponder(inventory, () => f.Trusted, f.Signing ?? (bytes =>
+            SHA256.HashData(bytes).ToImmutableArray()), () => { }, f.Clock);
+        var reply = Wire.DecodeResponse(Wire.EncodeResponse(responder.Respond(f.Request, default)));
+        Canonical.RequireResponseBindings(f.Request, reply, f.Request.TargetProtocolIdentityFingerprint!, f.Clock.Now.ToUnixTimeMilliseconds());
+        Require(reply.KemPublicKeys is [{ SuiteWireId: 0x0101 }] && reply.PermittedSuiteWireIds is [{ } suite] &&
+            suite == 0x0101 && reply.QPeriaptAuthProfile is null, "An unadmitted Q key or profile was published.");
+        return Task.CompletedTask;
+    }
+
     private static Task InvalidInventory()
     {
         var f = new Fixture();

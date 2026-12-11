@@ -4,11 +4,11 @@ This matrix is the compact, auditable map for macOS-to-Windows button and featur
 
 ## Source Baseline
 
-- Mac baseline commit: `23ba06343bbaa58c30ef6b9bbddd09bb4e80241c` (`origin/tdsc-2026-01-0318-ios-sim-fix` at the 2026-06-09 audit).
-- Mac navigation source: `23ba06343bbaa58c30ef6b9bbddd09bb4e80241c:Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift`.
-- Mac dashboard source: `23ba06343bbaa58c30ef6b9bbddd09bb4e80241c:Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift`.
-- Mac quick actions source: `23ba06343bbaa58c30ef6b9bbddd09bb4e80241c:Sources/SkyBridgeCompassApp/Dashboard/Sections/QuickActionsPanelView.swift`.
-- Mac top bar source: `23ba06343bbaa58c30ef6b9bbddd09bb4e80241c:Sources/SkyBridgeCompassApp/Dashboard/TopBar/TopNavigationBarView.swift`.
+- Mac baseline commit: `f10fab552447edace0b9fb28fc76b7cb8e68177e` (`origin/main`, checked 2026-12-11).
+- Mac navigation source: `f10fab552447edace0b9fb28fc76b7cb8e68177e:Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift`.
+- Mac dashboard source: `f10fab552447edace0b9fb28fc76b7cb8e68177e:Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift`.
+- Mac quick actions source: `f10fab552447edace0b9fb28fc76b7cb8e68177e:Sources/SkyBridgeCompassApp/Dashboard/Sections/QuickActionsPanelView.swift`.
+- Mac top bar source: `f10fab552447edace0b9fb28fc76b7cb8e68177e:Sources/SkyBridgeCompassApp/Dashboard/TopBar/TopNavigationBarView.swift`.
 - Windows shell source: `windows/Skybridge.WinClient/MainWindow.xaml`.
 - Windows catalog source: `windows/Skybridge.WinClient/Services/FeatureCatalogClient.cs` and `windows/Skybridge.WinClient/Services/WorkspaceActionCatalogClient.cs`.
 
@@ -29,9 +29,9 @@ This matrix is the compact, auditable map for macOS-to-Windows button and featur
 | Mac source | Required ordered mac symbols | Windows parity anchor |
 | --- | --- | --- |
 | `NavigationItem.swift` | `case dashboard = "sidebar.dashboard"`; `case deviceManagement = "sidebar.deviceDiscovery"`; `case usbDeviceManagement = "sidebar.usbManagement"`; `case fileTransfer = "sidebar.fileTransfer"`; `case remoteDesktop = "sidebar.remoteDesktop"`; `case quantumCommunication = "quantum.title"`; `case systemMonitor = "sidebar.systemMonitor"`; `case settings = "sidebar.settings"` | `FeatureCatalogClient.Entries` |
-| `DashboardContentView.swift` | `topStatsRow`; `WeatherDashboardCard()`; `DeviceDiscoveryPanelView(`; `RemoteSessionsPanelView(selectedSession: $selectedSession)`; `QuickActionsPanelView(selectedNavigation: $selectedNavigation)`; `AppleSiliconInfoCardView()` | `DashboardMetrics`; `DeviceDiscoveryScan`; `RemoteDesktopSessions`; `DashboardQuickActions`; `QuantumDiagnosticsHeader` |
+| `DashboardContentView.swift` | `topStatsRow`; `WeatherDashboardCard()`; `AccountDevicesPanelView`; `requestedDiscoveryMode = .accountDevices`; `selectedNavigation = .deviceManagement`; `DeviceDiscoveryPanelView(`; `RemoteSessionsPanelView(selectedSession: $selectedSession)`; `QuickActionsPanelView(selectedNavigation: $selectedNavigation)`; `AppleSiliconInfoCardView()` | `DashboardMetrics`; `DeviceDiscoveryScan`; `RemoteDesktopSessions`; `DashboardQuickActions`; `QuantumDiagnosticsHeader` |
 | `QuickActionsPanelView.swift` | `action.scanDevices`; `appModel.triggerDiscoveryRefresh()`; `dashboard.fileTransfer`; `selectedNavigation = .fileTransfer`; `action.systemMonitor`; `selectedNavigation = .systemMonitor`; `action.settings`; `selectedNavigation = .settings` | `DashboardQuickActions` |
-| `TopNavigationBarView.swift` | `ipLocationIndicator`; `networkSpeedIndicator`; `networkLatencyIndicator`; `connectionStatusIndicator`; `fpsIndicator`; `NotificationBellView()`; `themeToggleButton`; `manualConnect.title`; `manualConnect.ipAddress`; `manualConnect.port`; `manualConnect.pairingCode`; `action.cancel`; `device.action.connect`; `appModel.manualConnect(ip: manualIP, port: port, pairingCode: manualCode)` | `TopBarStatusClient`; `TopBarStatusSlot`; `TopBarActions`; `DeviceDiscoveryScan`; `ManualConnectionClient`; `DeviceDiscoveryManualConnectFinal` |
+| `TopNavigationBarView.swift` | `manualConnect.title`; `manualConnect.ipAddress`; `manualConnect.port`; `manualConnect.pairingCode`; `action.cancel`; `discovery.action.connect`; `appModel.manualConnect(ip: manualIP, port: port, pairingCode: manualCode)`; `ipLocationIndicator`; `networkSpeedIndicator`; `networkLatencyIndicator`; `connectionStatusIndicator`; `settingsManager.showRealtimeFPS`; `WeatherFrameRateIndicator(monitor: frameRateMonitor)`; `NotificationBellView()`; `themeToggleButton` | `TopBarStatusClient`; `TopBarStatusSlot`; `TopBarActions`; `DeviceDiscoveryScan`; `ManualConnectionClient`; `DeviceDiscoveryManualConnectFinal` |
 
 ## Global Shell Matrix
 

@@ -39,7 +39,7 @@ jobs:
       - name: Fetch mac UI parity baseline
         shell: pwsh
         run: |
-          $baselineCommit = '23ba06343bbaa58c30ef6b9bbddd09bb4e80241c'
+          $baselineCommit = 'f10fab552447edace0b9fb28fc76b7cb8e68177e'
           git fetch --no-tags --depth=1 https://github.com/billlza/Skybridge-Compass.git $baselineCommit
           git cat-file -e "$baselineCommit^{commit}"
           git cat-file -e "$baselineCommit`:Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift"

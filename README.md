@@ -2,6 +2,10 @@
 
 This workspace contains the native Windows client and its portable core. Source implementation, host contract checks, native Windows startup, and real-device interoperability are separate evidence states.
 
+## Windows compatibility
+
+Use the same x64 package on Windows 10 21H2 or newer. Standard connections use ML-DSA-65 and ML-KEM-768 with an X25519 contribution where negotiated. Windows 11 22H2 (build 22621) and newer can additionally use Q-Periapt after native and signed-policy checks. A peer requiring only Q needs another admitted Q peer. Older hosts do not publish a Q key.
+
 ## Current entrypoints
 
 | Area | Entry |

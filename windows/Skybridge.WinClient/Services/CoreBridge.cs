@@ -11,6 +11,7 @@ namespace Skybridge.WinClient.Services;
 /// </summary>
 public sealed partial class CoreBridge
 {
+    internal const int MinimumQWindowsBuild = 22621;
     private const int FrameHeaderLen = 20;
     private const int Sbp2HeaderLen = 8;
     private const string QPeriaptFixedSuite = "ML-KEM-768+X25519";
@@ -27,7 +28,7 @@ public sealed partial class CoreBridge
         {
             try
             {
-                VerifyQPeriaptRuntime();
+                if (System.OperatingSystem.IsWindowsVersionAtLeast(10, 0, MinimumQWindowsBuild)) VerifyQPeriaptRuntime();
                 var handle = NativeMethods.EngineNew();
                 if (handle == nint.Zero)
                 {

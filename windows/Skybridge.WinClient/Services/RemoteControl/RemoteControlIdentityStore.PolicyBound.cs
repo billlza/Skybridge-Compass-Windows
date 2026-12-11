@@ -7,6 +7,9 @@ public sealed partial class RemoteControlIdentityStore
     internal const string Schema1BackupName = "remote-control-identity.schema1.bin";
     private QPeriaptRuntimeSession? _qSession;
     private QPeriaptKeyPair? _qKey;
+    // A profile copied from a newer Windows installation keeps its enrollment
+    // intact. The dormant bytes are never advertised or used for a handshake.
+    private byte[]? _dormantQKey;
     internal QPeriaptEnrollmentMode PolicyEnrollmentMode => RequirePolicySession().EnrollmentMode;
 
     private QPeriaptRuntimeSession RequirePolicySession() => _qSession
@@ -26,6 +29,13 @@ public sealed partial class RemoteControlIdentityStore
     private void PreparePolicyBoundIdentity(IdentityDocument document, bool created, byte[] protectedPreimage,
         CancellationToken cancellationToken)
     {
+        if (!QPeriaptPeerPlatform.SupportsLocalQ)
+        {
+            _dormantQKey = document.QPeriaptPrivateKey?.ToArray();
+            if (created) Persist(_trusted, cancellationToken);
+            return;
+        }
+
         var policyStore = new QPeriaptTrustedStateStore(_directory, _protector, _committer);
         _qSession = QPeriaptRuntimeSession.Prepare(policyStore, document.SchemaVersion == 2, cancellationToken);
         if (document.SchemaVersion == 2)

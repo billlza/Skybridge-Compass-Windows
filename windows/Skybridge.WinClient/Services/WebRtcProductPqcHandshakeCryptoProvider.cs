@@ -144,7 +144,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
     private static readonly byte[] PlaceholderSignature = { 0x01 };
     private static readonly byte[] HandshakePayloadInfo = Encoding.ASCII.GetBytes("handshake-payload");
 
-    private readonly MLDsa _identitySigner;
+    private readonly DesktopSigningKey _identitySigner;
     private readonly object _signingGate = new();
     private readonly object _pendingGate = new();
     private readonly byte[] _localIdentityPublicKeyWire;
@@ -164,10 +164,9 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         ArgumentNullException.ThrowIfNull(options);
         _qSession = options.QSession;
         _peerQPublicKey = options.PeerQPublicKey.ToArray();
-        MLDsa? createdSigner = null;
+        DesktopSigningKey? createdSigner = null;
         try
         {
-            EnsurePlatformSupport();
             createdSigner = ImportIdentitySigner(options.LocalMlDsa65PrivateKey.Span);
             if (!options.LocalQPrivateKey.IsEmpty)
             { _localQKey = QPeriaptKeyEncoding.Import(RequireQSession(), options.LocalQPrivateKey.Span); }
@@ -232,9 +231,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         PendingInitiatorSecret? pending = null;
         try
         {
-            using (var peerKem = MLKem.ImportEncapsulationKey(
-                MLKemAlgorithm.MLKem768,
-                _peerMlKem768PublicKey))
+            using (var peerKem = DesktopKemKey.ImportPublic(_peerMlKem768PublicKey))
             {
                 peerKem.Encapsulate(keyShare, sharedSecret);
             }
@@ -301,7 +298,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
             { sharedSecret = DecapsulatePolicyBoundMessageA(messageA, keyShare, cancellationToken); }
             else
             {
-                using var localKem = MLKem.ImportDecapsulationKey(MLKemAlgorithm.MLKem768, _localMlKem768DecapsulationKey);
+                using var localKem = DesktopKemKey.ImportPrivate(_localMlKem768DecapsulationKey);
                 sharedSecret = localKem.Decapsulate(keyShare);
             }
 
@@ -659,9 +656,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         ReadOnlySpan<byte> transcriptHashA,
         WebRtcProductHandshakeMessageB messageB)
     {
-        using var verifier = MLDsa.ImportMLDsaPublicKey(
-            MLDsaAlgorithm.MLDsa65,
-            responderIdentity.PublicKey.Span);
+        using var verifier = DesktopSigningKey.ImportPublic(responderIdentity.PublicKey.Span);
         var signaturePreimage = messageB.SignaturePreimage(transcriptHashA);
         if (!verifier.VerifyData(signaturePreimage, messageB.Signature.Span, EmptyMldsaContext))
         {
@@ -714,9 +709,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
                 "Product PQC provider initiator authoritative fingerprint mismatch.");
         }
 
-        using var verifier = MLDsa.ImportMLDsaPublicKey(
-            MLDsaAlgorithm.MLDsa65,
-            initiatorIdentity.PublicKey.Span);
+        using var verifier = DesktopSigningKey.ImportPublic(initiatorIdentity.PublicKey.Span);
         if (!verifier.VerifyData(messageA.SignaturePreimage(), messageA.Signature.Span, EmptyMldsaContext))
         {
             throw new WebRtcProductHandshakeCodecException(
@@ -797,33 +790,20 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         return false;
     }
 
-    private static MLDsa ImportIdentitySigner(ReadOnlySpan<byte> keyBytes)
+    private static DesktopSigningKey ImportIdentitySigner(ReadOnlySpan<byte> keyBytes)
     {
         if (keyBytes.Length == MLDsaAlgorithm.MLDsa65.PrivateSeedSizeInBytes)
         {
-            return MLDsa.ImportMLDsaPrivateSeed(MLDsaAlgorithm.MLDsa65, keyBytes);
+            return DesktopSigningKey.ImportPrivate(keyBytes);
         }
 
         if (keyBytes.Length == MLDsaAlgorithm.MLDsa65.PrivateKeySizeInBytes)
         {
-            return MLDsa.ImportMLDsaPrivateKey(MLDsaAlgorithm.MLDsa65, keyBytes);
+            return DesktopSigningKey.ImportPrivate(keyBytes);
         }
 
         throw new InvalidOperationException(
             $"Product PQC provider local ML-DSA-65 private key must be {MLDsaAlgorithm.MLDsa65.PrivateSeedSizeInBytes} byte seed or {MLDsaAlgorithm.MLDsa65.PrivateKeySizeInBytes} byte private key.");
-    }
-
-    private static void EnsurePlatformSupport()
-    {
-        if (!MLKem.IsSupported)
-        {
-            throw new PlatformNotSupportedException("The current platform does not support ML-KEM.");
-        }
-
-        if (!MLDsa.IsSupported)
-        {
-            throw new PlatformNotSupportedException("The current platform does not support ML-DSA.");
-        }
     }
 
     private static string FingerprintKey(ReadOnlySpan<byte> transcriptHashA)

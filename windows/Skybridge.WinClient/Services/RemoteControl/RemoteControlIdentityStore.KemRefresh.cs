@@ -13,9 +13,8 @@ public sealed partial class RemoteControlIdentityStore
             ThrowIfDisposed(); requireCurrent();
             var material = PublicMaterial;
             var inventory = new LanKemRefreshInventory(material.DeviceId, material.ProtocolPublicKey.ToArray().ToImmutableArray(),
-                [new(0x0012, material.QPeriaptPublicKey.ToArray().ToImmutableArray()),
-                 new(0x0101, material.MlKem768PublicKey.ToArray().ToImmutableArray())],
-                "windows", osVersion, RequirePolicySession().AuthProfile);
+                material.ExportKemKeys().Select(key => new LanKemRefreshPublicKey(key.Suite, key.PublicKey.ToImmutableArray())).ToImmutableArray(),
+                "windows", osVersion, _qSession?.AuthProfile);
             return new(inventory, () => filesOnly ? FileTransferPeers : TrustedPeers, SignLanBootstrap, requireCurrent);
         }
     }
@@ -25,7 +24,7 @@ public sealed partial class RemoteControlIdentityStore
         lock (_gate)
         {
             ThrowIfDisposed();
-            var signer = MLDsa.ImportMLDsaPrivateKey(MLDsaAlgorithm.MLDsa65, _signingPrivateKey);
+            var signer = DesktopSigningKey.ImportPrivate(_signingPrivateKey);
             ImmutableArray<byte> signature = default;
             Exception? failure = null;
             try { signature = signer.SignData(preimage).ToImmutableArray(); }

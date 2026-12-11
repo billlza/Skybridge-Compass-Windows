@@ -137,6 +137,10 @@ $vorticeD3DCompilerVersion = Get-PackageReferenceVersion -Project $project -Pack
 $protectedDataVersion = Get-PackageReferenceVersion -Project $project -PackageId "System.Security.Cryptography.ProtectedData"
 $contractTestsProject = [xml](Get-Content -Raw -LiteralPath $contractTestsProjectPath)
 $contractProtectedDataVersion = Get-PackageReferenceVersion -Project $contractTestsProject -PackageId "System.Security.Cryptography.ProtectedData"
+foreach ($consumer in @($project, $contractTestsProject, [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'windows/Skybridge.WinClient.RuntimeSmoke/Skybridge.WinClient.RuntimeSmoke.csproj')), [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'windows/WinClientSmokeServices.props')))) {
+    $portablePqc = Get-PackageReferenceVersion -Project $consumer -PackageId 'BouncyCastle.Cryptography'
+    Assert-True -Condition ($portablePqc -eq '2.7.0') -Message 'The signed handshake and its acceptance gates must use the same portable PQC provider.'
+}
 $mediaPins = [ordered]@{ "Vortice.Direct3D11" = "3.8.3"; "Vortice.MediaFoundation" = "3.8.3"; "Concentus" = "2.2.3" }
 $mediaVersions = [ordered]@{}
 $smokeServices = [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/WinClientSmokeServices.props"))

@@ -108,6 +108,80 @@ internal static class QPeriaptWindowsProductTests
         }
     }
 
+    internal static async Task CompatibleHandshakeAsync(ushort suite)
+    {
+        using var signing = DesktopSigningKey.Generate();
+        using var receiver = DesktopSigningKey.Generate();
+        using var kem = DesktopKemKey.Generate();
+        byte[] signingBytes = signing.ExportMLDsaPrivateKey();
+        byte[] receivingBytes = receiver.ExportMLDsaPrivateKey();
+        byte[] privateKem = kem.ExportDecapsulationKey();
+        try
+        {
+            using var software = DesktopSigningKey.ImportPrivate(signingBytes, portable: true);
+            using var softwareVerifier = DesktopSigningKey.ImportPublic(receiver.ExportMLDsaPublicKey(), portable: true);
+            byte[] message = RandomNumberGenerator.GetBytes(64);
+            using var verifier = DesktopSigningKey.ImportPublic(signing.ExportMLDsaPublicKey());
+            var signed = software.SignData(message, "binding"u8);
+            QPeriaptProductContractTests.Require(verifier.VerifyData(message, signed, "binding"u8) &&
+                !verifier.VerifyData(message, signed, "other"u8) &&
+                softwareVerifier.VerifyData(message, receiver.SignData(message)), "ML-DSA provider or context mismatch.");
+            using var softwareKem = DesktopKemKey.ImportPrivate(privateKem, portable: true);
+            using var softwarePublic = DesktopKemKey.ImportPublic(kem.ExportEncapsulationKey(), portable: true);
+            using var publicKem = DesktopKemKey.ImportPublic(softwareKem.ExportEncapsulationKey());
+            static void Check(DesktopKemKey sender, DesktopKemKey recipient)
+            {
+                sender.Encapsulate(out var ciphertext, out var expected);
+                byte[]? recovered = null;
+                try
+                {
+                    recovered = recipient.Decapsulate(ciphertext);
+                    QPeriaptProductContractTests.Require(CryptographicOperations.FixedTimeEquals(expected, recovered),
+                        "ML-KEM providers derived different secrets.");
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(expected);
+                    if (recovered is not null) CryptographicOperations.ZeroMemory(recovered);
+                }
+            }
+            Check(softwarePublic, kem);
+            Check(publicKem, softwareKem);
+            var local = RemoteControlPairingMaterial.Create("id:compatible-first", "First", signing.ExportMLDsaPublicKey(), kem.ExportEncapsulationKey());
+            var peer = RemoteControlPairingMaterial.Create("id:compatible-second", "Second", receiver.ExportMLDsaPublicKey(), kem.ExportEncapsulationKey());
+            var soa = new RemoteControlHandshakeSoa(RemoteControlHandshakeBinding.PeerId(local.DeviceId),
+                RemoteControlHandshakeBinding.PeerId(peer.DeviceId), RandomNumberGenerator.GetBytes(16));
+            using var firstProvider = new WebRtcProductPqcHandshakeCryptoProvider(new(signingBytes, peer.MlKem768PublicKey,
+                platformVersion: "Windows 10.0.19044", initiatorExtensionsRaw: soa.EncodeTlv(), initiatorSuiteWireId: suite));
+            using var secondProvider = new WebRtcProductPqcHandshakeCryptoProvider(new(receivingBytes, default, privateKem,
+                platformVersion: "Windows 10.0.22000"));
+            var forward = Channel.CreateBounded<ReadOnlyMemory<byte>>(4);
+            var reverse = Channel.CreateBounded<ReadOnlyMemory<byte>>(4);
+            var firstTransport = new FramedQueue(reverse.Reader, forward.Writer);
+            var secondTransport = new FramedQueue(forward.Reader, reverse.Writer);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var sessions = await Task.WhenAll(
+                new ProductHandshakeCore(firstProvider).StartInitiatorAsync(firstTransport,
+                    new(peer.DeviceId, peer.ProtocolPublicKeyFingerprint), deadline.Token),
+                new ProductHandshakeCore(secondProvider).AcceptResponderAsync(secondTransport,
+                    new(local.DeviceId, local.ProtocolPublicKeyFingerprint), cancellationToken: deadline.Token));
+            using var first = sessions[0];
+            using var second = sessions[1];
+            var offer = WebRtcProductHandshakeCodec.DecodeMessageA(firstTransport.Sent[0]);
+            QPeriaptProductContractTests.Require(first.SuiteWireId == suite && second.SuiteWireId == suite &&
+                offer.SupportedSuiteWireIds.SequenceEqual(new ushort[] { suite }) && offer.Policy.RequirePqc &&
+                !offer.Policy.AllowClassicFallback && offer.Policy.MinimumTier == "nativePQC" &&
+                first.Keys.SendKey.Span.SequenceEqual(second.Keys.ReceiveKey.Span) &&
+                first.Keys.ReceiveKey.Span.SequenceEqual(second.Keys.SendKey.Span), "Non-Q handshake did not agree on the requested strict ML-KEM suite.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(signingBytes);
+            CryptographicOperations.ZeroMemory(receivingBytes);
+            CryptographicOperations.ZeroMemory(privateKem);
+        }
+    }
+
     private static async Task ProductHandshakeAsync()
     {
         using var firstScope = new PolicyScope(); using var secondScope = new PolicyScope();

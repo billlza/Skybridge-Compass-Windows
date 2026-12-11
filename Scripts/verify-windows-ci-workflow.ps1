@@ -52,7 +52,7 @@ foreach ($signal in @(
     "actions/setup-dotnet@v6.1.0",
     "global-json-file: global.json",
     "Fetch mac UI parity baseline",
-    "23ba06343bbaa58c30ef6b9bbddd09bb4e80241c",
+    "f10fab552447edace0b9fb28fc76b7cb8e68177e",
     'git fetch --no-tags --depth=1 https://github.com/billlza/Skybridge-Compass.git $baselineCommit',
     "Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift",
     "Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift",

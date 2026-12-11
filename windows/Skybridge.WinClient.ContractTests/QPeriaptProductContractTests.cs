@@ -12,6 +12,8 @@ internal static class QPeriaptProductContractTests
         ("the generic PQC floor is rejected and unknown handshake error text stays private", () => Run(HandshakePolicyDiagnostic)),
         ("policy-bound context matches the Apple and Ubuntu golden digest", () => Run(ContextGolden)),
         ("policy-bound platform metadata matches the shared contract", () => Run(PlatformContract)),
+        ("non-Q Windows peers complete ML-KEM and verify software and system provider encodings", () =>
+            QPeriaptWindowsProductTests.CompatibleHandshakeAsync(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)),
         ("policy-bound pairing preserves legacy identity and rejects conflicts", () => Run(PairingContract)),
         ("policy head CAS rejects stale state and preserves failed commits", () => Run(StateTransactions)),
         ("competing policy stores cannot both commit the same expected head", ConcurrentStateTransactions)
@@ -19,6 +21,8 @@ internal static class QPeriaptProductContractTests
 
     internal static readonly (string Name, Func<Task> Run)[] NativeCases =
     [
+        ("non-Q Windows peers complete forward-secure ML-KEM with native X25519", () =>
+            QPeriaptWindowsProductTests.CompatibleHandshakeAsync(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure)),
         ("production policy resumes a committed head before identity migration", () => Run(ProductionEnrollmentRecovery)),
         ("production policy rejects missing enrolled head and rollback", () => Run(ProductionEnrollmentRejection)),
         ("policy-bound expanded keys preserve ABI material and context binding", () => Run(ExpandedNativeKeys)),

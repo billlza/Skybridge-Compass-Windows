@@ -998,27 +998,26 @@ public sealed record CurrentPathAdmissionChallenge(
 public sealed class CurrentPathMldsa65AdmissionSigner : IDisposable
 {
     private static readonly byte[] EmptyMldsaContext = Array.Empty<byte>();
-    private readonly MLDsa _signer;
+    private readonly DesktopSigningKey _signer;
     private bool _disposed;
 
-    private CurrentPathMldsa65AdmissionSigner(MLDsa signer)
+    private CurrentPathMldsa65AdmissionSigner(DesktopSigningKey signer)
     {
         _signer = signer;
     }
 
     public static CurrentPathMldsa65AdmissionSigner ImportPrivateKey(ReadOnlySpan<byte> privateKeyBytes)
     {
-        EnsurePlatformSupport();
         if (privateKeyBytes.Length == MLDsaAlgorithm.MLDsa65.PrivateSeedSizeInBytes)
         {
             return new CurrentPathMldsa65AdmissionSigner(
-                MLDsa.ImportMLDsaPrivateSeed(MLDsaAlgorithm.MLDsa65, privateKeyBytes));
+                DesktopSigningKey.ImportPrivate(privateKeyBytes));
         }
 
         if (privateKeyBytes.Length == MLDsaAlgorithm.MLDsa65.PrivateKeySizeInBytes)
         {
             return new CurrentPathMldsa65AdmissionSigner(
-                MLDsa.ImportMLDsaPrivateKey(MLDsaAlgorithm.MLDsa65, privateKeyBytes));
+                DesktopSigningKey.ImportPrivate(privateKeyBytes));
         }
 
         throw new InvalidDataException(
@@ -1079,14 +1078,6 @@ public sealed class CurrentPathMldsa65AdmissionSigner : IDisposable
 
         _disposed = true;
         _signer.Dispose();
-    }
-
-    private static void EnsurePlatformSupport()
-    {
-        if (!MLDsa.IsSupported)
-        {
-            throw new PlatformNotSupportedException("The current platform does not support ML-DSA.");
-        }
     }
 
     private void ThrowIfDisposed()

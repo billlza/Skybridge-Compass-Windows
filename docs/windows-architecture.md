@@ -20,7 +20,9 @@ The existing LAN identity owner adds Q material through a schema 1 to schema 2 u
 
 A peer with only its existing ML-KEM authority keeps the existing `0x0102` selection. An explicitly imported Q key preserves the same signing identity and legacy key and enables `0x0012`; network discovery alone cannot replace trusted material. The shared provider and MessageA/MessageB/FIN1 core implement the exact Apple/Android policy-bound context, 1216-byte public key, 3648-byte expanded private representation, and 1120-byte ciphertext. Suite `0x0012` retains `v1-single` and an empty responder share. The extra forward-secret contribution belongs only to `0x0102`; the suites do not claim equivalent forward-secrecy properties. Errors after Q selection never trigger suite fallback.
 
-Windows emits its actual kernel version as `Windows 10.0.<build>` and requires the existing minimum build 19041 plus native ML-DSA/ML-KEM availability, ABI admission, signed-policy verification, durable state, and a successful native probe. Metadata alone does not prove native capability. The environment-configured WebRTC composition and the current-path connector retain their existing separate readiness gates; this change does not supply a cross-NAT UI or a new credential mechanism.
+The package keeps its existing Windows floor. Ordinary pairing supports Windows 10 21H2 (19044) and later through ML-DSA-65 and ML-KEM-768. The product checks each .NET primitive for platform support before importing keys and uses BouncyCastle.Cryptography 2.7.0 for unavailable primitives. A failed cryptographic operation is terminal. Both providers use the same key encodings and the same signed handshake.
+
+Windows emits `Windows 10.0.<build>`. The Q feature starts at Windows 11 22H2 (22621) and Ubuntu 22.04 for Ubuntu peers. Admission still requires the native ABI, signed policy, durable state and a successful probe. Older Windows hosts keep schema 1 or preserve an existing schema 2 enrollment without using its Q key. They advertise only ML-KEM, sign that actual inventory, and refuse a Q-only peer.
 
 `QPeriaptNativeContractTests` always loads the real Core library and the shared public fixture from `core/skybridge-core/tests/fixtures`. Both explicit test-project Compile lists include the same bridge and owner implementation. The focused native command is:
 
@@ -91,9 +93,8 @@ states where the code stands against one, so the next piece of work starts from 
 
 **What holds.** MsQuic is reached through `System.Net.Quic` (upstream reference MsQuic v2.6.5), matching the
 ADR's "MsQuic 2.5+" baseline, and dial/listen/secret-binding all consume
-`SkyBridgeProtocolConstants.MsQuicAlpn` = `skybridge-sbq/1`. PQC runs the dual track the ADR
-asked for: the .NET 10 platform APIs (`MLKem`/`MLDsa`) where available, with the Rust core's
-`ml-kem 0.3.2` / `ml-dsa 0.1.1` / `x-wing 0.1.0` as the provider fallback. Core still owns
+`SkyBridgeProtocolConstants.MsQuicAlpn` = `skybridge-sbq/1`. The Windows product handshake uses the .NET or managed providers described above.
+The Rust core retains its own ML-KEM, ML-DSA and X-Wing implementations. Core still owns
 identity, pairing, trust, handshake, channels, selection, padding and audit.
 
 **Divergence — the ADR's default path is not the product's default path.** §6.2 names

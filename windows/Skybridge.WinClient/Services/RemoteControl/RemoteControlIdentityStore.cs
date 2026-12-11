@@ -137,7 +137,6 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             catch (FileNotFoundException) { return null; }
             catch (DirectoryNotFoundException) { return null; }
         }
-        RequireNativePqc();
         if (!existingOnly) Directory.CreateDirectory(directory);
         RejectLink(directory);
         var lockPath = Path.Combine(directory, ".remote-control-identity.lock");
@@ -204,7 +203,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         {
             ThrowIfDisposed();
             var transcript = WebRtcJoinReceipt.Transcript(room, issuer, PublicMaterial.DeviceId, installed, challenge);
-            using var signer = MLDsa.ImportMLDsaPrivateKey(MLDsaAlgorithm.MLDsa65, _signingPrivateKey);
+            using var signer = DesktopSigningKey.ImportPrivate(_signingPrivateKey);
             return signer.SignData(transcript);
         }
     }
@@ -214,6 +213,10 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         lock (_gate)
         {
             ThrowIfDisposed();
+            if (_qSession is null)
+                return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
+                    _signingPrivateKey, ReadOnlyMemory<byte>.Empty, _kemDecapsulationKey,
+                    platformVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version)));
             var session = RequirePolicySession();
             var expanded = QPeriaptKeyEncoding.ExportPrivate(RequirePolicyKey());
             try
@@ -250,14 +253,18 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             peer.RequireInitiatorKem();
             var soa = new RemoteControlHandshakeSoa(RemoteControlHandshakeBinding.PeerId(PublicMaterial.DeviceId),
                 RemoteControlHandshakeBinding.PeerId(peer.DeviceId), RandomNumberGenerator.GetBytes(16));
-            if (peer.HasQPeriaptKey)
+            if (peer.MlKem768PublicKey.IsEmpty && _qSession is null)
+                throw new PlatformNotSupportedException("The peer requires Q-Periapt. This Windows device supports ML-KEM-768.");
+            if (peer.HasQPeriaptKey && _qSession is not null)
             {
                 return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
                     _signingPrivateKey, peer.MlKem768PublicKey, ReadOnlyMemory<byte>.Empty, RequirePolicySession(),
                     peer.QPeriaptPublicKey, ReadOnlyMemory<byte>.Empty, soa.EncodeTlv(), WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound));
             }
             return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
-                _signingPrivateKey, peer.MlKem768PublicKey, initiatorExtensionsRaw: soa.EncodeTlv(),
+                _signingPrivateKey, peer.MlKem768PublicKey,
+                platformVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
+                initiatorExtensionsRaw: soa.EncodeTlv(),
                 initiatorSuiteWireId: WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure));
         }
     }
@@ -368,13 +375,13 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         Action? requireCommit = null, IReadOnlyCollection<RemoteControlPairingMaterial>? compared = null,
         IReadOnlyCollection<RemoteControlPairingMaterial>? filePeers = null)
     {
-        var expanded = QPeriaptKeyEncoding.ExportPrivate(RequirePolicyKey());
-        var document = new IdentityDocument(2, PublicMaterial.DeviceId, PublicMaterial.DeviceName,
-            _signingPrivateKey, _kemDecapsulationKey, trusted.Select(peer => peer.ToJson()).ToArray(), expanded, true,
+        var expanded = _qSession is null ? _dormantQKey?.ToArray() : QPeriaptKeyEncoding.ExportPrivate(RequirePolicyKey());
+        var document = new IdentityDocument(expanded is null ? 1 : 2, PublicMaterial.DeviceId, PublicMaterial.DeviceName,
+            _signingPrivateKey, _kemDecapsulationKey, trusted.Select(peer => peer.ToJson()).ToArray(), expanded, expanded is not null,
             (compared ?? _webRtcCompared).Select(peer => peer.ToJson()).ToArray(), (filePeers ?? _filePaired).Select(peer => peer.ToJson()).ToArray());
         byte[] plaintext;
         try { plaintext = JsonSerializer.SerializeToUtf8Bytes(document, PersistenceJson); }
-        finally { CryptographicOperations.ZeroMemory(expanded); }
+        finally { if (expanded is not null) CryptographicOperations.ZeroMemory(expanded); }
         byte[]? encrypted = null;
         string? temporaryPath = null;
         try
@@ -440,8 +447,8 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
 
     private static IdentityDocument CreateDocument(string displayName)
     {
-        using var signing = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
-        using var kem = MLKem.GenerateKey(MLKemAlgorithm.MLKem768);
+        using var signing = DesktopSigningKey.Generate();
+        using var kem = DesktopKemKey.Generate();
         return new IdentityDocument(1, "id:" + Guid.NewGuid().ToString("D"), displayName,
             signing.ExportMLDsaPrivateKey(), kem.ExportDecapsulationKey(), []);
     }
@@ -449,16 +456,16 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
     private static RemoteControlPairingMaterial ValidateLocalIdentity(string deviceId, string deviceName,
         byte[] signingPrivateKey, byte[] kemDecapsulationKey)
     {
-        using var signer = MLDsa.ImportMLDsaPrivateKey(MLDsaAlgorithm.MLDsa65, signingPrivateKey);
-        using var kem = MLKem.ImportDecapsulationKey(MLKemAlgorithm.MLKem768, kemDecapsulationKey);
+        using var signer = DesktopSigningKey.ImportPrivate(signingPrivateKey);
+        using var kem = DesktopKemKey.ImportPrivate(kemDecapsulationKey);
         var publicSigningKey = signer.ExportMLDsaPublicKey();
         var publicKemKey = kem.ExportEncapsulationKey();
-        using var verifier = MLDsa.ImportMLDsaPublicKey(MLDsaAlgorithm.MLDsa65, publicSigningKey);
+        using var verifier = DesktopSigningKey.ImportPublic(publicSigningKey);
         var challenge = "SkyBridge-Identity-Storage-Check"u8.ToArray();
         var signature = signer.SignData(challenge);
         if (!verifier.VerifyData(challenge, signature))
         { throw new CryptographicException("Stored protocol signing identity does not verify its own public key."); }
-        using var encapsulator = MLKem.ImportEncapsulationKey(MLKemAlgorithm.MLKem768, publicKemKey);
+        using var encapsulator = DesktopKemKey.ImportPublic(publicKemKey);
         encapsulator.Encapsulate(out var ciphertext, out var secret);
         byte[]? recovered = null;
         try
@@ -473,12 +480,6 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             if (recovered is not null) { CryptographicOperations.ZeroMemory(recovered); }
         }
         return RemoteControlPairingMaterial.Create(deviceId, deviceName, publicSigningKey, publicKemKey);
-    }
-
-    private static void RequireNativePqc()
-    {
-        if (!MLDsa.IsSupported || !MLKem.IsSupported)
-        { throw new PlatformNotSupportedException("Remote-control identity requires native ML-DSA-65 and ML-KEM-768 support."); }
     }
 
     private static void RejectLinkIfPresent(string path)
@@ -502,6 +503,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             if (_disposed) { return; }
             CryptographicOperations.ZeroMemory(_signingPrivateKey);
             CryptographicOperations.ZeroMemory(_kemDecapsulationKey);
+            if (_dormantQKey is not null) CryptographicOperations.ZeroMemory(_dormantQKey);
             _qKey?.Dispose();
             _disposed = true;
             _fileLease.Dispose();

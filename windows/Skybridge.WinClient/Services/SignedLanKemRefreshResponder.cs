@@ -6,7 +6,7 @@ using System.Text;
 namespace Skybridge.WinClient.Services;
 
 internal sealed record LanKemRefreshInventory(string DeviceId, ImmutableArray<byte> SigningPublicKey,
-    ImmutableArray<LanKemRefreshPublicKey> Keys, string Platform, string OsVersion, string QAuthProfile);
+    ImmutableArray<LanKemRefreshPublicKey> Keys, string Platform, string OsVersion, string? QAuthProfile);
 
 internal sealed class LanKemRefreshRejectedException(string code, string message) : IOException(message)
 {
@@ -48,9 +48,10 @@ internal sealed class SignedLanKemRefreshResponder
     {
         ArgumentNullException.ThrowIfNull(inventory); ArgumentNullException.ThrowIfNull(readTrusted);
         ArgumentNullException.ThrowIfNull(sign); ArgumentNullException.ThrowIfNull(requireCurrent);
-        if (inventory.Keys.IsDefault || inventory.Keys.Length != 2 ||
-            !inventory.Keys.Select(k => k.SuiteWireId).Order().SequenceEqual(new[] { 0x0012, 0x0101 }))
-            throw new InvalidDataException("Windows SKR requires the actual Q and ML-KEM inventory.");
+        if (inventory.Keys.IsDefaultOrEmpty || inventory.Keys.Length > 2 ||
+            !inventory.Keys.Select(k => k.SuiteWireId).Order().SequenceEqual(
+                inventory.QAuthProfile is null ? new[] { 0x0101 } : new[] { 0x0012, 0x0101 }))
+            throw new InvalidDataException("Windows SKR requires ML-KEM and exactly the admitted Q capability.");
         foreach (var key in inventory.Keys) SignedLanKemRefreshCanonical.RequireKey(key);
         _permitted = inventory.Keys.Select(k => k.SuiteWireId).Order().ToImmutableArray();
         SignedLanKemRefreshCanonical.RequireCapabilities(_permitted, inventory.Platform, inventory.OsVersion, inventory.QAuthProfile, true);

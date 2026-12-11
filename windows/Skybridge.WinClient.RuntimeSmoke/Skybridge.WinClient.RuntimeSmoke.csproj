@@ -11,6 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <Compile Include="..\Skybridge.WinClient\Services\DesktopPqcKeys.cs" Link="Services\DesktopPqcKeys.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CoreBridge.cs" Link="Services\CoreBridge.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CoreBridge.QPeriapt.cs" Link="Services\CoreBridge.QPeriapt.cs" />

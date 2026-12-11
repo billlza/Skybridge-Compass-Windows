@@ -662,19 +662,13 @@ internal static class WindowsNativeRuntimeDependencyFactory
         ReadOnlySpan<byte> encapsulationKey,
         ReadOnlySpan<byte> decapsulationKey)
     {
-        if (!MLKem.IsSupported)
-        {
-            throw new PlatformNotSupportedException(
-                "WebRTC product-control answerer secure session requires .NET ML-KEM support.");
-        }
-
         byte[]? ciphertext = null;
         byte[]? sharedSecretFromEncapsulation = null;
         byte[]? sharedSecretFromDecapsulation = null;
         try
         {
-            using var publicKem = MLKem.ImportEncapsulationKey(MLKemAlgorithm.MLKem768, encapsulationKey);
-            using var privateKem = MLKem.ImportDecapsulationKey(MLKemAlgorithm.MLKem768, decapsulationKey);
+            using var publicKem = DesktopKemKey.ImportPublic(encapsulationKey);
+            using var privateKem = DesktopKemKey.ImportPrivate(decapsulationKey);
             publicKem.Encapsulate(out ciphertext, out sharedSecretFromEncapsulation);
             sharedSecretFromDecapsulation = privateKem.Decapsulate(ciphertext);
             if (!CryptographicOperations.FixedTimeEquals(

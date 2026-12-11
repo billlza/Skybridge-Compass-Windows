@@ -1,5 +1,6 @@
 param(
-    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
+    [string]$MacSourceRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -279,7 +280,7 @@ $actionOrderSmoke = Get-Content -Raw -Encoding UTF8 -LiteralPath $actionOrderSmo
 $paritySmoke = Get-Content -Raw -Encoding UTF8 -LiteralPath $paritySmokePath
 $gitObjectDatabaseAvailable = (Invoke-Git -Arguments @("rev-parse", "--git-dir")).ExitCode -eq 0
 
-$macBaselineCommit = "23ba06343bbaa58c30ef6b9bbddd09bb4e80241c"
+$macBaselineCommit = "f10fab552447edace0b9fb28fc76b7cb8e68177e"
 $macBaselinePaths = @(
     "Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift",
     "Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift",
@@ -308,6 +309,9 @@ $macBaselineSignals = @(
         Symbols = @(
             "topStatsRow",
             "WeatherDashboardCard()",
+            "AccountDevicesPanelView",
+            "requestedDiscoveryMode = .accountDevices",
+            "selectedNavigation = .deviceManagement",
             "DeviceDiscoveryPanelView(",
             'RemoteSessionsPanelView(selectedSession: $selectedSession)',
             'QuickActionsPanelView(selectedNavigation: $selectedNavigation)',
@@ -340,20 +344,21 @@ $macBaselineSignals = @(
         Source = "TopNavigationBarView.swift"
         Path = "Sources/SkyBridgeCompassApp/Dashboard/TopBar/TopNavigationBarView.swift"
         Symbols = @(
-            "ipLocationIndicator",
-            "networkSpeedIndicator",
-            "networkLatencyIndicator",
-            "connectionStatusIndicator",
-            "fpsIndicator",
-            "NotificationBellView()",
-            "themeToggleButton",
             "manualConnect.title",
             "manualConnect.ipAddress",
             "manualConnect.port",
             "manualConnect.pairingCode",
             "action.cancel",
-            "device.action.connect",
-            "appModel.manualConnect(ip: manualIP, port: port, pairingCode: manualCode)"
+            "discovery.action.connect",
+            "appModel.manualConnect(ip: manualIP, port: port, pairingCode: manualCode)",
+            "ipLocationIndicator",
+            "networkSpeedIndicator",
+            "networkLatencyIndicator",
+            "connectionStatusIndicator",
+            "settingsManager.showRealtimeFPS",
+            "WeatherFrameRateIndicator(monitor: frameRateMonitor)",
+            "NotificationBellView()",
+            "themeToggleButton"
         )
         Anchors = @("TopBarStatusClient", "TopBarStatusSlot", "TopBarActions", "DeviceDiscoveryScan", "ManualConnectionClient", "DeviceDiscoveryManualConnectFinal")
     }
@@ -390,6 +395,12 @@ for ($macSignalIndex = 0; $macSignalIndex -lt $macBaselineSignals.Count; $macSig
         $macObject = "${macBaselineCommit}:$($expected.Path)"
         $macText = Get-GitObjectText -ObjectName $macObject
         Assert-Ordered -Text $macText -Needles $expected.Symbols -Context "Pinned mac source signals for $($expected.Source)"
+    }
+    if ($MacSourceRoot) {
+        $workingPath = Join-Path $MacSourceRoot $expected.Path
+        $current = Get-Content -Raw -LiteralPath $workingPath
+        Assert-Ordered -Text $current -Needles $expected.Symbols -Context "Mac working source signals for $($expected.Source)"
+        Write-Output ("Mac working source {0} {1}" -f $expected.Source, (Get-FileHash -Algorithm SHA256 -LiteralPath $workingPath).Hash)
     }
 }
 

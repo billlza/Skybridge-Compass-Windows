@@ -53,10 +53,14 @@ internal static class QPeriaptPeerPlatform
     private static readonly Regex Android = new(@"\AAndroid ([0-9]{1,3})(?:\.[0-9]{1,3}){0,2} (?:API\s*([0-9]{1,3})|\(\s*API\s*([0-9]{1,3})\s*\))\z", Options);
     private static readonly Regex Ubuntu = new(@"\AUbuntu ([1-9][0-9]{0,2})\.([0-9]{2})(?:\.(0|[1-9][0-9]{0,2}))?\z", Options);
 
+    internal const int MinimumWindowsBuild = CoreBridge.MinimumQWindowsBuild;
+    internal static bool SupportsLocalQ => OperatingSystem.IsWindowsVersionAtLeast(10, 0, MinimumWindowsBuild)
+        && IsEligible(WindowsAppVersion(Environment.OSVersion.Version));
+
     internal static string LocalVersion()
     {
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) || !MLDsa.IsSupported || !MLKem.IsSupported)
-        { throw new PlatformNotSupportedException("Q-Periapt product admission requires supported Windows and native ML-DSA-65/ML-KEM-768."); }
+        if (!SupportsLocalQ)
+        { throw new PlatformNotSupportedException("Q-Periapt requires Windows 11 22H2 or later."); }
         var text = WindowsAppVersion(Environment.OSVersion.Version);
         if (!IsEligible(text)) { throw new PlatformNotSupportedException("The Windows kernel version is outside the Q-Periapt product contract."); }
         return text;
@@ -72,7 +76,7 @@ internal static class QPeriaptPeerPlatform
         if (string.IsNullOrWhiteSpace(version) || version.Length > 128 || version.Any(character => !char.IsAscii(character))) { return false; }
         var value = WordSpacing.Replace(version.Trim(), " ");
         var windows = Windows.Match(value);
-        if (windows.Success) { return Integer(windows.Groups[1].Value, out var build) && build >= 19041; }
+        if (windows.Success) { return Integer(windows.Groups[1].Value, out var build) && build >= MinimumWindowsBuild; }
         var apple = Apple.Match(value);
         if (apple.Success) { return Integer(apple.Groups[1].Value, out var major) && major >= 26; }
         var android = Android.Match(value);
@@ -84,7 +88,7 @@ internal static class QPeriaptPeerPlatform
         var ubuntu = Ubuntu.Match(value);
         return ubuntu.Success && Integer(ubuntu.Groups[1].Value, out var year) &&
             Integer(ubuntu.Groups[2].Value, out var month) && month is >= 1 and <= 12 &&
-            (!ubuntu.Groups[3].Success || Integer(ubuntu.Groups[3].Value, out _)) && (year > 24 || year == 24 && month >= 4);
+            (!ubuntu.Groups[3].Success || Integer(ubuntu.Groups[3].Value, out _)) && (year > 22 || year == 22 && month >= 4);
     }
 
     internal static void RequireCapabilities(WebRtcProductCryptoCapabilities capabilities, QPeriaptRuntimeSession session)
