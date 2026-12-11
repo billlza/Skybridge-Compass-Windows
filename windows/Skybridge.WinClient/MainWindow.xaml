@@ -2808,6 +2808,9 @@
                                                               ItemsPanel="{StaticResource DesktopVerticalItemsPanel}"
                                                               ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                             </local:DesktopRegion>
+                                            <Button x:Name="FileInvitationButton" x:Uid="FileTransferUseInvitation"
+                                                    Content="Use a QR or connection code" HorizontalAlignment="Stretch"
+                                                    Click="OnFileInvitationClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.UseInvitation" />
                                             <Button x:Name="FileReceiveButton" x:Uid="FileReceiveStartButton" Content="Receive files / pair a device" Click="OnFileReceiveClicked" AutomationProperties.AutomationId="Skybridge.FileTransfer.Receive" />
                                         </StackPanel>
                                     </Border>

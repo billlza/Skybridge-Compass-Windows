@@ -2124,4 +2124,5 @@
   <data name="FileTransferDraftCancel.Content" xml:space="preserve"><value>Cancel transfer</value></data>
   <data name="FileTransferReveal.Content" xml:space="preserve"><value>Show in File Explorer</value></data>
   <data name="FileTransferRevealFailed" xml:space="preserve"><value>Could not show the received file in File Explorer.</value></data>
+  <data name="FileTransferUseInvitation.Content" xml:space="preserve"><value>Use a QR or connection code</value></data>
 </root>

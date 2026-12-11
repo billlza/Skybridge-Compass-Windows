@@ -124,6 +124,32 @@ static async Task VerifyFileTransferWorkspaceAsync()
     var snapshot = await transfers.BuildReadOnlySnapshotAsync();
     AssertEqual(0, snapshot.Queue.Count, "cancelled selection must not create a sample queue row");
     AssertEqual(0, snapshot.History.Count, "cancelled selection must not invent a successful transfer");
+
+    var folder = Directory.CreateTempSubdirectory("skybridge-draft-");
+    try
+    {
+        string first = Path.Combine(folder.FullName, "first.txt"), second = Path.Combine(folder.FullName, "second.txt");
+        await File.WriteAllTextAsync(first, "one");
+        await File.WriteAllTextAsync(second, "two");
+        var selector = new DraftProfileSelection(first, second);
+        var epoch = new Skybridge.WinClient.Services.Audio.AccountAudioAuthorization(
+            new(SessionAuthority.ForSupabaseProject("https://test.example"), "subject", "tenant"));
+        await using var staged = new FileTransferWorkspaceClient(workspace, selector,
+            () => new RemoteControlViewerAccount("Runtime profile", "Runtime profile"), key => key, null, () => epoch);
+        await staged.BuildSelectFilesActionAsync();
+        await staged.BuildSelectFolderActionAsync();
+        AssertEqual("first.txt,second.txt", string.Join(",", staged.DraftSnapshot().Files.Select(f => f.Name)), "file and folder pickers accumulate a single draft");
+        AssertEqual(0, selector.RecipientRequests, "selecting files must not start a network operation");
+        AssertEqual("FileTransferLiveCancelled", (await staged.SendDraftAsync()).Status, "recipient picker cancellation");
+        AssertEqual(1, selector.RecipientRequests, "only explicit Send may request a recipient");
+        staged.EditDraft(staged.DraftSnapshot().Files[0]);
+        AssertEqual("second.txt", staged.DraftSnapshot().Files.Single().Name, "removing one file must preserve the rest");
+        staged.ForgetAccountDraft();
+        AssertEqual(0, staged.DraftSnapshot().Files.Count, "account change must discard private file paths");
+        AssertEqual(0, (await staged.BuildReadOnlySnapshotAsync()).History.Count, "unsent files cannot create receipts");
+        Console.WriteLine("Native transfer workspace staged selected files and canceled before transmission.");
+    }
+    finally { folder.Delete(recursive: true); }
 }
 
 var runtimeVariables = new[]
@@ -4606,6 +4632,21 @@ sealed class TestWebRtcProductControlPlane : IWebRtcProductControlPlane
         return Task.CompletedTask;
     }
 }
+sealed class DraftProfileSelection(string first, string second) : IFileTransferSelectionClient
+{
+    public int RecipientRequests;
+    public string DestinationDirectory => throw new InvalidOperationException("A draft cannot start a receiver.");
+    public Task<IReadOnlyList<string>> SelectPathsAsync(bool folder, CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<string>>(folder ? [first, second] : [first]);
+    public Task<DiscoveryBrowserPeerCandidate?> SelectPeerAsync(CancellationToken token)
+    {
+        RecipientRequests++;
+        return Task.FromResult<DiscoveryBrowserPeerCandidate?>(null);
+    }
+    public Task<bool> CompareLanDeviceAsync(string device, string digits, CancellationToken token) => throw new InvalidOperationException("No recipient chosen.");
+    public Task<bool> ApproveIncomingAsync(ClassicFileMetadata metadata, string destination, CancellationToken token) => throw new InvalidOperationException("No receiver started.");
+}
+
 sealed class CancelledFileTransferSelection : IFileTransferSelectionClient
 {
     public Task<bool> CompareLanDeviceAsync(string device, string digits, CancellationToken token) => throw new InvalidOperationException("A canceled picker must not request a pairing decision.");

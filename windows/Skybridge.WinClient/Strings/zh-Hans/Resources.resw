@@ -2080,4 +2080,5 @@
   <data name="FileTransferDraftCancel.Content" xml:space="preserve"><value>取消传输</value></data>
   <data name="FileTransferReveal.Content" xml:space="preserve"><value>在文件资源管理器中显示</value></data>
   <data name="FileTransferRevealFailed" xml:space="preserve"><value>无法在文件资源管理器中显示接收的文件。</value></data>
+  <data name="FileTransferUseInvitation.Content" xml:space="preserve"><value>扫码或使用连接码</value></data>
 </root>

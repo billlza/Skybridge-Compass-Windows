@@ -50,6 +50,12 @@ public sealed partial class MainWindow
         }
     }
 
+    private void OnFileInvitationClicked(object sender, RoutedEventArgs args)
+    {
+        ViewModel.SelectDiscoveryMode(ViewModels.DiscoveryMode.Qr);
+        ViewModel.SelectedFeature = ViewModel.NavigationItems.Single(item => item.Id == FeatureEntryId.DeviceDiscovery);
+    }
+
     private void OnFileTransferDragOver(object sender, DragEventArgs args)
     {
         args.AcceptedOperation = !_hostShutdownInProgress && !ViewModel.InteractiveActionIsBusy &&

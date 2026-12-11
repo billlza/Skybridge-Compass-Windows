@@ -535,6 +535,7 @@ Assert-True ($cloudButton.Count -eq 1 -and $cloudButton[0].GetAttribute("Click")
     $null -ne $cloudButton[0].SelectSingleNode("ancestor::*[contains(@Visibility, 'IsDiscoveryCloudModeSelected')]")) "Directory requests belong to the iCloud discovery tab."
 [void]$cloudButton[0].ParentNode.RemoveChild($cloudButton[0])
 foreach ($lifecycle in @(
+    @{ Name = "FileInvitationButton"; Handler = "OnFileInvitationClicked"; AutomationId = "Skybridge.FileTransfer.UseInvitation" },
     @{ Name = "FileClearHistoryButton"; Handler = "OnClearTransferHistoryClicked"; AutomationId = "Skybridge.FileTransfer.ClearHistory" },
     @{ Name = "FileReceiveButton"; Handler = "OnFileReceiveClicked"; AutomationId = "Skybridge.FileTransfer.Receive" },
     @{ Name = "FileTransferConnectButton"; Handler = "OnFileTransferConnectClicked"; AutomationId = "Skybridge.FileTransfer.Connect" },

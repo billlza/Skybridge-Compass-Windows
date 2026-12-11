@@ -2080,4 +2080,5 @@
   <data name="FileTransferDraftCancel.Content" xml:space="preserve"><value>転送を中止</value></data>
   <data name="FileTransferReveal.Content" xml:space="preserve"><value>エクスプローラーで表示</value></data>
   <data name="FileTransferRevealFailed" xml:space="preserve"><value>受信ファイルをエクスプローラーで表示できません。</value></data>
+  <data name="FileTransferUseInvitation.Content" xml:space="preserve"><value>QR または接続コードを使う</value></data>
 </root>
