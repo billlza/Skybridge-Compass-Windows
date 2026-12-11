@@ -131,8 +131,7 @@
                         Value="{Binding Settings.MaxConcurrentConnections, Mode=TwoWay}" />
                 </StackPanel>
 
-                <!-- 分片大小 → Settings.TransferBufferSize (REAL-PERSIST). 64KB…1MB, int byte
-                     values as tags (65536…1048576). -->
+                <!-- The native Windows and Apple file frames admit 64–512 KiB chunks. -->
                 <StackPanel Spacing="6">
                     <TextBlock
                         x:Uid="SettingsFileTransferChunkSizeLabel"
@@ -160,11 +159,6 @@
                         <ComboBoxItem Content="512 KB">
                             <ComboBoxItem.Tag>
                                 <x:Int32>524288</x:Int32>
-                            </ComboBoxItem.Tag>
-                        </ComboBoxItem>
-                        <ComboBoxItem Content="1 MB">
-                            <ComboBoxItem.Tag>
-                                <x:Int32>1048576</x:Int32>
                             </ComboBoxItem.Tag>
                         </ComboBoxItem>
                     </ComboBox>

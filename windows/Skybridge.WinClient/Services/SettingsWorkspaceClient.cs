@@ -639,13 +639,13 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
         // Card: Config / 配置
         d.Add(new("File Transfer", "Config · Default path", "~/Downloads (default)", $"{DisplayOnly}. Settings key: {DefaultTransferPathKey}. Receive directory picker is visible; saving the path is not wired on Windows."));
         d.Add(new("File Transfer", "Config · Max concurrent transfers", "10 (default)", $"{NotPersisted}. Settings key: {MaxConcurrentConnectionsKey}. Runtime concurrency must be applied through the file-transfer settings bridge."));
-        d.Add(new("File Transfer", "Config · Chunk size", "128 KB (default · 64/128/256/512 KB, 1 MB)", NotPersisted + "."));
-        d.Add(new("File Transfer", "Config · Rate limit", "Unlimited (default · 0…500 MB/s)", NotPersisted + ". No bandwidth governor is wired."));
+        d.Add(new("File Transfer", "Config · Chunk size", "128 KiB (default · 64/128/256/512 KiB)", "New outgoing files advertise the saved chunk size."));
+        d.Add(new("File Transfer", "Config · Rate limit", "Unlimited (default · 0…500 MiB/s)", "The LAN and WebRTC senders pace outgoing file data."));
         // Card: Options / 选项
         d.Add(new("File Transfer", "Options · Show notification", "On (default)", DisplayOnly + "."));
         d.Add(new("File Transfer", "Options · Resume enabled", "On (default)", NotPersisted + ". Bound to auto-retry policy on mac; display-only here."));
         d.Add(new("File Transfer", "Options · Keep history", "On (default)", "The transfer archive follows the saved retention preference."));
-        d.Add(new("File Transfer", "Options · Keep system awake", "Off (default)", DisplayOnly + ". Power requests require explicit runtime ownership."));
+        d.Add(new("File Transfer", "Options · Keep system awake", "Off (default)", "Active transfers hold a Windows system power request when enabled."));
         d.Add(new("File Transfer", "Options · Retry count", "3 (default)", NotPersisted + "."));
         // Card: Security / 安全
         d.Add(new("File Transfer", "Security · Enable encryption", "On (default)", CoreOwned + ". Transfer encryption is enforced by the Core/provider; display-only."));

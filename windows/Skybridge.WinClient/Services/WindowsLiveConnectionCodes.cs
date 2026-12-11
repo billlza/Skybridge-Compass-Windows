@@ -413,13 +413,13 @@ internal sealed class WindowsLiveConnectionCodes(
 
     internal WindowsWebRtcFileRecipient? FileRecipient { get { lock (_gate) return _fileSession?.Recipient; } }
     internal Task<ClassicFileTransferResult> SendFileAsync(WindowsWebRtcFileRecipient recipient, string id, string path,
-        IProgress<ClassicFileTransferProgress>? progress, CancellationToken token)
+        IProgress<ClassicFileTransferProgress>? progress, CancellationToken token, FileSendSettings? settings = null)
     {
         lock (_gate)
         {
             var session = _fileSession;
             if (session is null || session.Recipient != recipient) throw new InvalidOperationException("The selected WebRTC session ended.");
-            return session.SendFileAsync(id, path, progress, token);
+            return session.SendFileAsync(id, path, progress, token, settings);
         }
     }
 

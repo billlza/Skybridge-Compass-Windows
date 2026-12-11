@@ -13,6 +13,8 @@ internal static class WindowsPowerKeepAwakeTests
 
     private static Task ValidateBoundaryAsync()
     {
+        if (WindowsPowerKeepAwake.ForFileTransfer(false) is not null)
+            throw new InvalidOperationException("An opted-out file transfer acquired a system power request.");
         try { using var invalid = WindowsPowerKeepAwake.Arm(" ", false); throw new InvalidOperationException("An empty power reason was accepted."); }
         catch (ArgumentException) { }
         if (!OperatingSystem.IsWindows())

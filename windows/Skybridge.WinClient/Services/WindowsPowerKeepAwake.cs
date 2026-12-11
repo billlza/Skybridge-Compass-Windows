@@ -7,6 +7,8 @@ namespace Skybridge.WinClient.Services;
 /// <summary>Owns a power request for one active operation, independent of its continuation thread.</summary>
 public static class WindowsPowerKeepAwake
 {
+    internal static IDisposable? ForFileTransfer(bool requested) => requested ? Arm() : null;
+
     /// <summary>Keep the system awake until disposal. Desktop capture also requires an active display.</summary>
     public static IDisposable Arm(bool keepDisplayAwake = false) => Arm(
         keepDisplayAwake ? "SkyBridge remote desktop session" : "SkyBridge file transfer", keepDisplayAwake);

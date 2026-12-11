@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.IO.Compression;
+using System.Diagnostics;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.FileTransfer;
 
@@ -12,6 +13,7 @@ internal static class ClassicFileTransferOperationTests
         ("classic file workers commit exact disk bytes and authenticated receipts including empty files", RoundTrip),
         ("a lost final receipt requires checking the recipient and a verified rejection does not", MissingReceipt),
         ("classic scan refusal discards staged bytes and produces a verified negative receipt", () => ScanAtCommit(null)),
+        ("sender settings reject unsupported values and cancellation interrupts the rate limiter", SettingsBoundary),
         ("history never marks failed, missing or mismatched receipts as delivered", HistoryRejectsUnverified),
         ("classic receiver rejects a changed whole file and removes its partial output", BadDigest),
         ("classic receiver cancellation retires its partial output without overwriting files", Cancellation),
@@ -34,11 +36,15 @@ internal static class ClassicFileTransferOperationTests
             await File.WriteAllBytesAsync(source, bytes, fixture.Token);
             var existing = Path.Combine(fixture.Destination, "content.bin");
             await File.WriteAllTextAsync(existing, "keep existing", fixture.Token);
-            await using var prepared = await ClassicFileTransferSender.PrepareAsync(source, "roundtrip", Identity, Key, fixture.Token);
+            var settings = new FileSendSettings(128 * 1024, 2);
+            await using var prepared = await ClassicFileTransferSender.PrepareAsync(source, "roundtrip", Identity, Key, fixture.Token, settings);
+            var started = Stopwatch.GetTimestamp();
             var sending = ClassicFileTransferSender.SendAsync(fixture.Send, prepared, Key, null, fixture.Token);
             var metadata = await fixture.Metadata();
+            Require(metadata.ChunkSize == settings.ChunkBytes, "The receiver did not see the configured chunk size.");
             var received = await ClassicFileTransferReceiver.ReceiveAsync(fixture.Receive, metadata, Key, fixture.Destination, null, fixture.Token);
             var sent = await sending;
+            Require(size == 0 || Stopwatch.GetElapsedTime(started) >= TimeSpan.FromMilliseconds(450), "The sender ignored its 2 MiB/s limit.");
             var senderHistory = FileTransferHistoryItem.FromCompletion(metadata.TransferId, metadata.FileName, sent, null, "verified");
             var receiverHistory = FileTransferHistoryItem.FromCompletion(metadata.TransferId, metadata.FileName, received, null, "verified");
             Require(senderHistory.Result == "Sent" && receiverHistory.Result == "Received" &&
@@ -54,6 +60,23 @@ internal static class ClassicFileTransferOperationTests
                 "Committed content, receipt digest or existing file changed.");
             Require(Directory.GetFiles(fixture.Destination, "*.part").Length == 0, "A committed transfer leaked its partial file.");
         }
+    }
+
+    private static async Task SettingsBoundary()
+    {
+        foreach (var (chunk, limit) in new[] { (65535, 1d), (1048576, 1d), (65536, double.NaN), (65536, -1d), (65536, 501d), (65536, double.Epsilon) })
+        {
+            try { _ = new FileSendSettings(chunk, limit); throw new InvalidOperationException("Unsafe file settings were accepted."); }
+            catch (InvalidDataException) { }
+        }
+        var pacer = new FileSendSettings.Pacer(new FileSendSettings(65536, 0.01).BytesPerSecond);
+        using var cancel = new CancellationTokenSource();
+        var wait = pacer.WaitAsync(65536, cancel.Token);
+        Require(!wait.IsCompleted, "The limited sender wrote the chunk immediately.");
+        cancel.Cancel();
+        try { await wait; throw new InvalidOperationException("A cancelled pacing wait succeeded."); }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        await new FileSendSettings.Pacer(0).WaitAsync(65536, CancellationToken.None);
     }
 
     private static async Task MissingReceipt()

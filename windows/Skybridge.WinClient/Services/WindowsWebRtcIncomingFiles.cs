@@ -10,7 +10,7 @@ namespace Skybridge.WinClient.Services;
 internal sealed record WindowsWebRtcReceiveOptions(Func<string> Destination,
     Func<ClassicFileMetadata, string, CancellationToken, Task<bool>> Approve,
     Action<ClassicFileTransferProgress> Progress, Action<ClassicFileMetadata, ClassicFileTransferResult?, Exception?> Completed,
-    PublishReceivedFile? Publish = null);
+    PublishReceivedFile? Publish = null, Func<bool>? KeepAwake = null);
 
 /// <summary>One approved ordinary file per secure session. The DataChannel control reader keeps processing heartbeats.</summary>
 internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMaterial> approvedPeer, WindowsWebRtcReceiveOptions options,
@@ -69,6 +69,7 @@ internal sealed class WindowsWebRtcIncomingFiles(Task<RemoteControlPairingMateri
                 approval.CancelAfter(TimeSpan.FromSeconds(45));
                 if (!await options.Approve(metadata, destination, approval.Token).ConfigureAwait(false))
                     throw new ClassicFileTransferRejectedException("The receiver declined this file.");
+                using var power = WindowsPowerKeepAwake.ForFileTransfer(options.KeepAwake?.Invoke() == true);
                 var (result, proof) = await ReceiveAsync(metadata, count, destination, declaredHash, token).ConfigureAwait(false);
                 completedProof = proof;
                 lastCompleted = id; completedHash = Convert.FromHexString(result.FileHash); completedBytes = result.Bytes;

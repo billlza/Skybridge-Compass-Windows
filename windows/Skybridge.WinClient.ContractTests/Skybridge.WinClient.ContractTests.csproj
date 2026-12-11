@@ -157,6 +157,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferFrames.cs" Link="Services\FileTransfer\ClassicFileTransferFrames.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferOperation.cs" Link="Services\FileTransfer\ClassicFileTransferOperation.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferSender.cs" Link="Services\FileTransfer\ClassicFileTransferSender.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\FileSendSettings.cs" Link="Services\FileTransfer\FileSendSettings.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferReceiver.cs" Link="Services\FileTransfer\ClassicFileTransferReceiver.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\WindowsReceivedFileScan.cs" Link="Services\FileTransfer\WindowsReceivedFileScan.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferListener.cs" Link="Services\FileTransfer\ClassicFileTransferListener.cs" />

@@ -17,18 +17,20 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
     private readonly TcpListener _listener;
     private readonly Action? _requireCurrent;
     private readonly PublishReceivedFile? _publish;
+    private readonly Func<bool>? _keepAwake;
     private readonly CancellationTokenSource _lifetime;
     private readonly Task _run;
 
     internal ClassicFileTransferListener(Func<string, LanProductControlSession> resolveSession, string destination,
         Func<ClassicFileMetadata, string, CancellationToken, Task<bool>> approve, IProgress<ClassicFileTransferProgress> progress,
         Action<ClassicFileMetadata?, ClassicFileTransferResult?, Exception?> completed, CancellationToken cancellationToken, IPAddress? localAddress = null,
-        Action? requireCurrent = null, PublishReceivedFile? publish = null)
+        Action? requireCurrent = null, PublishReceivedFile? publish = null, Func<bool>? keepAwake = null)
     {
         _resolveSession = resolveSession; _destination = destination; _approve = approve; _progress = progress; _completed = completed;
         _listener = new(localAddress ?? IPAddress.IPv6Any, 0);
         _requireCurrent = requireCurrent;
         _publish = publish;
+        _keepAwake = keepAwake;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
@@ -103,7 +105,7 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
                             new(metadata.TransferId, false, 0, 2, Error: "The receiver declined this file."), key, operation.Token).ConfigureAwait(false);
                         throw new ClassicFileTransferRejectedException("The incoming file was declined.");
                     }
-                    using var power = WindowsPowerKeepAwake.Arm();
+                    using var power = WindowsPowerKeepAwake.ForFileTransfer(_keepAwake?.Invoke() == true);
                     var result = await ClassicFileTransferReceiver.ReceiveAsync(stream, metadata, key,
                         _destination, _progress, operation.Token, _requireCurrent, _publish).ConfigureAwait(false);
                     _completed(metadata, result, null);

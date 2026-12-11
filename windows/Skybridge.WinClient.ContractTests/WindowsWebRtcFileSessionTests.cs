@@ -284,7 +284,7 @@ internal static class WindowsWebRtcFileSessionTests
             var a = new WebRtcProductFramedPlane(nativeA ?? rawA); var b = new WebRtcProductFramedPlane(nativeB ?? rawB);
             var (alice, bob, keyA, keyB, ownerA, ownerB) = await CreateOwnersAsync(a, b, token);
             using var ka = keyA; using var kb = keyB;
-            var metadataShape = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var metadataShape = new TaskCompletionSource<(string[] Fields, int ChunkBytes)>(TaskCreationOptions.RunContinuationsAsynchronously);
             var observed = new ObservedFileSender(ownerA.ControlPlane, frame => {
                 var packet = WebRtcControlChannelCodec.DecryptAppPayload(frame.Span, kb, Enum.GetValues<WebRtcAppSecurePacketType>());
                 try
@@ -292,7 +292,8 @@ internal static class WindowsWebRtcFileSessionTests
                     if (packet.PacketType != WebRtcAppSecurePacketType.FileTransfer) return;
                     using var doc = JsonDocument.Parse(packet.Payload);
                     if (doc.RootElement.GetProperty("op").GetString() == "metadata")
-                        metadataShape.TrySetResult(doc.RootElement.EnumerateObject().Select(property => property.Name).ToArray());
+                        metadataShape.TrySetResult((doc.RootElement.EnumerateObject().Select(property => property.Name).ToArray(),
+                            doc.RootElement.GetProperty("chunkSize").GetInt32()));
                 }
                 finally { CryptographicOperations.ZeroMemory(packet.Payload); }
             }, heartbeatGap ? kb : null);
@@ -344,7 +345,8 @@ internal static class WindowsWebRtcFileSessionTests
                 var source = Path.Combine(root, "ordinary.bin");
                 await File.WriteAllBytesAsync(source, bytes, token);
                 var id = Guid.NewGuid().ToString("D");
-                var sending = left.SendFileAsync(id, source, null, token);
+                var settings = new FileSendSettings(heartbeatGap ? 64 * 1024 : 128 * 1024, 0);
+                var sending = left.SendFileAsync(id, source, null, token, settings);
                 await userReady.Task.WaitAsync(token);
                 Require(!sending.IsCompleted && !left.PairingApproved.IsCompleted && !right.PairingApproved.IsCompleted &&
                     !approve.Task.IsCompleted && Volatile.Read(ref remembered) == 0, "Pairing or file authorization preceded both comparisons.");
@@ -359,7 +361,9 @@ internal static class WindowsWebRtcFileSessionTests
                     throw new InvalidOperationException("The file sender or control loop ended before the receiver saw its first file offer.");
                 }
                 Require(Directory.GetFileSystemEntries(dirB).Length == 0 && !sending.IsCompleted, "A file was accepted before local approval.");
-                var fields = (await metadataShape.Task.WaitAsync(token)).ToHashSet(StringComparer.Ordinal);
+                var offer = await metadataShape.Task.WaitAsync(token);
+                var fields = offer.Fields.ToHashSet(StringComparer.Ordinal);
+                Require(offer.ChunkBytes == settings.ChunkBytes, "WebRTC did not advertise the selected chunk size.");
                 Require(fields.SetEquals(["version","op","transferId","fileName","senderDeviceId","senderDeviceName","fileSize","chunkSize","totalChunks"]),
                     "The outgoing file offer contains fields rejected by Apple's inbound metadata contract.");
                 delay = false; release.SetResult();

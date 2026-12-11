@@ -238,7 +238,8 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         finally { lock (_gate) { if (ReferenceEquals(_waiting, pending)) _waiting = null; } }
     }
 
-    internal async Task<ClassicFileTransferResult> SendFileAsync(string id, string path, IProgress<ClassicFileTransferProgress>? progress, CancellationToken token)
+    internal async Task<ClassicFileTransferResult> SendFileAsync(string id, string path, IProgress<ClassicFileTransferProgress>? progress,
+        CancellationToken token, FileSendSettings? settings = null)
     {
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, _token);
         token = operation.Token;
@@ -250,7 +251,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             await using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
             var size = source.Length;
-            const int chunkSize = 64 * 1024;
+            int chunkSize = settings?.ChunkBytes ?? 64 * 1024;
             if (size > ClassicFileTransferWire.MaximumFileBytes) throw new InvalidDataException("File exceeds the supported size.");
             var chunks = checked((int)((size + chunkSize - 1) / chunkSize));
             var name = Path.GetFileName(path);
@@ -260,10 +261,12 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                 senderDeviceId = _local.DeviceId, senderDeviceName = _local.DeviceName, fileSize = size, chunkSize, totalChunks = chunks }, token).ConfigureAwait(false);
             Interlocked.Exchange(ref _lastVerifiedAck, Stopwatch.GetTimestamp());
             using var recheck = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var pacer = new FileSendSettings.Pacer(settings?.BytesPerSecond ?? 0);
             long sent = 0;
             for (var i = 0; i < chunks; i++)
             {
                 var bytes = new byte[Math.Min(chunkSize, size - sent)];
+                await pacer.WaitAsync(bytes.Length, token).ConfigureAwait(false);
                 await source.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
                 recheck.AppendData(bytes);
                 var ack = await ExchangeAsync(id, "chunkAck", i, new { version = 1, op = "chunk", transferId = id,

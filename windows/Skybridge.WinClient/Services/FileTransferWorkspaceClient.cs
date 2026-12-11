@@ -26,6 +26,8 @@ internal interface IFileTransferSelectionClient
         throw new InvalidOperationException("Confirm the previous delivery before resending.");
     string DestinationDirectory { get; }
     PublishReceivedFile PublishIncoming => ClassicFileTransferReceiver.PublishVerifiedAsync;
+    bool KeepAwakeDuringTransfer => false;
+    FileSendSettings SendSettings => new(128 * 1024, 0);
 }
 
 /// <summary>Live transfer workspace. Identities and control sessions belong to WindowsDeviceWorkspace.</summary>
@@ -156,7 +158,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             {
                 receiver = new(_workspace.RequireIncomingControlSession, destination, _selection.ApproveIncomingAsync, _progress,
                     (meta, result, failure) => Complete(meta?.TransferId, meta?.FileName, result, failure), scope.Token, network.Address,
-                    accountOwner.RequireCurrent, _selection.PublishIncoming);
+                    accountOwner.RequireCurrent, _selection.PublishIncoming, () => _selection.KeepAwakeDuringTransfer);
                 await _workspace.StartIncomingMainAsync(network, account, accountOwner, pairing, scope.Token, receiver.BoundListener);
                 _passiveScope = scope;
                 _passiveRun = ObservePassiveReceptionAsync(receiver, scope, _workspace.IncomingMainEnded);
@@ -317,13 +319,13 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     deviceId = live.Recipient.DeviceId;
                     signerFingerprint = live.Recipient.SignerFingerprint;
                     lifetime = connected.Lifetime;
-                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(connected, live.Recipient, id, path, _progress, ct);
+                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(connected, live.Recipient, id, path, _progress, ct, _selection.SendSettings);
                     break;
                 case FileRecipientSelection.WebRtc online:
                     deviceId = online.Recipient.DeviceId;
                     signerFingerprint = online.Recipient.SignerFingerprint;
                     var codes = _codes ?? throw new InvalidOperationException(_text("FileTransferLiveNoPeers"));
-                    send = (id,path,ct) => codes.SendFileAsync(online.Recipient, id, path, new TransferProgress(ReportWebRtcProgress), ct);
+                    send = (id,path,ct) => codes.SendFileAsync(online.Recipient, id, path, new TransferProgress(ReportWebRtcProgress), ct, _selection.SendSettings);
                     break;
                 case FileRecipientSelection.Discovered discovery:
                     CheckRecipient(RemoteControlHandshakeBinding.CanonicalDeviceId(discovery.Candidate.Peer.DeviceId),
@@ -337,12 +339,12 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     deviceId = recipient.DeviceId;
                     signerFingerprint = recipient.SignerFingerprint;
                     lifetime = session.Lifetime;
-                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(session, recipient, id, path, _progress, ct);
+                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(session, recipient, id, path, _progress, ct, _selection.SendSettings);
                     break;
                 default: throw new InvalidOperationException("Unknown file recipient selection.");
             }
             using var admission = CancellationTokenSource.CreateLinkedTokenSource(batch.Token, lifetime);
-            using var power = WindowsPowerKeepAwake.Arm();
+            using var power = WindowsPowerKeepAwake.ForFileTransfer(_selection.KeepAwakeDuringTransfer);
             CheckRecipient(deviceId, signerFingerprint);
             lock (_state) _draft.Bind(deviceId, signerFingerprint);
             foreach (var file in files)
@@ -416,7 +418,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             if (!Directory.Exists(_destinationDirectory)) throw new DirectoryNotFoundException(_text("FileTransferLiveMissingDestination"));
             _listener = new(_workspace.RequireIncomingControlSession, _destinationDirectory, _selection.ApproveIncomingAsync, _progress,
                 (metadata, result, failure) => Complete(metadata?.TransferId, metadata?.FileName, result, failure), _lifetime.Token,
-                publish: _selection.PublishIncoming);
+                publish: _selection.PublishIncoming, keepAwake: () => _selection.KeepAwakeDuringTransfer);
             _listenerObservation = ObserveListenerAsync(_listener);
         }
         if (_listener.Completion.IsCompleted) throw new IOException(_text("FileTransferLiveListenerStopped"));

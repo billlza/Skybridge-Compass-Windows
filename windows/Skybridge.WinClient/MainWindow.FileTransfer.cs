@@ -210,6 +210,8 @@ public sealed partial class MainWindow
         private readonly WindowsDiscoveryBrowserClient _peerDiscovery =
             WindowsNativeRuntimeDependencyFactory.CreateFeaturePeerDiscoveryClient();
         public string DestinationDirectory => Environment.ExpandEnvironmentVariables(window.ViewModel.Settings.DefaultTransferPath);
+        public bool KeepAwakeDuringTransfer => window.ViewModel.Settings.KeepSystemAwakeDuringTransfer;
+        public FileSendSettings SendSettings => new(window.ViewModel.Settings.TransferBufferSize, window.ViewModel.Settings.TransferSpeedLimitMBps);
         public PublishReceivedFile PublishIncoming => (partial, root, name, hash, authorize, token) =>
             window.ViewModel.Settings.ScanTransferFilesForVirus
                 ? WindowsReceivedFileScan.PublishAsync(partial, root, name, hash, window.ViewModel.Settings.ScanLevel, authorize, token)

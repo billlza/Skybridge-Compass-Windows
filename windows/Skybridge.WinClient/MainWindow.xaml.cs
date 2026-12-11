@@ -61,7 +61,7 @@ public sealed partial class MainWindow : Window
             Path.Combine(AppContext.BaseDirectory, "WebRTC", "skybridge-webrtc-helper.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyBridgeCompass"),
             new(() => selection.DestinationDirectory, selection.ApproveIncomingAsync, ReportIncomingWebRtcProgress, CompleteIncomingWebRtc,
-                selection.PublishIncoming), CopyConnectionCode, CompareWebRtcPairingAsync);
+                selection.PublishIncoming, () => selection.KeepAwakeDuringTransfer), CopyConnectionCode, CompareWebRtcPairingAsync);
         _fileTransferWorkspace = new(_remoteControlWorkspace, selection,
             ReadCurrentDeviceAccount, RemoteControlText, _liveCodes, ReadFileAccountOwner);
         var settings = new SettingsService();

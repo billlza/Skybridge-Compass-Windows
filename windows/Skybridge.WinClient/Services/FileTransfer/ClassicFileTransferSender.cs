@@ -7,13 +7,14 @@ namespace Skybridge.WinClient.Services.FileTransfer;
 internal static class ClassicFileTransferSender
 {
     internal static async Task<ClassicFileTransferResult> SendToRecipientAsync(LanProductControlSession session,
-        LanFileRecipient recipient, string transferId, string path, IProgress<ClassicFileTransferProgress>? progress, CancellationToken token)
+        LanFileRecipient recipient, string transferId, string path, IProgress<ClassicFileTransferProgress>? progress, CancellationToken token,
+        FileSendSettings? settings = null)
     {
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, session.Lifetime, session.RequireFileRecipient(recipient));
         var key = session.AuthorizeFileTransfer(recipient, transferId);
         try
         {
-            await using var prepared = await PrepareAsync(path, transferId, session.LocalIdentity, key, operation.Token).ConfigureAwait(false);
+            await using var prepared = await PrepareAsync(path, transferId, session.LocalIdentity, key, operation.Token, settings).ConfigureAwait(false);
             using var client = new TcpClient();
             using var connecting = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
             connecting.CancelAfter(TimeSpan.FromSeconds(10));
@@ -25,7 +26,7 @@ internal static class ClassicFileTransferSender
     }
 
     internal static async Task<PreparedFile> PrepareAsync(string sourcePath, string transferId,
-        LanProductIdentity localIdentity, ReadOnlyMemory<byte> key, CancellationToken cancellationToken)
+        LanProductIdentity localIdentity, ReadOnlyMemory<byte> key, CancellationToken cancellationToken, FileSendSettings? settings = null)
     {
         // Keep this descriptor for hashing and transmission. Windows denies writers
         // for its lifetime; the second digest also detects changed Unix test sources.
@@ -40,11 +41,11 @@ internal static class ClassicFileTransferSender
             if (source.Position != length || source.Length != length) throw new IOException("The selected file changed during preparation.");
             source.Position = 0;
             var metadata = ClassicFileTransferWire.Authenticate(new ClassicFileMetadata(transferId, Path.GetFileName(sourcePath),
-                length, hash, ClassicFileTransferWire.MaximumChunkBytes, ClassicFileTransferWire.SecurityVersion,
+                length, hash, settings?.ChunkBytes ?? ClassicFileTransferWire.MaximumChunkBytes, ClassicFileTransferWire.SecurityVersion,
                 SenderDeviceId: localIdentity.DeviceId, SenderDeviceName: localIdentity.DeviceName,
                 SenderPlatform: localIdentity.Platform, SenderOSVersion: localIdentity.OsVersion,
                 SenderModelName: localIdentity.ModelName, SenderChip: localIdentity.Chip), key.Span);
-            return new(source, metadata);
+            return new(source, metadata, settings?.BytesPerSecond ?? 0);
         }
         catch (Exception failure)
         {
@@ -66,7 +67,7 @@ internal static class ClassicFileTransferSender
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var receipt = ReadReceiptAsync(network, metadata, key, lifetime.Token);
         int attemptedCompletion = 0;
-        var sending = SendChunksAsync(network, source, metadata, key, progress,
+        var sending = SendChunksAsync(network, source, metadata, key, progress, new(prepared.BytesPerSecond),
             () => Interlocked.Exchange(ref attemptedCompletion, 1), lifetime.Token);
         try
         {
@@ -97,10 +98,11 @@ internal static class ClassicFileTransferSender
     }
 
     /// <summary>Owns the selected descriptor across hashing and sending, prepared before opening the peer's timed file connection.</summary>
-    internal sealed class PreparedFile(FileStream source, ClassicFileMetadata metadata) : IAsyncDisposable
+    internal sealed class PreparedFile(FileStream source, ClassicFileMetadata metadata, double bytesPerSecond = 0) : IAsyncDisposable
     {
         private int _sending;
         internal FileStream Source { get; } = source;
+        internal double BytesPerSecond { get; } = bytesPerSecond;
         internal void BeginSending()
         {
             if (Interlocked.Exchange(ref _sending, 1) != 0) throw new InvalidOperationException("A prepared file can be transmitted only once.");
@@ -110,7 +112,8 @@ internal static class ClassicFileTransferSender
     }
 
     private static async Task SendChunksAsync(Stream network, FileStream source, ClassicFileMetadata metadata,
-        ReadOnlyMemory<byte> key, IProgress<ClassicFileTransferProgress>? progress, Action attemptingCompletion, CancellationToken cancellationToken)
+        ReadOnlyMemory<byte> key, IProgress<ClassicFileTransferProgress>? progress, FileSendSettings.Pacer pacer,
+        Action attemptingCompletion, CancellationToken cancellationToken)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(metadata.ChunkSize);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -121,6 +124,7 @@ internal static class ClassicFileTransferSender
             while (sent < metadata.FileSize)
             {
                 var count = checked((int)Math.Min(metadata.ChunkSize, metadata.FileSize - sent));
+                await pacer.WaitAsync(count, cancellationToken).ConfigureAwait(false);
                 await source.ReadExactlyAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
                 digest.AppendData(buffer, 0, count);
                 var chunk = ClassicFileTransferWire.SealChunk(index++, buffer.AsSpan(0, count), key.Span);
