@@ -2125,6 +2125,10 @@
   <data name="ManualViewOnly" xml:space="preserve"><value>カメラ · 表示のみ</value></data>
   <data name="ManualInteractive" xml:space="preserve"><value>接続済み · 画面をクリックして入力</value></data>
   <data name="ManualClose" xml:space="preserve"><value>閉じる</value></data>
+  <data name="ManualStats" xml:space="preserve"><value>統計</value></data>
+  <data name="ManualInterval" xml:space="preserve"><value>フレーム間隔</value></data>
+  <data name="ManualDecode" xml:space="preserve"><value>デコード</value></data>
+  <data name="ManualWaitingFrames" xml:space="preserve"><value>次の映像を待っています…</value></data>
   <data name="ManualFullScreen" xml:space="preserve"><value>全画面</value></data>
   <data name="ManualWindow" xml:space="preserve"><value>全画面を終了</value></data>
   <data name="ManualSignIn" xml:space="preserve"><value>接続するにはログインしてください。</value></data>

@@ -2169,6 +2169,10 @@
   <data name="ManualViewOnly" xml:space="preserve"><value>Camera · View only</value></data>
   <data name="ManualInteractive" xml:space="preserve"><value>Connected · Click the session to type</value></data>
   <data name="ManualClose" xml:space="preserve"><value>Close</value></data>
+  <data name="ManualStats" xml:space="preserve"><value>Stats</value></data>
+  <data name="ManualInterval" xml:space="preserve"><value>Frame interval</value></data>
+  <data name="ManualDecode" xml:space="preserve"><value>Decode</value></data>
+  <data name="ManualWaitingFrames" xml:space="preserve"><value>Waiting for new frames…</value></data>
   <data name="ManualFullScreen" xml:space="preserve"><value>Full screen</value></data>
   <data name="ManualWindow" xml:space="preserve"><value>Leave full screen</value></data>
   <data name="ManualSignIn" xml:space="preserve"><value>Sign in before starting a remote session.</value></data>

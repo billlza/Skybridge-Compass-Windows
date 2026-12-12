@@ -10,6 +10,7 @@ internal static class AdvancedRemoteSessionTests
         ("plaintext consent covers only the exact confirmed protocol, address and port", Consent),
         ("manual desktop targets reject injected settings and enforce RDP server authentication", Endpoint),
         ("desktop camera and SSH policies reject invalid inputs before opening a connection", Refuse),
+        ("measured picture intervals exclude the startup frame and reject inconsistent counters", Measurements),
         ("native VNC renders a full-sized frame and transmits live pointer and keyboard input", Rfb),
         ("closing an unresponsive native remote session cancels the pending handshake", Cancel)
     ];
@@ -111,6 +112,25 @@ internal static class AdvancedRemoteSessionTests
         return Task.CompletedTask;
     }
 
+    private static Task Measurements()
+    {
+        Require(System.Runtime.InteropServices.Marshal.SizeOf<RemotePictureStats>() == 32 &&
+            default(RemotePictureStats).Validated() is null, "Native measurement layout or missing sample.");
+        var measured = new RemotePictureStats(75000, 600000, 3, 9000).Validated() ??
+            throw new InvalidDataException("Missing picture sample.");
+        Require(measured.Mbps == 1 && measured.FrameMilliseconds == 200 && measured.DecodeMilliseconds == 3,
+            "Frame timing and compressed payload rates use different observation windows.");
+        foreach (var sample in new[] {
+            new RemotePictureStats(24, 0, 1, 0), new RemotePictureStats(0, 1, 1, 0),
+            new RemotePictureStats(1, 1, 0, 0), new RemotePictureStats(64UL * 1024 * 1024 + 1, 1, 1, 0) })
+        {
+            try { _ = sample.Validated(); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Invalid picture sample accepted.");
+        }
+        return Task.CompletedTask;
+    }
+
     private static async Task Rfb()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -146,14 +166,22 @@ internal static class AdvancedRemoteSessionTests
         Require(frame.Kind == "picture" && frame.Width == 256 && frame.Height == 128 &&
             frame.Pixels.Length == picture.Length && frame.Pixels.Span[0] == 81 &&
             frame.Pixels.Span[^4] == 52 && frame.Pixels.Span[^1] == 255, "Missing pixels after display buffer growth.");
+        Require(frame.Stats == null, "First frame invented a measurement.");
         client.Pointer(235, 67, 1);
         client.Key(true, 97);
         byte[] input = new byte[24];
         await wire.ReadExactlyAsync(input, token);
         Require(input.AsSpan(10).SequenceEqual(new byte[] { 5, 1, 0, 235, 0, 67, 4, 1, 0, 0, 0, 0, 0, 97 }), "Incorrect wire input.");
+        // Copy the last pixel to (0,0) without sending a new full framebuffer.
+        await wire.WriteAsync(new byte[] { 0,0,0,1, 0,0,0,0,0,1,0,1, 0,0,0,1, 0,255,0,127 }, token);
+        var next = await client.NextAsync().WaitAsync(token);
+        Require(next.Pixels.Span[0] == 52 && next.Stats is { } timing && timing.Updates == 1 &&
+            timing.PayloadBytes == 4 && timing.Mbps > 0 && timing.FrameMilliseconds > 0 && timing.DecodeUs == 0 &&
+            Math.Abs(timing.Mbps * timing.FrameMilliseconds * 1000 - 32) < 1e-7,
+            "RFB statistics did not follow the actual four-byte CopyRect payload.");
         client.Stop();
         var end = await client.NextAsync().WaitAsync(token);
-        Require(end.Kind == "ended" && end.Error is null, "RFB teardown failed.");
+        Require(end.Kind == "ended" && end.Error is null && end.Stats is null, "RFB teardown failed.");
     }
 
     private static async Task Cancel()

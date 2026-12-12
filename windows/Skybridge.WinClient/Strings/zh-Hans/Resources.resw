@@ -2125,6 +2125,10 @@
   <data name="ManualViewOnly" xml:space="preserve"><value>摄像头 · 只读</value></data>
   <data name="ManualInteractive" xml:space="preserve"><value>已连接 · 点击画面输入</value></data>
   <data name="ManualClose" xml:space="preserve"><value>关闭</value></data>
+  <data name="ManualStats" xml:space="preserve"><value>性能</value></data>
+  <data name="ManualInterval" xml:space="preserve"><value>帧间隔</value></data>
+  <data name="ManualDecode" xml:space="preserve"><value>解码</value></data>
+  <data name="ManualWaitingFrames" xml:space="preserve"><value>等待新画面…</value></data>
   <data name="ManualFullScreen" xml:space="preserve"><value>全屏</value></data>
   <data name="ManualWindow" xml:space="preserve"><value>退出全屏</value></data>
   <data name="ManualSignIn" xml:space="preserve"><value>登录后即可发起远程连接。</value></data>

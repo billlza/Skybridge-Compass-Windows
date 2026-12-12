@@ -12,14 +12,18 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Spacing="3" VerticalAlignment="Center">
                 <TextBlock x:Name="NameText" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontSize="13"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
-            <Button x:Name="Expand" Grid.Column="1" Click="ToggleFullScreen" AutomationProperties.AutomationId="Skybridge.Advanced.FullScreen"/>
-            <Button x:Name="End" Grid.Column="2" Click="EndClicked" AutomationProperties.AutomationId="Skybridge.Advanced.Disconnect"/>
+            <ToggleButton x:Name="ShowStats" Grid.Column="1" Visibility="Collapsed"
+                          Checked="ToggleStatistics" Unchecked="ToggleStatistics"
+                          AutomationProperties.AutomationId="Skybridge.Advanced.Statistics" />
+            <Button x:Name="Expand" Grid.Column="2" Click="ToggleFullScreen" AutomationProperties.AutomationId="Skybridge.Advanced.FullScreen"/>
+            <Button x:Name="End" Grid.Column="3" Click="EndClicked" AutomationProperties.AutomationId="Skybridge.Advanced.Disconnect"/>
         </Grid>
         <Grid Grid.Row="1" Background="#10141C">
             <Image x:Name="Picture" Stretch="Uniform" IsHitTestVisible="False"/>
@@ -30,6 +34,12 @@
                             AutomationProperties.AutomationId="Skybridge.Advanced.Surface">
                 <Grid Background="Transparent" />
             </ContentControl>
+            <Border x:Name="StatsPanel" Background="#DB0E141C" Padding="12,9" CornerRadius="10"
+                    Margin="12" IsHitTestVisible="False" HorizontalAlignment="Right"
+                    VerticalAlignment="Top" Visibility="Collapsed">
+                <TextBlock x:Name="StatsText" Foreground="White" FontSize="13" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="Skybridge.Advanced.Statistics.Text" />
+            </Border>
             <ProgressRing x:Name="Waiting" Width="38" Height="38" IsActive="True"
                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Grid>

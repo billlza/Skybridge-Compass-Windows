@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -19,6 +20,9 @@ public sealed partial class AdvancedViewerWindow : Window
     private AdvancedRemoteSession? _connection;
     private bool _closed, _applicationCursor;
     private WriteableBitmap? _bitmap;
+    private RemotePictureStats? _stats;
+    private long _lastPicture;
+    private readonly DispatcherTimer _refreshStats = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly HashSet<uint> _down = [];
     private byte _buttons;
     private ushort _x, _y, _cols = 96, _rows = 28;
@@ -36,6 +40,8 @@ public sealed partial class AdvancedViewerWindow : Window
         StatusText.Text = text("ManualStarting");
         End.Content = text("UsbDisconnect");
         Expand.Content = text("ManualFullScreen");
+        ShowStats.Content = text("ManualStats");
+        _refreshStats.Tick += (_, _) => RefreshStatistics();
         Surface.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(KeyDown), true);
         Surface.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler(KeyUp), true);
         Surface.CharacterReceived += Characters;
@@ -50,6 +56,7 @@ public sealed partial class AdvancedViewerWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            ClearStatistics();
             _connection = null;
             _stop?.Invoke();
             _stop = null;
@@ -61,6 +68,7 @@ public sealed partial class AdvancedViewerWindow : Window
         if (_closed) { connection.Stop(); return; }
         _connection = connection;
         Waiting.IsActive = false;
+        if (_protocol is AdvancedProtocol.Camera or AdvancedProtocol.Vnc) ShowStats.Visibility = Visibility.Visible;
         StatusText.Text = _text(_protocol == AdvancedProtocol.Camera ? "ManualViewOnly" : "ManualInteractive");
         Surface.IsEnabled = _protocol != AdvancedProtocol.Camera;
         if (Surface.IsEnabled) Surface.Focus(FocusState.Programmatic);
@@ -94,6 +102,49 @@ public sealed partial class AdvancedViewerWindow : Window
         }
         using (var output = _bitmap.PixelBuffer.AsStream()) output.Write(update.Pixels.Span);
         _bitmap.Invalidate();
+        var changed = !Nullable.Equals(_stats, update.Stats);
+        _stats = update.Stats;
+        _lastPicture = Stopwatch.GetTimestamp();
+        if (changed && ShowStats.IsChecked == true) RefreshStatistics();
+    }
+
+    internal string? StatisticsText()
+    {
+        if (_closed || _connection is null || _stats is not { } sample || _bitmap is null ||
+            Stopwatch.GetElapsedTime(_lastPicture) > TimeSpan.FromSeconds(3)) return null;
+        var info = $"{_bitmap.PixelWidth} × {_bitmap.PixelHeight} · {sample.Bitrate}\n" +
+            $"{_text("ManualInterval")} {sample.FrameMilliseconds:F1} ms";
+        if (_protocol == AdvancedProtocol.Camera) info += $" · {_text("ManualDecode")} {sample.DecodeMilliseconds:F2} ms";
+        return info;
+    }
+
+    private void ToggleStatistics(object sender, RoutedEventArgs args)
+    {
+        _refreshStats.Stop();
+        if (ShowStats.IsChecked == true && _connection != null && !_closed)
+        {
+            RefreshStatistics();
+            StatsPanel.Visibility = Visibility.Visible;
+            _refreshStats.Start();
+        }
+        else StatsPanel.Visibility = Visibility.Collapsed;
+        if (!_closed && Surface.IsEnabled) Surface.Focus(FocusState.Programmatic);
+    }
+
+    private void RefreshStatistics()
+    {
+        if (_closed || _connection is null || ShowStats.IsChecked != true) return;
+        var text = StatisticsText() ?? _text("ManualWaitingFrames");
+        if (StatsText.Text != text) StatsText.Text = text;
+    }
+
+    private void ClearStatistics()
+    {
+        _refreshStats.Stop();
+        _stats = null;
+        if (_closed) return;
+        ShowStats.Visibility = StatsPanel.Visibility = Visibility.Collapsed;
+        StatsText.Text = "";
     }
 
     internal async Task<bool> ConfirmHostAsync(string host, ushort port, string pin, CancellationToken token)
@@ -118,6 +169,7 @@ public sealed partial class AdvancedViewerWindow : Window
         _stop = null;
         _connection = null;
         if (_closed) return;
+        ClearStatistics();
         Waiting.IsActive = false;
         Surface.IsEnabled = false;
         StatusText.Text = _inputError ?? status;

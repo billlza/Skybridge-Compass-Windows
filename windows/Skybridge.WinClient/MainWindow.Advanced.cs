@@ -95,9 +95,12 @@ public sealed partial class MainWindow
             Add("ManualFocus", () => Current().Viewer?.Activate());
             Add("ManualCopy", () =>
             {
-                var active = Current().Summary ?? throw new InvalidOperationException(caption);
+                var session = Current();
+                var active = session.Summary ?? throw new InvalidOperationException(caption);
                 var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                data.SetText($"{active.TargetName} · {active.Transport} · {active.Quality}");
+                var text = $"{active.TargetName} · {active.Transport} · {active.Quality}";
+                if (session.Viewer?.StatisticsText() is { } sample) text += "\n" + sample;
+                data.SetText(text);
                 var options = new Windows.ApplicationModel.DataTransfer.ClipboardContentOptions
                 {
                     IsAllowedInHistory = false, IsRoamable = false

@@ -83,9 +83,39 @@ internal static class AdvancedTarget
     }
 }
 
+// Blittable counters from this exact display frame. The native zero value
+// means that no interval has been measured, including the first picture.
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct RemotePictureStats(ulong payloadBytes, ulong intervalUs, ulong updates, ulong decodeUs)
+{
+    internal readonly ulong PayloadBytes = payloadBytes;
+    internal readonly ulong IntervalUs = intervalUs;
+    internal readonly ulong Updates = updates;
+    internal readonly ulong DecodeUs = decodeUs;
+
+    internal RemotePictureStats? Validated()
+    {
+        if ((PayloadBytes | IntervalUs | Updates | DecodeUs) == 0) return null;
+        if (PayloadBytes == 0 || IntervalUs == 0 || Updates == 0 || Updates > uint.MaxValue ||
+            PayloadBytes > Updates * (64UL * 1024 * 1024))
+            throw new InvalidDataException("Invalid remote picture measurements.");
+        return this;
+    }
+
+    internal double Mbps => PayloadBytes * 8.0 / IntervalUs;
+    internal double FrameMilliseconds => IntervalUs / (1000.0 * Updates);
+    internal double DecodeMilliseconds => DecodeUs / (1000.0 * Updates);
+    internal string Bitrate => Mbps >= 0.1 ? $"{Mbps:F2} Mbps" :
+        Mbps >= 0.001 ? $"{Mbps * 1000:F2} kbps" : $"{Mbps * 1_000_000:F2} bps";
+}
+
 internal sealed record RemoteDisplayEvent(string Kind, string? Error = null, string? Fingerprint = null,
     string[]? Lines = null, int Row = 0, int Column = 0, bool HideCursor = false, bool ApplicationCursor = false,
-    int Width = 0, int Height = 0, ReadOnlyMemory<byte> Pixels = default);
+    int Width = 0, int Height = 0, ReadOnlyMemory<byte> Pixels = default)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal RemotePictureStats? Stats { get; init; }
+}
 
 internal sealed class AdvancedRemoteSession : IDisposable
 {
@@ -107,9 +137,10 @@ internal sealed class AdvancedRemoteSession : IDisposable
     [DllImport(Library, EntryPoint = "sb_remote_send", CallingConvention = CallingConvention.Cdecl)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     private static extern int Send(Handle owner, [In] byte[] data, nuint size, [Out] byte[] error, nuint capacity);
-    [DllImport(Library, EntryPoint = "sb_remote_read", CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(Library, EntryPoint = "sb_remote_read_measured", CallingConvention = CallingConvention.Cdecl)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
-    private static extern int Read(Handle owner, [Out] byte[] data, nuint size, [Out] byte[] error, nuint capacity);
+    private static extern int Read(Handle owner, [Out] byte[] data, nuint size, [Out] byte[] error, nuint capacity,
+        out RemotePictureStats stats);
     [DllImport(Library, EntryPoint = "sb_remote_stop", CallingConvention = CallingConvention.Cdecl)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     private static extern void Interrupt(Handle owner);
@@ -158,7 +189,8 @@ internal sealed class AdvancedRemoteSession : IDisposable
     private RemoteDisplayEvent ReadEvent()
     {
         var error = new byte[1024];
-        int Get() => Read(_owner, _message, (nuint)_message.Length, error, (nuint)error.Length);
+        RemotePictureStats stats = default;
+        int Get() => Read(_owner, _message, (nuint)_message.Length, error, (nuint)error.Length, out stats);
         var n = Get();
         if (n is < -1 and >= -Limit && -n > _message.Length)
         {
@@ -188,7 +220,10 @@ internal sealed class AdvancedRemoteSession : IDisposable
         if (width is < 1 or > 8192 || height is < 1 or > 8192 ||
             width * height > 4096 * 2304 || width * height * 4 != n - 9)
             throw new InvalidDataException("Invalid remote frame geometry.");
-        return new("picture", Width: width, Height: height, Pixels: _message.AsMemory(9, n - 9));
+        return new("picture", Width: width, Height: height, Pixels: _message.AsMemory(9, n - 9))
+        {
+            Stats = stats.Validated()
+        };
     }
 
     internal void Stop() { if (!_owner.IsClosed) Interrupt(_owner); }
