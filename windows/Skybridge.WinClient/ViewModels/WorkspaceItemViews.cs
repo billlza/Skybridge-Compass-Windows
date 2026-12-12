@@ -338,8 +338,16 @@ public sealed record RemoteDesktopSessionItemView(
     string Quality,
     string Detail)
 {
+    public Guid SessionId { get; init; }
+    public bool IsRecent { get; init; }
+    public bool HasSessionActions => SessionId != Guid.Empty;
+
     public static RemoteDesktopSessionItemView FromItem(RemoteDesktopSessionItem item) =>
-        new(item.TargetName, item.State, item.Transport, item.Quality, item.Detail);
+        new(item.TargetName, item.State, item.Transport, item.Quality, item.Detail)
+        {
+            SessionId = item.SessionId,
+            IsRecent = item.ClosedAt is not null
+        };
 }
 
 public sealed record RemoteDesktopControlFactView(

@@ -22,6 +22,94 @@ public sealed partial class MainWindow
     }
     private readonly HashSet<DesktopRun> _manualDesktops = [];
     private CancellationTokenSource? _choosingDesktop;
+    private readonly ManualDesktopHistory _desktopHistory = new();
+    private AccountAudioAuthorization? _desktopOwner;
+
+    private void OnDesktopIdentityChanged(object? sender, AccountIdentity identity)
+    {
+        // A token refresh may preserve the exact owner. A replacement sign-in cannot.
+        if (_desktopOwner is not null && (!identity.IsSignedIn || !_desktopOwner.IsCurrent ||
+            !ReferenceEquals(_desktopOwner, ReadFileAccountOwner()))) CancelAdvancedDesktops();
+    }
+
+    private void OnManualDesktopActions(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button button) ShowManualSessionMenu(button);
+    }
+
+    private void OnManualSessionContext(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
+    {
+        if (sender is FrameworkElement anchor && ShowManualSessionMenu(anchor)) args.Handled = true;
+    }
+
+    private bool ShowManualSessionMenu(FrameworkElement anchor)
+    {
+        if (_hostShutdownInProgress || anchor.DataContext is not RemoteDesktopSessionItemView { HasSessionActions: true } row)
+            return false;
+        var caption = RemoteControlText("ManualExpired");
+        var menu = new MenuFlyout();
+        var id = row.SessionId;
+        var owner = _desktopOwner;
+        void Add(string key, Action action)
+        {
+            var item = new MenuFlyoutItem { Text = RemoteControlText(key) };
+            AutomationProperties.SetAutomationId(item, $"Skybridge.Advanced.{key}");
+            item.Click += (_, _) =>
+            {
+                try
+                {
+                    if (_hostShutdownInProgress || owner is not { IsCurrent: true } ||
+                        !ReferenceEquals(owner, ReadFileAccountOwner()) || !ReferenceEquals(owner, _desktopOwner))
+                        throw new InvalidOperationException(caption);
+                    action();
+                }
+                catch (Exception failure) { ViewModel.ReportRemoteDesktopError(failure); }
+            };
+            menu.Items.Add(item);
+        }
+
+        DesktopRun Current()
+        {
+            return _manualDesktops.SingleOrDefault(session => session.Summary?.SessionId == id &&
+                ReferenceEquals(session.Account, owner) && !session.Stop.IsCancellationRequested && session.Viewer != null)
+                ?? throw new InvalidOperationException(caption);
+        }
+        if (row.IsRecent)
+        {
+            Add("ManualReconnect", () =>
+            {
+                if (!_desktopHistory.Contains(id)) throw new InvalidOperationException(caption);
+                var command = ViewModel.AdvancedRemoteDesktopConnectCommand;
+                if (!command.CanExecute(null)) throw new InvalidOperationException(RemoteControlText("ManualBusy"));
+                // The ordinary foreground picker always starts with blank fields and fresh consent.
+                command.Execute(null);
+            });
+            Add("ManualRemove", () =>
+            {
+                if (!_desktopHistory.Remove(id)) throw new InvalidOperationException(caption);
+                ViewModel.SetManualDesktopHistory(_desktopHistory.Snapshot());
+            });
+        }
+        else
+        {
+            Add("ManualFocus", () => Current().Viewer?.Activate());
+            Add("ManualCopy", () =>
+            {
+                var active = Current().Summary ?? throw new InvalidOperationException(caption);
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText($"{active.TargetName} · {active.Transport} · {active.Quality}");
+                var options = new Windows.ApplicationModel.DataTransfer.ClipboardContentOptions
+                {
+                    IsAllowedInHistory = false, IsRoamable = false
+                };
+                if (!Windows.ApplicationModel.DataTransfer.Clipboard.SetContentWithOptions(data, options))
+                    throw new InvalidOperationException(RemoteControlText("ManualCopyFailed"));
+            });
+            Add("UsbDisconnect", () => Current().Viewer?.CloseIfOpen());
+        }
+        menu.ShowAt(anchor);
+        return true;
+    }
 
     private DesktopConnectionPickers CreateDesktopPickers() => new(
         () =>
@@ -31,17 +119,26 @@ public sealed partial class MainWindow
         }, ChooseAdvancedDesktopAsync, DesktopSummaries);
 
     private IReadOnlyList<RemoteDesktopSessionItem> DesktopSummaries() =>
-        _manualDesktops.Select(run => run.Summary).OfType<RemoteDesktopSessionItem>().ToArray();
+        _manualDesktops.Where(run => run.Account.IsCurrent && ReferenceEquals(run.Account, ReadFileAccountOwner()) &&
+            !run.Stop.IsCancellationRequested).Select(run => run.Summary).OfType<RemoteDesktopSessionItem>().ToArray();
 
     private static RemoteDesktopWorkspaceActionResult DesktopNotice(string message) => new(message, message, message);
 
     private void CancelAdvancedDesktops()
     {
+        var clearRows = _desktopOwner is not null;
+        _desktopOwner = null;
+        _desktopHistory.Clear();
         _choosingDesktop?.Cancel();
         foreach (var run in _manualDesktops.ToArray())
         {
             run.Stop.Cancel();
             run.Viewer?.CloseIfOpen();
+        }
+        if (clearRows && !_hostShutdownInProgress)
+        {
+            ViewModel.SetManualDesktopHistory(_desktopHistory.Snapshot());
+            ViewModel.SetManualDesktopSessions(DesktopSummaries(), RemoteControlText("RemoteViewerDisconnected"));
         }
     }
 
@@ -181,6 +278,8 @@ public sealed partial class MainWindow
             var title = isCamera ? (string.IsNullOrWhiteSpace(label.Text) ? T("ManualCamera") : label.Text.Trim()) : $"{protocol.ToString().ToUpperInvariant()} · {host}";
             if (title.Any(char.IsControl)) throw new InvalidDataException(T("ManualName"));
             var run = new DesktopRun(protocol, title, epoch);
+            if (!ReferenceEquals(epoch, ReadFileAccountOwner())) throw new InvalidOperationException(T("ManualSignIn"));
+            _desktopOwner = epoch;
             _manualDesktops.Add(run);
             run.Completion = RunDesktopAsync(run, host, number, user.Text, secret.Password, consent);
             return DesktopNotice(T("ManualStarting"));
@@ -252,7 +351,10 @@ public sealed partial class MainWindow
                             : run.Protocol.ToString().ToUpperInvariant();
                         run.Summary = new(run.Title, RemoteControlText("ManualActive"), transport,
                             run.Protocol switch { AdvancedProtocol.Camera => "H.264", AdvancedProtocol.Ssh => "PTY", _ => "RFB" },
-                            RemoteControlText(run.Protocol == AdvancedProtocol.Camera ? "ManualViewOnly" : "ManualInteractive"));
+                            RemoteControlText(run.Protocol == AdvancedProtocol.Camera ? "ManualViewOnly" : "ManualInteractive"))
+                        {
+                            SessionId = Guid.NewGuid()
+                        };
                         ViewModel.SetManualDesktopSessions(DesktopSummaries(), RemoteControlText("ManualActive"));
                         break;
                     case "terminal": case "picture": viewer.Present(update); break;
@@ -270,7 +372,16 @@ public sealed partial class MainWindow
             _manualDesktops.Remove(run);
             run.Viewer?.Finish(final);
             run.Stop.Dispose();
-            if (!_hostShutdownInProgress) ViewModel.SetManualDesktopSessions(DesktopSummaries(), final);
+            if (!_hostShutdownInProgress && run.Account.IsCurrent && ReferenceEquals(run.Account, _desktopOwner) &&
+                ReferenceEquals(run.Account, ReadFileAccountOwner()))
+            {
+                if (run.Summary is { } active)
+                {
+                    _desktopHistory.Record(active, DateTimeOffset.UtcNow, RemoteControlText("ManualEnded"));
+                    ViewModel.SetManualDesktopHistory(_desktopHistory.Snapshot());
+                }
+                ViewModel.SetManualDesktopSessions(DesktopSummaries(), final);
+            }
         }
     }
 }

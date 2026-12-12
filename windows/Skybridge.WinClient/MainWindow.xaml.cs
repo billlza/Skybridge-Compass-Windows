@@ -83,6 +83,7 @@ public sealed partial class MainWindow : Window
             _fileTransferSlots.SetLimit(settings.MaxConcurrentFileTransfers);
         }
         ViewModel.PropertyChanged += OnFileTransferAccountChanged;
+        ViewModel.AccountSession.IdentityChanged += OnDesktopIdentityChanged;
         RootShell.DataContext = ViewModel;
         RemoteControlHost = new RemoteControlHostViewModel(
             _remoteControlWorkspace,
@@ -209,6 +210,7 @@ public sealed partial class MainWindow : Window
         _fileTransferWorkspace.DraftChanged -= OnDraftChanged;
         _fileTransferWorkspace.TransferCompleted -= OnTerminalFileTransfer;
         ViewModel.PropertyChanged -= OnFileTransferAccountChanged;
+        ViewModel.AccountSession.IdentityChanged -= OnDesktopIdentityChanged;
         DisposeShellActions();
         ViewModel.Dispose();
     }

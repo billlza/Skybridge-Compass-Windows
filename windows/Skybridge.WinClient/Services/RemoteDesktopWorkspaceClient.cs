@@ -452,7 +452,45 @@ public sealed record RemoteDesktopSessionItem(
     string State,
     string Transport,
     string Quality,
-    string Detail);
+    string Detail)
+{
+    public Guid SessionId { get; init; }
+    public DateTimeOffset? ClosedAt { get; init; }
+}
+
+// These rows belong to one foreground sign-in. Never retain a connection
+// request, passwords, camera URL, endpoint permission or a native session.
+internal sealed class ManualDesktopHistory
+{
+    private const int Capacity = 32;
+    private readonly List<RemoteDesktopSessionItem> _rows = [];
+    internal IReadOnlyList<RemoteDesktopSessionItem> Snapshot() => _rows.ToArray();
+    internal bool Contains(Guid id) => _rows.Exists(row => row.SessionId == id);
+    internal bool Remove(Guid id) => _rows.RemoveAll(row => row.SessionId == id) > 0;
+    internal void Clear() => _rows.Clear();
+
+    internal void Record(RemoteDesktopSessionItem active, DateTimeOffset closedAt, string state)
+    {
+        if (active.SessionId == Guid.Empty || active.ClosedAt is not null)
+            throw new ArgumentException("Only a live desktop session can be closed.", nameof(active));
+        if (Contains(active.SessionId)) return;
+        _rows.Insert(0, new RemoteDesktopSessionItem(active.TargetName, state, active.Transport, active.Quality,
+            closedAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture))
+        {
+            SessionId = active.SessionId,
+            ClosedAt = closedAt
+        });
+        if (_rows.Count > Capacity) _rows.RemoveAt(Capacity);
+    }
+
+    internal static bool Matches(string search, string title, string transport, string quality)
+    {
+        var query = search.Trim();
+        return query.Length == 0 || title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            transport.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            quality.Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+}
 
 public sealed record RemoteDesktopControlFact(
     string Label,

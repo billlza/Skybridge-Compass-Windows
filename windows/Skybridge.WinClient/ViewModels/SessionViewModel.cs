@@ -178,6 +178,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     // any data. Mirrors the SettingsTabs/SettingsDetails CollectionChanged re-derive
     // pattern used a few lines below in the ctor.
     private readonly List<RemoteDesktopSessionItemView> _remoteDesktopSessionMaster = new();
+    private IReadOnlyList<RemoteDesktopSessionItemView> _manualDesktopRecents = [];
     // Re-entrancy guard: true while ApplyRemoteDesktopSessionFilter is mutating
     // RemoteDesktopSessions, so the CollectionChanged mirror does not treat the
     // filter's own Clear/Add churn as a fresh snapshot.
@@ -2200,9 +2201,14 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     {
         _remoteDesktopSessionMaster.Clear();
         _remoteDesktopSessionMaster.AddRange(sessions.Select(RemoteDesktopSessionItemView.FromItem));
-        RebuildRemoteDesktopRecentSessions();
         ApplyRemoteDesktopSessionFilter();
         RemoteDesktopStatus = status;
+    }
+
+    internal void SetManualDesktopHistory(IReadOnlyList<RemoteDesktopSessionItem> history)
+    {
+        _manualDesktopRecents = history.Select(RemoteDesktopSessionItemView.FromItem).ToArray();
+        RebuildRemoteDesktopRecentSessions();
     }
 
     public string SystemMonitorStatus
@@ -2291,9 +2297,6 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         _remoteDesktopSessionMaster.Clear();
         _remoteDesktopSessionMaster.AddRange(RemoteDesktopSessions);
 
-        // A7 — re-derive the read-only "Recent Connections" partition from the unfiltered
-        // master (rows whose real State == "Recent"). Re-running on each Clear/Add burst is
-        // safe: RemoteDesktopRecentSessions is a separate collection the applier never touches.
         RebuildRemoteDesktopRecentSessions();
 
         if (_remoteDesktopSearchText.Length > 0 && !_remoteDesktopFilterReapplyQueued)
@@ -2320,10 +2323,9 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         OnPropertyChanged(nameof(IsSystemMonitoring));
     }
 
-    // Re-project RemoteDesktopSessions from the unfiltered master, keeping only rows whose
-    // target name contains the search text (case-insensitive). When the search is empty the
-    // full master is restored. This is the only re-projector of RemoteDesktopSessions outside
-    // the snapshot applier; the guard prevents the CollectionChanged mirror from looping.
+    private bool MatchesRemoteSession(RemoteDesktopSessionItemView row) =>
+        ManualDesktopHistory.Matches(_remoteDesktopSearchText, row.TargetName, row.Transport, row.Quality);
+
     private void ApplyRemoteDesktopSessionFilter()
     {
         _isFilteringRemoteDesktopSessions = true;
@@ -2332,36 +2334,26 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             RemoteDesktopSessions.Clear();
             foreach (var session in _remoteDesktopSessionMaster)
             {
-                if (_remoteDesktopSearchText.Length == 0 ||
-                    (session.TargetName?.Contains(_remoteDesktopSearchText, StringComparison.OrdinalIgnoreCase) ?? false))
-                {
-                    RemoteDesktopSessions.Add(session);
-                }
+                if (MatchesRemoteSession(session)) RemoteDesktopSessions.Add(session);
             }
         }
         finally
         {
             _isFilteringRemoteDesktopSessions = false;
         }
-
+        RebuildRemoteDesktopRecentSessions();
         _workspaceCountNotifier.RemoteDesktopSessionsChanged();
     }
 
-    // A7 — rebuild the read-only "Recent Connections" partition (Mac sessionList recent
-    // section) from the unfiltered master, keeping only rows whose real State == "Recent".
-    // No reconnect command and no fabricated last-connected timestamp are added — these are
-    // honest read-only rows partitioned from the same real connection-plan snapshot.
+    // The snapshot refresh owns active sessions only. Closing a viewer cannot
+    // turn its stopped row into an active dashboard card on the next refresh.
     private void RebuildRemoteDesktopRecentSessions()
     {
         RemoteDesktopRecentSessions.Clear();
-        foreach (var session in _remoteDesktopSessionMaster)
+        foreach (var row in _manualDesktopRecents)
         {
-            if (string.Equals(session.State, "Recent", StringComparison.OrdinalIgnoreCase))
-            {
-                RemoteDesktopRecentSessions.Add(session);
-            }
+            if (MatchesRemoteSession(row)) RemoteDesktopRecentSessions.Add(row);
         }
-
         _workspaceCountNotifier.RemoteDesktopRecentSessionsChanged();
     }
 

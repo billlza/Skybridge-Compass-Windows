@@ -1052,8 +1052,7 @@ foreach ($binding in @(
     "IsRemoteDesktopSelected",
     # BATCH 1 — Remote Desktop connection-mode view-state (Mac connectionModeSelector).
     "SelectedRemoteDesktopMode",
-    # BATCH 2 (A7) — read-only Recent Connections partition (Mac sessionList recent section).
-    # Filtered slice of the real snapshot (State == "Recent"); no reconnect, no fake timestamp.
+    # Closed sessions stay separate from active dashboard cards.
     "RemoteDesktopRecentSessions",
     "SystemMonitorStatus",
     "SystemMonitorHeaderActions",
@@ -1081,6 +1080,13 @@ foreach ($binding in @(
 )) {
     Assert-Contains -Text $mainWindow -Needle $binding -Message "MainWindow.xaml missing binding: $binding"
     Assert-Contains -Text $sessionViewModel -Needle $binding -Message "SessionViewModel.cs missing property or source: $binding"
+}
+
+foreach ($member in @("SetManualDesktopHistory", "MatchesRemoteSession", "RebuildRemoteDesktopRecentSessions")) {
+    Assert-Contains -Text $sessionViewModel -Needle $member -Message "Session history projection is missing: $member"
+}
+foreach ($action in @("Skybridge.Advanced.SessionActions", "OnManualSessionContext", "OnManualDesktopActions")) {
+    Assert-Contains -Text $mainWindow -Needle $action -Message "Session row menu is missing: $action"
 }
 
 foreach ($dashboardScalar in @(

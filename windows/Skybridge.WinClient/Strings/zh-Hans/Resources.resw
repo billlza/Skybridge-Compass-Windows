@@ -2128,4 +2128,13 @@
   <data name="ManualFullScreen" xml:space="preserve"><value>全屏</value></data>
   <data name="ManualWindow" xml:space="preserve"><value>退出全屏</value></data>
   <data name="ManualSignIn" xml:space="preserve"><value>登录后即可发起远程连接。</value></data>
+  <data name="ManualRowActions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>会话操作</value></data>
+  <data name="ManualRowActions.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>会话操作</value></data>
+  <data name="ManualFocus" xml:space="preserve"><value>显示窗口</value></data>
+  <data name="ManualCopy" xml:space="preserve"><value>复制会话信息</value></data>
+  <data name="ManualCopyFailed" xml:space="preserve"><value>无法复制会话信息。</value></data>
+  <data name="ManualReconnect" xml:space="preserve"><value>重新连接…</value></data>
+  <data name="ManualRemove" xml:space="preserve"><value>从最近连接移除</value></data>
+  <data name="ManualExpired" xml:space="preserve"><value>此会话已不可用。</value></data>
+  <data name="ManualEnded" xml:space="preserve"><value>已结束</value></data>
 </root>

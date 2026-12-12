@@ -2128,4 +2128,13 @@
   <data name="ManualFullScreen" xml:space="preserve"><value>全画面</value></data>
   <data name="ManualWindow" xml:space="preserve"><value>全画面を終了</value></data>
   <data name="ManualSignIn" xml:space="preserve"><value>接続するにはログインしてください。</value></data>
+  <data name="ManualRowActions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>セッションの操作</value></data>
+  <data name="ManualRowActions.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>セッションの操作</value></data>
+  <data name="ManualFocus" xml:space="preserve"><value>ウィンドウを表示</value></data>
+  <data name="ManualCopy" xml:space="preserve"><value>セッション情報をコピー</value></data>
+  <data name="ManualCopyFailed" xml:space="preserve"><value>セッション情報をコピーできませんでした。</value></data>
+  <data name="ManualReconnect" xml:space="preserve"><value>再接続…</value></data>
+  <data name="ManualRemove" xml:space="preserve"><value>履歴から削除</value></data>
+  <data name="ManualExpired" xml:space="preserve"><value>このセッションは利用できません。</value></data>
+  <data name="ManualEnded" xml:space="preserve"><value>終了済み</value></data>
 </root>

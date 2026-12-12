@@ -670,6 +670,16 @@ foreach ($id in $cableControls.Keys) {
     }
     [void]$nodes[0].ParentNode.RemoveChild($nodes[0])
 }
+# Only live or previously verified session rows expose this translated menu.
+# Count its exact owner and handler separately from the five fixed shell controls.
+$sessionMenus = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button' and @AutomationProperties.AutomationId='Skybridge.Advanced.SessionActions']"))
+Assert-True ($sessionMenus.Count -eq 1) 'Expected a single manual session menu in the shared row template.'
+$sessionMenu = $sessionMenus[0]
+Assert-True ($sessionMenu.GetAttribute('Click') -eq 'OnManualDesktopActions' -and
+    $sessionMenu.GetAttribute('Uid','http://schemas.microsoft.com/winfx/2006/xaml') -eq 'ManualRowActions' -and
+    $sessionMenu.GetAttribute('Visibility') -eq '{Binding HasSessionActions, Converter={StaticResource BoolVisibilityConverter}}' -and
+    $null -ne $sessionMenu.SelectSingleNode("parent::*[local-name()='Grid' and @ContextRequested='OnManualSessionContext']/parent::*[local-name()='DataTemplate' and @*[local-name()='Key']='RemoteDesktopSessionItemTemplate']")) 'Session menu must belong to its scoped row and retain mouse and keyboard access.'
+[void]$sessionMenu.ParentNode.RemoveChild($sessionMenu)
 # An issued or redeemed room is a cancellable resource. Keep its explicit stop control
 # inside the connection-code panel, alongside both of the normal code actions.
 $endCode = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button']") | Where-Object {

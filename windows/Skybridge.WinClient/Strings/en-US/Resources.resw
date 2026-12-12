@@ -2172,4 +2172,13 @@
   <data name="ManualFullScreen" xml:space="preserve"><value>Full screen</value></data>
   <data name="ManualWindow" xml:space="preserve"><value>Leave full screen</value></data>
   <data name="ManualSignIn" xml:space="preserve"><value>Sign in before starting a remote session.</value></data>
+  <data name="ManualRowActions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Session actions</value></data>
+  <data name="ManualRowActions.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Session actions</value></data>
+  <data name="ManualFocus" xml:space="preserve"><value>Show window</value></data>
+  <data name="ManualCopy" xml:space="preserve"><value>Copy session info</value></data>
+  <data name="ManualCopyFailed" xml:space="preserve"><value>Could not copy the session info.</value></data>
+  <data name="ManualReconnect" xml:space="preserve"><value>Reconnect…</value></data>
+  <data name="ManualRemove" xml:space="preserve"><value>Remove from recent connections</value></data>
+  <data name="ManualExpired" xml:space="preserve"><value>This session is no longer available.</value></data>
+  <data name="ManualEnded" xml:space="preserve"><value>Ended</value></data>
 </root>

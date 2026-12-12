@@ -6,6 +6,7 @@ internal static class AdvancedRemoteSessionTests
 {
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
+        ("desktop history keeps display fields only and removes the selected closed session", RecentSessions),
         ("plaintext consent covers only the exact confirmed protocol, address and port", Consent),
         ("manual desktop targets reject injected settings and enforce RDP server authentication", Endpoint),
         ("desktop camera and SSH policies reject invalid inputs before opening a connection", Refuse),
@@ -16,6 +17,41 @@ internal static class AdvancedRemoteSessionTests
     private static void Require(bool ok, string reason)
     {
         if (!ok) throw new InvalidOperationException(reason);
+    }
+
+    private static Task RecentSessions()
+    {
+        var history = new ManualDesktopHistory();
+        var live = new RemoteDesktopSessionItem("Office", "Connected", "RTSPS", "H.264", "live-only detail")
+        {
+            SessionId = Guid.NewGuid()
+        };
+        var closed = DateTimeOffset.UtcNow;
+        history.Record(live, closed, "Ended");
+        history.Record(live, closed.AddMinutes(1), "Ended");
+        var saved = history.Snapshot().Single();
+        Require(saved.ClosedAt == closed && saved.State == "Ended" && saved.SessionId == live.SessionId &&
+            saved.Detail != live.Detail && live.ClosedAt is null, "History lost its close time, retained live details or mutated the source.");
+        var second = live with { SessionId = Guid.NewGuid() };
+        history.Record(second, closed.AddMinutes(2), "Ended");
+        Require(history.Snapshot().First().SessionId == second.SessionId, "Most recent session must appear first.");
+        Require(history.Remove(live.SessionId) && !history.Remove(live.SessionId) && history.Contains(second.SessionId),
+            "Removal did not follow the exact session.");
+        foreach (var query in new[] { "", " offiCE  ", "sps", "H.264" })
+            Require(ManualDesktopHistory.Matches(query, live.TargetName, live.Transport, live.Quality), "Search missed a display field.");
+        Require(!ManualDesktopHistory.Matches(live.Detail, live.TargetName, live.Transport, live.Quality), "Search matched a private field.");
+        foreach (var invalid in new[] { saved, live with { SessionId = Guid.Empty } })
+        {
+            try { history.Record(invalid, closed, "Ended"); }
+            catch (ArgumentException) { continue; }
+            throw new InvalidOperationException("An unverified or retired row became a new session.");
+        }
+        for (var i = 0; i < 32; i++)
+            history.Record(live with { SessionId = Guid.NewGuid() }, closed.AddHours(i + 1), "Ended");
+        Require(history.Snapshot().Count == 32 && !history.Contains(second.SessionId), "History retained more entries than its limit.");
+        history.Clear();
+        Require(history.Snapshot().Count == 0, "History survived account cleanup.");
+        return Task.CompletedTask;
     }
 
     private static Task Consent()

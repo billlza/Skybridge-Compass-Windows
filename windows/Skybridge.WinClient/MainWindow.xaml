@@ -424,9 +424,7 @@
              on the SUMMARY — the Remote Desktop feature page owns those), so it
              adds no button element. Bound to SessionViewModel.RemoteDesktopSessions
              (RemoteDesktopSessionItemView: TargetName / State / Transport /
-             Quality / Detail). NOTE: per recon this collection currently holds
-             only placeholder preview rows (no live-session source), so when it is
-             empty the panel shows the honest "No active sessions" empty state.
+             Quality / Detail). Only the session workspace exposes user actions.
              =================================================================== -->
         <DataTemplate x:Key="DashboardSessionSummaryRowTemplate">
             <Border Style="{StaticResource GlassCard}" Padding="12" Margin="0,0,0,8">
@@ -1139,29 +1137,31 @@
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="RemoteDesktopSessionItemTemplate">
-            <Grid Padding="0,8" ColumnSpacing="12">
+            <!-- Both lists share the narrow session rail. Keep actions reachable at any text scale. -->
+            <Grid Padding="0,8" ColumnSpacing="6" Background="Transparent" ContextRequested="OnManualSessionContext">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="120" />
-                    <ColumnDefinition Width="180" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2">
-                    <TextBlock Text="{Binding TargetName}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <!-- Per-session status capsule (Mac statusColor capsule): dot + State label
-                     tinted by StateToStatusBrushConverter (Ready=green, Recent=muted, else
-                     neutral). State is the real connection-plan-derived field. -->
-                <Border Grid.Column="1" Style="{StaticResource ConnectionTypeChip}" BorderBrush="{Binding State, Converter={StaticResource StateToStatusBrushConverter}}" VerticalAlignment="Center" HorizontalAlignment="Left">
+                <StackPanel Spacing="3">
+                    <TextBlock Text="{Binding TargetName}" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding TargetName}" />
                     <StackPanel Orientation="Horizontal" Spacing="5">
                         <Ellipse Style="{StaticResource StatusDot}" Fill="{Binding State, Converter={StaticResource StateToStatusBrushConverter}}" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding State}" FontSize="11" FontWeight="Medium" Foreground="{Binding State, Converter={StaticResource StateToStatusBrushConverter}}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding State}" FontSize="12" Foreground="{Binding State, Converter={StaticResource StateToStatusBrushConverter}}" />
                     </StackPanel>
-                </Border>
-                <StackPanel Grid.Column="2" Spacing="2">
-                    <TextBlock Text="{Binding Transport}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Quality}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock FontSize="12" TextWrapping="Wrap">
+                        <Run Text="{Binding Transport}" /><Run Text=" · " /><Run Text="{Binding Quality}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
+                <Button Grid.Column="1" x:Uid="ManualRowActions" VerticalAlignment="Top"
+                        AutomationProperties.AutomationId="Skybridge.Advanced.SessionActions"
+                        Visibility="{Binding HasSessionActions, Converter={StaticResource BoolVisibilityConverter}}"
+                        Click="OnManualDesktopActions">
+                    <FontIcon Glyph="&#xE712;" FontSize="14" />
+                </Button>
             </Grid>
         </DataTemplate>
         <!-- ===================================================================
@@ -3177,13 +3177,12 @@
 
                                         <!-- Active Sessions section (Mac sessionList "Active
                                              Sessions" section). Bound to RemoteDesktopSessions
-                                             (gate L1119). The preview rows + their search-filtered
-                                             slice render here; the empty state shows when the
-                                             filtered count is 0. -->
+                                             and filtered separately from the recent list. -->
                                         <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.SessionsHeading" x:Uid="RemoteDesktopActiveSessionsHeader" Text="Active Sessions" FontWeight="SemiBold" />
                                         <ListView
                                             ItemsSource="{Binding RemoteDesktopSessions}"
                                             ItemTemplate="{StaticResource RemoteDesktopSessionItemTemplate}"
+                                            MaxHeight="288"
                                             MinHeight="118"
                                             SelectionMode="None"
                                             IsEnabled="{Binding IsRemoteDesktopSelected}"
@@ -3191,20 +3190,13 @@
                                             <TextBlock AutomationProperties.AutomationId="Skybridge.RemoteDesktop.NoActiveSessions" x:Uid="RemoteDesktopEmptyTitle" Text="No active sessions"
                                                        FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" Visibility="{Binding RemoteDesktopSessionCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}" />
 
-                                        <!-- Recent Connections section (Mac sessionList "Recent
-                                             Connections"). A7 — read-only partition of the REAL
-                                             snapshot: RemoteDesktopRecentSessions holds the rows
-                                             whose State == "Recent", rendered with the SAME gate-
-                                             locked RemoteDesktopSessionItemTemplate. NO reconnect
-                                             button and NO fabricated "last connected X ago" timestamp
-                                             (no store exists on Windows). The honest note below states
-                                             that recents reconnect only once a verified peer key is
-                                             provided; the list shows zero rows honestly when empty. -->
+                                        <!-- A finished session opens a fresh form. No saved credentials or consent. -->
                                         <TextBlock x:Uid="RemoteDesktopRecentConnectionsHeader" Text="Recent Connections" FontWeight="SemiBold" />
                                         <ListView
                                             AutomationProperties.AutomationId="Skybridge.RemoteDesktop.RecentSessions"
                                             ItemsSource="{Binding RemoteDesktopRecentSessions}"
                                             ItemTemplate="{StaticResource RemoteDesktopSessionItemTemplate}"
+                                            MaxHeight="288"
                                             SelectionMode="None"
                                             IsEnabled="{Binding IsRemoteDesktopSelected}"
                                             Visibility="{Binding RemoteDesktopRecentSessionCount, Converter={StaticResource CountToVisibilityConverter}}" />
