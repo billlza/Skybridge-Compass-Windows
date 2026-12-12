@@ -40,6 +40,8 @@ internal sealed class LanAudioReceiver : IDisposable
     private volatile bool _closed;
     private volatile bool _identityInvalidated;
     private bool _declineUnattendedOffers;
+    private bool _systemPcmReceiver;
+    internal const int SystemMessageCapacity = 128;
 
     internal LanAudioReceiver(Func<bool> isReady, CancellationToken lifetime, TimeSpan? offerTimeout = null)
     {
@@ -103,9 +105,11 @@ internal sealed class LanAudioReceiver : IDisposable
             if (_identityInvalidated || !_isReady()) return LanAudioReceiveDisposition.Unavailable;
             if (_active is null)
             {
-                if (_waiting is null || message.Body is not (AudioStreamingBody.FileOffer or AudioStreamingBody.CaptureOffer))
+                if (message.Body is AudioStreamingBody.SystemCaptureOffer && !_systemPcmReceiver)
+                    return LanAudioReceiveDisposition.Unavailable;
+                if (_waiting is null || message.Body is not (AudioStreamingBody.FileOffer or AudioStreamingBody.CaptureOffer or AudioStreamingBody.SystemCaptureOffer))
                 {
-                    if (_waiting is null && _declineUnattendedOffers && message.Body is AudioStreamingBody.FileOffer or AudioStreamingBody.CaptureOffer)
+                    if (_waiting is null && _declineUnattendedOffers && message.Body is AudioStreamingBody.FileOffer or AudioStreamingBody.CaptureOffer or AudioStreamingBody.SystemCaptureOffer)
                     {
                         if (_retired.Count >= RetiredStreamCapacity)
                             throw new InvalidDataException("The MAIN session exhausted its audio stream retirement capacity.");
@@ -116,7 +120,7 @@ internal sealed class LanAudioReceiver : IDisposable
                 }
                 var waiting = _waiting;
                 var inbox = new StreamInbox(this, message.StreamId, waiting.Binding, AudioPlaybackSource.FromOffer(message));
-                inbox.Messages.Enqueue(message); // First offer is visible before the inbox is published.
+                inbox.Enqueue(message); // First offer is visible before the inbox is published.
                 _active = inbox;
                 waiting.Inbox = inbox;
                 _waiting = null;
@@ -132,17 +136,22 @@ internal sealed class LanAudioReceiver : IDisposable
                 Retire(_active, stop.Reason, "The peer stopped this audio stream.");
                 return LanAudioReceiveDisposition.Retired;
             }
+            if (_active.Source is AudioPlaybackSource.CapturedPcm { Mode: AudioPcmMode.SystemMixer } && !_active.SystemReady)
+            {
+                Retire(_active, AudioStreamingStopReason.ProtocolViolation, "System audio input preceded the approved output readiness.");
+                return LanAudioReceiveDisposition.Retired;
+            }
             if (_active.InputEnded)
             {
                 Retire(_active, AudioStreamingStopReason.ProtocolViolation, "The peer sent more audio input after End.");
                 return LanAudioReceiveDisposition.Retired;
             }
-            if (_active.Messages.Count >= MessageCapacity)
+            if (!_active.CanQueue(message.Body))
             {
                 Retire(_active, AudioStreamingStopReason.QueueOverflow, "Audio receiver queue exceeded its bounded capacity.");
                 return LanAudioReceiveDisposition.QueueOverflow;
             }
-            _active.Messages.Enqueue(message);
+            _active.Enqueue(message);
             if (message.Body is AudioStreamingBody.End) _active.InputEnded = true;
             _active.Changed.TrySetResult();
             _active.Changed = NewSignal();
@@ -163,7 +172,7 @@ internal sealed class LanAudioReceiver : IDisposable
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     RequireCurrent(inbox);
-                    if (inbox.Messages.TryDequeue(out var message)) return message;
+                    if (inbox.Dequeue() is { } message) return message;
                     changed = inbox.Changed.Task;
                 }
                 await changed.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -186,6 +195,37 @@ internal sealed class LanAudioReceiver : IDisposable
             var lease = new SendLease(this, inbox);
             inbox.PendingSend = lease;
             return lease;
+        }
+    }
+
+    // Called inside the admitted, authenticated send. The peer can fill its
+    // first window before the transport reports write completion.
+    internal void AdmitReply(ILanAudioStreamInbox handle, AudioStreamingBody body)
+    {
+        lock (_gate)
+        {
+            if (handle is not StreamInbox inbox || !ReferenceEquals(inbox.Owner, this) || inbox.PendingSend is not { } pending)
+                throw new InvalidOperationException("Audio reply has no matching send.");
+            RequireSend(pending);
+            if (inbox.Source is not AudioPlaybackSource.CapturedPcm pcm)
+            {
+                if (body is AudioStreamingBody.SystemOutputReady)
+                    throw new InvalidDataException("File playback cannot accept system capture.");
+                return;
+            }
+            if (body is AudioStreamingBody.OutputReady or AudioStreamingBody.SystemOutputReady)
+            {
+                if (body != pcm.Ready() || (pcm.Mode == AudioPcmMode.SystemMixer && (inbox.SystemWindow == 0 || inbox.SystemReady)))
+                    throw new InvalidDataException("Output readiness does not match the approved capture.");
+                if (pcm.Mode == AudioPcmMode.SystemMixer) inbox.SystemReady = true;
+            }
+            if (pcm.Mode == AudioPcmMode.SystemMixer && body is AudioStreamingBody.Accept accept)
+            {
+                if (inbox.SystemWindow != 0 || accept.ReceiveWindowBytes is 0 or > AudioStreamingWire.MaximumReceiveWindowBytes ||
+                    accept.ReceiveWindowBytes % pcm.Format.BytesPerFrame != 0 || inbox.Messages.Count != 0)
+                    throw new InvalidDataException("Invalid or repeated system PCM window.");
+                inbox.SystemWindow = checked((int)accept.ReceiveWindowBytes);
+            }
         }
     }
 
@@ -287,7 +327,7 @@ internal sealed class LanAudioReceiver : IDisposable
             RequireCurrent(inbox);
         }
     }
-    internal void SetConsumerAdvertisement(bool enabled)
+    internal void SetConsumerAdvertisement(bool enabled, bool systemPcm = false)
     {
         lock (_gate)
         {
@@ -297,7 +337,9 @@ internal sealed class LanAudioReceiver : IDisposable
                 if (_waiting is null && _active is null)
                     throw new InvalidOperationException("Install an actual audio consumer before advertising reception.");
             }
+            if (systemPcm && !enabled) throw new InvalidOperationException("System playback requires an installed capture owner.");
             _declineUnattendedOffers = enabled;
+            _systemPcmReceiver = systemPcm;
         }
     }
 
@@ -314,6 +356,28 @@ internal sealed class LanAudioReceiver : IDisposable
     {
         internal LanAudioReceiver Owner { get; }
         internal readonly Queue<AudioStreamingMessage> Messages = new(MessageCapacity);
+        internal int SystemWindow;
+        internal bool SystemReady;
+        private int _queuedBytes, _queuedControls;
+        internal bool CanQueue(AudioStreamingBody body)
+        {
+            if (SystemWindow == 0) return Messages.Count < MessageCapacity;
+            return Messages.Count < SystemMessageCapacity && (body is AudioStreamingBody.PcmData pcm
+                ? pcm.Bytes.Length <= SystemWindow - _queuedBytes : _queuedControls < MessageCapacity);
+        }
+        internal void Enqueue(AudioStreamingMessage message)
+        {
+            if (message.Body is AudioStreamingBody.PcmData pcm) _queuedBytes += pcm.Bytes.Length;
+            else _queuedControls++;
+            Messages.Enqueue(message);
+        }
+        internal AudioStreamingMessage? Dequeue()
+        {
+            if (!Messages.TryDequeue(out var message)) return null;
+            if (message.Body is AudioStreamingBody.PcmData pcm) _queuedBytes -= pcm.Bytes.Length;
+            else _queuedControls--;
+            return message;
+        }
         internal TaskCompletionSource Changed = NewSignal();
         internal LanAudioStreamException? Failure;
         internal int Reading;

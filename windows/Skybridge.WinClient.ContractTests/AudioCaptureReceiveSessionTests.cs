@@ -7,6 +7,10 @@ internal static class AudioCaptureReceiveSessionTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("system PCM buffers a second without credit and submits the original bytes across a packet straddling prefill", SystemReceive),
+        ("system PCM releases short audio only after exact verification and never pads empty input", SystemShort),
+        ("system PCM rejects decline, mismatched digest, unavailable format and unrepresentable window", SystemRejected),
+        ("system PCM ends a stalled stream without treating silence as EOF", SystemTimeout),
         ("capture receiver rejects a foreign accepted inbox before creating native ownership", ForeignAcceptedInbox),
         ("capture receiver sustains more than three receive windows using cumulative native retirement", CreditDrivenStream),
         ("capture receiver permits delayed End after the last frame but rejects new PCM after exhaustion", ExhaustedEndpoint),
@@ -83,6 +87,33 @@ internal static class AudioCaptureReceiveSessionTests
             await Receiver.ReadyForOffer.WaitAsync(Lan.Token);
             await Lan.SendAudio(new(StreamId, new AudioStreamingBody.CaptureOffer(Format)));
         }
+        internal async Task OfferSystem(AudioStreamingPcmFormat? format = null)
+        {
+            Run = Receiver.RunAsync(Caller.Token);
+            await Receiver.ReadyForOffer.WaitAsync(Lan.Token);
+            await Lan.Session.SetCaptureReceiverEnabledAsync(true, Lan.Token);
+            var identity = LanProductControlMessages.Payload<LanProductIdentity>(await Lan.Read());
+            Require(identity.Capabilities?.Contains(AudioStreamingWire.SystemPcmReceiveCapability) == true &&
+                identity.Capabilities.Contains(AudioStreamingWire.CaptureReceiveCapability), "Enabled receiver omitted a distinct capture mode.");
+            await Lan.SendAudio(new(StreamId, new AudioStreamingBody.SystemCaptureOffer(format ?? Format)));
+        }
+        internal async Task ReadySystem()
+        {
+            bool displayed = false;
+            Decide = (request, _) =>
+            {
+                displayed = request.Source == new AudioPlaybackSource.CapturedPcm(Format, AudioPcmMode.SystemMixer) &&
+                    request.StreamId == StreamId && Device.Activations == 0;
+                return Task.FromResult(displayed);
+            };
+            await OfferSystem();
+            Require((await Read()).Body is AudioStreamingBody.Accept { ReceiveWindowBytes: 768000 },
+                "Expected two seconds of bounded whole-frame credit for system PCM.");
+            Require((await Read()).Body == new AudioStreamingBody.SystemOutputReady(Format) && displayed &&
+                Device.ActivatedMode == AudioPcmMode.SystemMixer && Device.Activations == 1,
+                "Shared playback changed the approved mode, order or format.");
+            await Until(() => Receiver.Phase == AudioCaptureReceivePhase.Buffering, Lan.Token);
+        }
         internal async Task Ready()
         {
             await Offer();
@@ -92,7 +123,7 @@ internal static class AudioCaptureReceiveSessionTests
             Require(Window >= Format.BytesPerFrame && Window % Format.BytesPerFrame == 0 && Window <= AudioStreamingWire.MaximumReceiveWindowBytes,
                 "Capture acceptance did not supply a bounded whole-frame window.");
             var ready = await Read();
-            Require(ready.Body is AudioStreamingBody.OutputReady output && output.Format == Format, "OutputReady changed the offered PCM format or order.");
+            Require(Device.ActivatedMode == AudioPcmMode.Strict && ready.Body is AudioStreamingBody.OutputReady output && output.Format == Format, "OutputReady changed the offered PCM format or order.");
         }
         internal async Task<AudioStreamingMessage> Read()
         {
@@ -140,6 +171,102 @@ internal static class AudioCaptureReceiveSessionTests
 
     private sealed class Presenter(Func<AudioPlaybackApprovalRequest, CancellationToken, Task<bool>> show) : IAudioPlaybackApprovalPresenter
     { public Task<bool> ShowAsync(AudioPlaybackApprovalRequest request, CancellationToken cancellationToken) => show(request, cancellationToken); }
+
+    private static async Task SystemReceive()
+    {
+        await using var f = await Fixture.Create(); await f.ReadySystem();
+        const int prefill = 384000;
+        var bytes = Pcm(prefill + 8);
+        int offset = 0;
+        while (offset < prefill - 8)
+        {
+            int count = Math.Min(12000, prefill - 8 - offset);
+            await f.Data(offset, bytes.AsSpan(offset, count).ToArray());
+            offset += count;
+        }
+        // The ordered MAIN ping would observe any early credit on the carrier.
+        await f.Lan.Barrier();
+        await Until(() => f.Receiver.BufferedSystemBytes == prefill - 8, f.Lan.Token);
+        await f.Lan.Barrier();
+        Require(f.Native.StartCalls == 0 && f.Native.Submissions.Count == 0,
+            "Preroll reached the device before the time threshold.");
+        await f.Data(offset, bytes[offset..]);
+        await f.Native.ProgressEntered.Task.WaitAsync(f.Lan.Token);
+        Require(f.Native.StartCalls == 1, "A whole second of source frames did not start output.");
+        await f.Lan.Barrier();
+        await f.End(bytes); f.Native.AllowRetirement = true;
+        await AssertCompletion(f, bytes);
+        Require(f.Native.Submissions.SelectMany(x => x).SequenceEqual(bytes) && f.Native.StartCalls == 1 &&
+            f.Receiver.BufferedSystemBytes == 0, "Preroll dropped, repeated or retained source frames.");
+        f.NativeReleased(); await f.Lan.Barrier();
+    }
+
+    private static async Task SystemShort()
+    {
+        foreach (var count in new[] { 0, 8, 8008 })
+        {
+            await using var f = await Fixture.Create(); await f.ReadySystem();
+            var bytes = Pcm(count);
+            if (count != 0) await f.Data(0, bytes);
+            await Until(() => f.Receiver.BufferedSystemBytes == count, f.Lan.Token);
+            Require(f.Native.StartCalls == 0 && f.Native.Submissions.Count == 0, "Unverified short audio was played.");
+            await f.End(bytes); f.Native.AllowRetirement = true;
+            await AssertCompletion(f, bytes);
+            Require(f.Native.StartCalls == (count == 0 ? 0 : 1) && f.Native.Submissions.SelectMany(x => x).SequenceEqual(bytes),
+                "Short shared output was discarded or padded.");
+            f.NativeReleased(); await f.Lan.Barrier();
+        }
+    }
+    private static async Task SystemRejected()
+    {
+        await using (var f = await Fixture.Create())
+        {
+            f.Decide = (_, _) => Task.FromResult(false);
+            await f.OfferSystem();
+            Require((await f.Failure()).Reason == AudioStreamingStopReason.ReceiverDeclined && f.Device.Activations == 0,
+                "A declined system request reached the device.");
+            _ = await f.UntilStop(); await f.Lan.Barrier();
+        }
+        await using (var f = await Fixture.Create())
+        {
+            await f.ReadySystem(); await f.Data(0, Pcm(8)); await f.End(new byte[8]);
+            Require((await f.Failure()).Reason == AudioStreamingStopReason.ContentMismatch &&
+                f.Native.Submissions.Count == 0 && f.Receiver.BufferedSystemBytes == 0,
+                "A short corrupt stream reached output or was retained.");
+            Require((await f.UntilStop()).Count == 1, "Unverified PCM earned credit or completion.");
+            f.NativeReleased(); await f.Lan.Barrier();
+        }
+        await using (var f = await Fixture.Create())
+        {
+            f.Native.SupportResult = 1; // WASAPI S_FALSE, only a different format is available.
+            await f.OfferSystem();
+            Require((await f.Failure()).Reason == AudioStreamingStopReason.UnsupportedOutput &&
+                f.Device.Activations == 1 && f.Device.ActivatedMode == AudioPcmMode.SystemMixer &&
+                f.Native.BufferFrames == 0, "A closest-match reply changed format or tried a different output mode.");
+            _ = await f.UntilStop(); f.NativeReleased(); await f.Lan.Barrier();
+        }
+        await using (var f = await Fixture.Create())
+        {
+            await f.OfferSystem(new(96000, 2, AudioStreamingEncoding.Float32, 32, 3));
+            Require((await f.Failure()).Reason == AudioStreamingStopReason.UnsupportedOutput && f.Device.Activations == 0,
+                "An unrepresentable system window reached the device or silently shrank.");
+            _ = await f.UntilStop(); await f.Lan.Barrier();
+        }
+        Require(AudioCaptureReceiveSession.SystemWindow(Format, 49000) == (776000U, 49000UL),
+            "The device minimum must take precedence over the time target.");
+    }
+    private static async Task SystemTimeout()
+    {
+        await using var f = await Fixture.Create();
+        await f.ReadySystem(); await f.Data(0, Pcm(8));
+        await Until(() => f.Receiver.BufferedSystemBytes == 8, f.Lan.Token);
+        int reads = f.Clock.AuthorizationReads;
+        await Until(() => f.Clock.AuthorizationReads > reads, f.Lan.Token);
+        f.Clock.Advance(TimeSpan.FromSeconds(11));
+        Require((await f.Failure()).Reason == AudioStreamingStopReason.TimedOut && f.Native.StartCalls == 0 &&
+            f.Receiver.BufferedSystemBytes == 0, "A stalled system stream invented a tail or retained its buffer.");
+        _ = await f.UntilStop(); f.NativeReleased(); await f.Lan.Barrier();
+    }
 
     private static async Task ForeignAcceptedInbox()
     {
@@ -324,7 +451,7 @@ internal static class AudioCaptureReceiveSessionTests
         var close = new IOException("fixture client release unconfirmed"); var device = new IOException("fixture device release unconfirmed");
         f.Native.PrepareFailure = prepare; f.Native.DisposeFailure = close; f.Device.DisposeFailure = device;
         await f.Offer(); var failure = await f.Failure();
-        var retained = Errors(failure).OfType<ExclusivePcmOpenCleanupException>().Single();
+        var retained = Errors(failure).OfType<ExactPcmOpenCleanupException>().Single();
         Require(ReferenceEquals(retained.RetainedDevice, f.Device) && ReferenceEquals(retained.RetainedClient, f.Native),
             "Failed open discarded its exact native references.");
         Require(new[] { prepare, close, device }.All(cause => Errors(failure).Any(error => ReferenceEquals(error, cause))),
@@ -445,7 +572,7 @@ internal static class AudioCaptureReceiveSessionTests
         }
     }
 
-    internal sealed class NativeDevice : IExclusivePcmDevice
+    internal sealed class NativeDevice : IExactPcmDevice
     {
         internal readonly NativeClient Client;
         internal int OwnerThread, Activations, DisposeCalls;
@@ -458,17 +585,18 @@ internal static class AudioCaptureReceiveSessionTests
             int original = Interlocked.CompareExchange(ref OwnerThread, thread, 0);
             if (original != 0 && original != thread) { WrongThread = true; throw new InvalidOperationException("Native fixture changed worker."); }
         }
-        public IExclusivePcmClient Activate() { Touch(); Activations++; return Client; }
+        internal AudioPcmMode? ActivatedMode { get; private set; }
+        public IExactPcmClient Activate(AudioPcmMode mode) { Touch(); Activations++; ActivatedMode = mode; return Client; }
         public void Dispose() { Touch(); DisposeCalls++; if (DisposeFailure is { } error) throw error; }
     }
 
-    internal sealed class NativeClient(NativeDevice owner, TestClock clock) : IExclusivePcmClient
+    internal sealed class NativeClient(NativeDevice owner, TestClock clock) : IExactPcmClient
     {
         internal readonly ManualResetEventSlim PrepareRelease = new(), ProgressRelease = new(), DisposeRelease = new();
         internal readonly TaskCompletionSource PrepareEntered = Signal(), ProgressEntered = Signal(), DisposeEntered = Signal();
         internal readonly List<byte[]> Submissions = [];
         internal volatile bool AllowRetirement, BlockPrepare, BlockProgress, BlockDispose;
-        internal int StartCalls, WaitCalls, DisposeCalls;
+        internal int StartCalls, WaitCalls, DisposeCalls, SupportResult;
         internal Exception? PrepareFailure, DisposeFailure;
         internal Action? PrepareAction;
         internal ExactPcmFormat ExpectedFormat = Format.RequireExactOutputFormat();
@@ -477,7 +605,7 @@ internal static class AudioCaptureReceiveSessionTests
         internal uint QueuedFrames => Volatile.Read(ref _queued);
         private ulong _position;
         private bool _running;
-        public int IsExactFormatSupported(ExactPcmFormat format) { owner.Touch(); Require(format == ExpectedFormat, "Native format changed."); return 0; }
+        public int IsExactFormatSupported(ExactPcmFormat format) { owner.Touch(); Require(format == ExpectedFormat, "Native format changed."); return SupportResult; }
         public int Initialize(ExactPcmFormat format, long bufferDuration100Nanoseconds)
         {
             owner.Touch(); Require(bufferDuration100Nanoseconds > 0, "Native period was empty.");

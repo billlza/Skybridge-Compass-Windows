@@ -5,6 +5,8 @@ internal static class LanAudioReceiverTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("system PCM authorizes the exact mode and format before accepting input", SystemAdmission),
+        ("system PCM mailbox bounds control count, pending bytes and message count independently", SystemBounds),
         ("audio input after End invalidates the owner before the tail waiter can complete", InputAfterEnd),
         ("audio peer Stop retires the stream before an approval waiter can resume", PeerStop),
         ("audio inbox publishes the first offer before subsequent PCM", OrderedOffer),
@@ -15,6 +17,76 @@ internal static class LanAudioReceiverTests
         ("audio inbox rejects overlapping readers and honors canceled reads", SingleReader),
         ("audio retirement has a finite limit and does not evict old IDs", RetirementLimit)
     ];
+    private static readonly AudioStreamingPcmFormat SystemFormat = new(48000, 2, AudioStreamingEncoding.Float32, 32, 3);
+    private static async Task<ILanAudioStreamInbox> SystemInbox(LanAudioReceiver receiver)
+    {
+        var id = Guid.NewGuid();
+        var offer = new AudioStreamingMessage(id, new AudioStreamingBody.SystemCaptureOffer(SystemFormat));
+        var accept = receiver.AcceptOfferAsync(Binding(), CancellationToken.None);
+        receiver.SetConsumerAdvertisement(true);
+        Require(receiver.Receive(offer) == LanAudioReceiveDisposition.Unavailable && !accept.IsCompleted,
+            "Legacy capture was mistaken for an installed system owner.");
+        receiver.SetConsumerAdvertisement(true, systemPcm: true);
+        Require(receiver.Receive(offer) == LanAudioReceiveDisposition.Queued, "An enabled system offer was lost.");
+        var inbox = await accept;
+        Require((await inbox.ReadAsync(CancellationToken.None)) == offer &&
+            inbox.Source == new AudioPlaybackSource.CapturedPcm(SystemFormat, AudioPcmMode.SystemMixer),
+            "System approval did not bind the exact playback mode.");
+        return inbox;
+    }
+    private static void Admit(LanAudioReceiver receiver, ILanAudioStreamInbox inbox, AudioStreamingBody body)
+    {
+        using var send = receiver.BeginSend(inbox, inbox.StreamId);
+        send.Admit(() => { receiver.AdmitReply(inbox, body); return 0; });
+    }
+    private static async Task SystemAdmission()
+    {
+        foreach (bool accepted in new[] { false, true })
+        {
+            using var receiver = new LanAudioReceiver(() => true, CancellationToken.None);
+            using var inbox = await SystemInbox(receiver);
+            Task Attempt(AudioStreamingBody body) { Admit(receiver, inbox, body); return Task.CompletedTask; }
+            await Throws<InvalidDataException>(() => Attempt(new AudioStreamingBody.SystemOutputReady(SystemFormat)));
+            await Throws<InvalidDataException>(() => Attempt(new AudioStreamingBody.Accept(3)));
+            if (accepted)
+            {
+                await Attempt(new AudioStreamingBody.Accept(768000));
+                await Throws<InvalidDataException>(() => Attempt(new AudioStreamingBody.Accept(768000)));
+                await Throws<InvalidDataException>(() => Attempt(new AudioStreamingBody.OutputReady(SystemFormat)));
+                await Throws<InvalidDataException>(() => Attempt(new AudioStreamingBody.SystemOutputReady(
+                    new(44100, 2, AudioStreamingEncoding.Float32, 32, 3))));
+            }
+            Require(receiver.Receive(new(inbox.StreamId, new AudioStreamingBody.PcmData(0, new byte[8]))) == LanAudioReceiveDisposition.Retired,
+                "Pre-readiness input crossed the system admission boundary.");
+            var failure = await Throws<LanAudioStreamException>(() => inbox.ReadAsync(CancellationToken.None));
+            Require(failure.Reason == AudioStreamingStopReason.ProtocolViolation, "Early input lost its actual cause.");
+        }
+    }
+    private static async Task SystemBounds()
+    {
+        foreach (string dimension in new[] { "byte", "control", "count" })
+        {
+            using var receiver = new LanAudioReceiver(() => true, CancellationToken.None);
+            using var inbox = await SystemInbox(receiver);
+            Admit(receiver, inbox, new AudioStreamingBody.Accept(dimension == "byte" ? 16U : 768000U));
+            Admit(receiver, inbox, new AudioStreamingBody.SystemOutputReady(SystemFormat));
+            await Throws<InvalidDataException>(() =>
+            {
+                Admit(receiver, inbox, new AudioStreamingBody.SystemOutputReady(SystemFormat));
+                return Task.CompletedTask;
+            });
+            int count = dimension switch { "byte" => 2, "control" => LanAudioReceiver.MessageCapacity, _ => LanAudioReceiver.SystemMessageCapacity };
+            AudioStreamingMessage Item(int index) => new(inbox.StreamId, dimension == "control"
+                ? new AudioStreamingBody.Credit(index * 8 + 8) : new AudioStreamingBody.PcmData(index * 8, new byte[8]));
+            for (int i = 0; i < count; i++)
+                Require(receiver.Receive(Item(i)) == LanAudioReceiveDisposition.Queued, $"System {dimension} capacity was prematurely exhausted.");
+            _ = await inbox.ReadAsync(CancellationToken.None);
+            Require(receiver.Receive(Item(count)) == LanAudioReceiveDisposition.Queued, "Reading a message failed to release the matching queue capacity.");
+            Require(receiver.Receive(Item(count + 1)) == LanAudioReceiveDisposition.QueueOverflow, $"System {dimension} limit did not retire the owner.");
+            var failure = await Throws<LanAudioStreamException>(() => inbox.ReadAsync(CancellationToken.None));
+            Require(failure.Reason == AudioStreamingStopReason.QueueOverflow, "The consumer did not observe the queue failure.");
+        }
+    }
     private static async Task InputAfterEnd()
     {
         foreach (bool duplicateEnd in new[] { false, true })

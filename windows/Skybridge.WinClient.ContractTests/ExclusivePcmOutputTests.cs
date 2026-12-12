@@ -4,6 +4,7 @@ internal static class ExclusivePcmOutputTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        Case("system PCM requires an exact current Float32 mix with an admitted channel order", CurrentMix),
         Case("exclusive completion rechecks deadline and cancellation after its final authorization callback", TailFinalAuthorization),
         Case("exclusive tail completion cannot outlive its deadline during native cleanup", TailCleanupDeadline),
         Case("exclusive output rejects invalid or imprecise maximum-latency reports", LatencyBounds),
@@ -49,39 +50,39 @@ internal static class ExclusivePcmOutputTests
         {
             var clock = new Clock(); var client = new Client(); bool released = false;
             using var cancellation = new CancellationTokenSource();
-            using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441, clock);
+            using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441, clock);
             output.FinishInput(0); client.DisposeAction = () => released = true;
             void Complete() => output.CompleteAfterDeviceTail(TimeSpan.FromMilliseconds(100), cancellation.Token, () => {
                 if (!released) return;
                 if (cancel) cancellation.Cancel(); else clock.Advance(TimeSpan.FromSeconds(1));
             });
             if (cancel) Throws<OperationCanceledException>(Complete); else Throws<TimeoutException>(Complete);
-            Equal(ExclusivePcmOutputState.Faulted, output.State); Equal(1, client.DisposeCalls);
+            Equal(ExactPcmOutputState.Faulted, output.State); Equal(1, client.DisposeCalls);
         }
     }
 
     private static void TailCleanupDeadline()
     {
         var clock = new Clock(); var client = new Client { Latency = 100_000 };
-        using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441, clock);
+        using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441, clock);
         output.Submit(new byte[6], 0, 6); output.Start(); output.FinishInput(1); client.Queued = 0;
         client.WaitAction = (delay, _) => { clock.Advance(delay); client.Position += 441; };
         client.DisposeAction = () => clock.Advance(TimeSpan.FromSeconds(1));
         Throws<TimeoutException>(() => output.CompleteAfterDeviceTail(TimeSpan.FromMilliseconds(100), default, () => { }));
-        Equal(ExclusivePcmOutputState.Faulted, output.State); Equal(1, client.DisposeCalls);
+        Equal(ExactPcmOutputState.Faulted, output.State); Equal(1, client.DisposeCalls);
     }
     private static void LatencyBounds()
     {
         foreach (long latency in new[] { -1L, TimeSpan.FromSeconds(5).Ticks, long.MaxValue })
         {
             var client = new Client { Latency = latency }; var device = new Device(client);
-            Throws<InvalidDataException>(() => ExclusivePcmOutput.Open(device, Stereo24, 441));
+            Throws<InvalidDataException>(() => ExactPcmOutput.Open(device, Stereo24, 441));
             Equal(0, client.PrepareCalls); Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls);
         }
         foreach (int result in new[] { 1, unchecked((int)0x80004005) })
         {
             var client = new Client { LatencyResult = result };
-            Throws<IOException>(() => ExclusivePcmOutput.Open(new Device(client), Stereo24, 441));
+            Throws<IOException>(() => ExactPcmOutput.Open(new Device(client), Stereo24, 441));
             Equal(0, client.PrepareCalls); Equal(1, client.DisposeCalls);
         }
     }
@@ -90,7 +91,7 @@ internal static class ExclusivePcmOutputTests
         foreach (bool fastDevice in new[] { true, false })
         {
             var clock = new Clock(); var client = new Client { Latency = 100_000, Frequency = 192000 }; var device = new Device(client);
-            using var output = ExclusivePcmOutput.Open(device, Stereo24, 441, clock);
+            using var output = ExactPcmOutput.Open(device, Stereo24, 441, clock);
             output.Submit(new byte[17 * 6], 0, 17 * 6); output.Start(); output.FinishInput(17);
             client.Queued = 0; client.Position = 1_000_000; // An old large position cannot finish the later source tail.
             client.WaitAction = (delay, _) => {
@@ -105,13 +106,13 @@ internal static class ExclusivePcmOutputTests
             Check((UInt128)(tail.FinalDevicePosition - tail.AnchorDevicePosition) * TimeSpan.TicksPerSecond >= (UInt128)100_000 * tail.DeviceFrequency,
                 "Host elapsed time replaced device progress.");
             Equal(1, client.StopCalls); Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls);
-            Equal(ExclusivePcmOutputState.Completed, output.State);
+            Equal(ExactPcmOutputState.Completed, output.State);
         }
     }
     private static void TailFreshAnchor()
     {
         var clock = new Clock(); var client = new Client { Latency = 100_000, Frequency = 192000 };
-        using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441, clock);
+        using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441, clock);
         output.Submit(new byte[6], 0, 6); output.Start(); output.FinishInput(1); client.Queued = 0;
         _ = output.WaitForEndpointDrain(TimeSpan.FromSeconds(1), default);
         bool first = true;
@@ -126,11 +127,11 @@ internal static class ExclusivePcmOutputTests
         foreach (long latency in new[] { 0L, 100_000L, 400_000L })
         {
             var clock = new Clock(); var client = new Client { Latency = latency };
-            using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441, clock);
+            using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441, clock);
             output.Submit(new byte[6], 0, 6); output.Start(); output.FinishInput(1); client.Queued = 0; client.Position = 9999;
             client.WaitAction = (delay, _) => clock.Advance(delay);
             Throws<TimeoutException>(() => output.CompleteAfterDeviceTail(TimeSpan.FromMilliseconds(30), default, () => { }));
-            Equal(ExclusivePcmOutputState.Faulted, output.State); Equal(1, client.StopCalls);
+            Equal(ExactPcmOutputState.Faulted, output.State); Equal(1, client.StopCalls);
         }
     }
     private static void TailFailures()
@@ -139,7 +140,7 @@ internal static class ExclusivePcmOutputTests
         {
             var clock = new Clock(); var client = new Client { Latency = 100_000, Frequency = 192000 };
             using var canceled = new CancellationTokenSource(); bool revoked = false;
-            using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441, clock);
+            using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441, clock);
             output.Submit(new byte[6], 0, 6); output.Start(); output.FinishInput(1); client.Queued = 0; client.Position = 100;
             client.WaitAction = (delay, _) => {
                 clock.Advance(delay); client.Position += 480;
@@ -162,20 +163,20 @@ internal static class ExclusivePcmOutputTests
             else if (mode == "revoked") Throws<InvalidOperationException>(Complete);
             else if (mode is "frequency" or "backwards" or "padding" or "latency") Throws<InvalidDataException>(Complete);
             else Throws<IOException>(Complete);
-            Equal(ExclusivePcmOutputState.Faulted, output.State); Equal(1, client.StopCalls);
+            Equal(ExactPcmOutputState.Faulted, output.State); Equal(1, client.StopCalls);
         }
     }
     private static void TailCleanupFailure()
     {
         var clock = new Clock(); var client = new Client { Latency = 0 };
-        var device = new Device(client); var output = ExclusivePcmOutput.Open(device, Stereo24, 441, clock);
+        var device = new Device(client); var output = ExactPcmOutput.Open(device, Stereo24, 441, clock);
         output.Submit(new byte[6], 0, 6); output.Start(); output.FinishInput(1); client.Queued = 0;
         client.WaitAction = (delay, _) => { clock.Advance(delay); client.Position++; };
         var stop = new IOException("Stop failed"); var close = new IOException("client close failed"); var release = new IOException("device close failed");
         client.StopFailure = stop; client.DisposeFailure = close; device.DisposeFailure = release;
         var error = Throws<AggregateException>(() => output.CompleteAfterDeviceTail(TimeSpan.FromSeconds(1), default, () => { }));
         foreach (var cause in new[] { stop, close, release }) Check(error.Flatten().InnerExceptions.Contains(cause), "Tail completion lost a cleanup failure.");
-        Equal(ExclusivePcmOutputState.CleanupFailed, output.State); Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls);
+        Equal(ExactPcmOutputState.CleanupFailed, output.State); Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls);
         Throws<AggregateException>(output.Dispose); Equal(1, client.DisposeCalls);
     }
     private static void TailDelivery()
@@ -184,16 +185,16 @@ internal static class ExclusivePcmOutputTests
         {
             var clock = new Clock(); var client = new Client(); bool revoked = false;
             using var cancellation = new CancellationTokenSource();
-            using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441, clock);
+            using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441, clock);
             output.Submit(new byte[6], 0, 6); output.Start(); output.FinishInput(1); client.Queued = 0;
             client.WaitAction = (delay, _) => { clock.Advance(delay); client.Position++; };
             client.DisposeAction = () => { if (cancel) cancellation.Cancel(); else revoked = true; };
             void Complete() => output.CompleteAfterDeviceTail(TimeSpan.FromSeconds(1), cancellation.Token,
                 () => { if (revoked) throw new InvalidOperationException("revoked during native close"); });
             if (cancel) Throws<OperationCanceledException>(Complete); else Throws<InvalidOperationException>(Complete);
-            Equal(ExclusivePcmOutputState.Faulted, output.State); Equal(1, client.DisposeCalls);
+            Equal(ExactPcmOutputState.Faulted, output.State); Equal(1, client.DisposeCalls);
         }
-        var empty = new Client(); using var outputEmpty = ExclusivePcmOutput.Open(new Device(empty), Stereo24, 441);
+        var empty = new Client(); using var outputEmpty = ExactPcmOutput.Open(new Device(empty), Stereo24, 441);
         outputEmpty.FinishInput(0);
         var receipt = outputEmpty.CompleteAfterDeviceTail(TimeSpan.FromSeconds(1), default, () => { });
         Equal(0UL, receipt.SourceFrames); Check(receipt.Tail is null, "Empty stream invented device playback evidence.");
@@ -203,11 +204,33 @@ internal static class ExclusivePcmOutputTests
     private static void ShortTail()
     {
         var client = new Client { Frames = 480 };
-        using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 480);
+        using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 480);
         var source = Enumerable.Range(0, 17 * Stereo24.BytesPerFrame).Select(i => (byte)i).ToArray();
         output.Submit(source, 0, source.Length);
         Equal(17UL, output.SubmittedFrames);
         Check(client.Submissions.Single().SequenceEqual(source), "Short source tail was padded or changed.");
+    }
+
+    private static void CurrentMix()
+    {
+        var stereo = new ExactPcmFormat(48000, 2, 32, 32, true, 3);
+        var mix = stereo.ToWaveFormatExtensible();
+        stereo.RequireSystemMix(mix);
+        foreach (int at in Enumerable.Range(0, mix.Length))
+        {
+            var mutated = mix.ToArray();
+            mutated[at] ^= 1;
+            Throws<InvalidDataException>(() => stereo.RequireSystemMix(mutated));
+            Throws<InvalidDataException>(() => stereo.RequireSystemMix(mix.AsSpan(0, at)));
+        }
+        Throws<InvalidDataException>(() => stereo.RequireSystemMix([.. mix, 0]));
+        foreach (var format in new ExactPcmFormat[] { new(44100, 1, 32, 32, true, 4),
+            new(48000, 1, 32, 32, true, 0), new(48000, 2, 32, 32, true, 0) })
+            format.RequireSystemMix(format.ToWaveFormatExtensible());
+        foreach (var unsupported in new ExactPcmFormat[] { new(48000, 2, 32, 32, true, 4),
+            new(48000, 1, 32, 32, true, 3), new(48000, 6, 32, 32, true, 63),
+            new(48000, 2, 32, 24, false, 3), new(48000, 1, 64, 64, true, 4) })
+            Throws<InvalidDataException>(() => unsupported.RequireSystemMix(unsupported.ToWaveFormatExtensible()));
     }
 
     private static void FormatBytes()
@@ -220,7 +243,7 @@ internal static class ExclusivePcmOutputTests
         Check(bytes.AsSpan(20, 4).SequenceEqual(new byte[4]), "Explicit DIRECTOUT layout changed.");
         var floating = new ExactPcmFormat(48000, 2, 32, 32, true, 3).ToWaveFormatExtensible();
         Equal((byte)3, floating[24]); Equal((byte)32, floating[18]);
-        Equal(108844L, ExclusivePcmOutput.PeriodForFrames(Stereo24, 480));
+        Equal(108844L, ExactPcmOutput.PeriodForFrames(Stereo24, 480));
     }
 
     private static void InvalidFormats()
@@ -233,9 +256,9 @@ internal static class ExclusivePcmOutputTests
         Throws<ArgumentException>(() => new ExactPcmFormat(44100, 2, 24, 24, true, 3));
         Throws<OverflowException>(() => new ExactPcmFormat(uint.MaxValue, 2, 32, 32, false, 3));
         Throws<OverflowException>(() => new ExactPcmFormat(1, ushort.MaxValue, 64, 64, true, 0));
-        Throws<InvalidDataException>(() => ExclusivePcmOutput.PeriodForFrames(Stereo24, 0));
-        Throws<InvalidDataException>(() => ExclusivePcmOutput.PeriodForFrames(Stereo24, 44101));
-        Throws<InvalidDataException>(() => ExclusivePcmOutput.PeriodForFrames(new(100_000_000, 1, 8, 8, false, 0), 1));
+        Throws<InvalidDataException>(() => ExactPcmOutput.PeriodForFrames(Stereo24, 0));
+        Throws<InvalidDataException>(() => ExactPcmOutput.PeriodForFrames(Stereo24, 44101));
+        Throws<InvalidDataException>(() => ExactPcmOutput.PeriodForFrames(new(100_000_000, 1, 8, 8, false, 0), 1));
     }
 
     private static void ExactSupportOnly()
@@ -244,7 +267,7 @@ internal static class ExclusivePcmOutputTests
         {
             var client = new Client { SupportResult = result };
             var device = new Device(client);
-            Throws<IOException>(() => ExclusivePcmOutput.Open(device, Stereo24, 441));
+            Throws<IOException>(() => ExactPcmOutput.Open(device, Stereo24, 441));
             Equal(0, client.InitializeCalls); Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls);
         }
     }
@@ -254,12 +277,12 @@ internal static class ExclusivePcmOutputTests
         foreach (var result in new[] { unchecked((int)0x88890019), unchecked((int)0x8889000A), 1 })
         {
             var client = new Client { InitializeResult = result }; var device = new Device(client);
-            Throws<IOException>(() => ExclusivePcmOutput.Open(device, Stereo24, 441));
+            Throws<IOException>(() => ExactPcmOutput.Open(device, Stereo24, 441));
             Equal(1, device.Activations); Equal(1, client.InitializeCalls); Equal(0, client.PrepareCalls);
             Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls);
         }
         var larger = new Client { Frames = 480 };
-        using var output = ExclusivePcmOutput.Open(new Device(larger), Stereo24, 441);
+        using var output = ExactPcmOutput.Open(new Device(larger), Stereo24, 441);
         Equal(100000L, larger.Period); Equal(480U, output.BufferFrames);
         Check(ReferenceEquals(larger.Format, Stereo24), "Actual buffer sizing changed source format.");
     }
@@ -270,12 +293,12 @@ internal static class ExclusivePcmOutputTests
         {
             var client = new Client { Frames = frames };
             var device = new Device(client);
-            Throws<InvalidDataException>(() => ExclusivePcmOutput.Open(device, Stereo24, 441));
+            Throws<InvalidDataException>(() => ExactPcmOutput.Open(device, Stereo24, 441));
             Equal(0, client.PrepareCalls); Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls);
         }
         var huge = new ExactPcmFormat(192000, 8, 64, 64, true, 0);
         var largeDevice = new Device(new Client { Frames = 192000 });
-        Throws<InvalidDataException>(() => ExclusivePcmOutput.Open(largeDevice, huge, 192000));
+        Throws<InvalidDataException>(() => ExactPcmOutput.Open(largeDevice, huge, 192000));
         Equal(0, largeDevice.Activations); Equal(1, largeDevice.DisposeCalls);
     }
 
@@ -285,18 +308,18 @@ internal static class ExclusivePcmOutputTests
             new ExactPcmFormat(48000, 2, 32, 32, true, 3), new ExactPcmFormat(96000, 2, 64, 64, true, 3) })
         {
             var client = new Client { Frames = 16 };
-            using var output = ExclusivePcmOutput.Open(new Device(client), format, 16);
+            using var output = ExactPcmOutput.Open(new Device(client), format, 16);
             var bytes = Enumerable.Range(0, output.BufferBytes + 10).Select(i => (byte)((i * 137 + 23) & 255)).ToArray();
             var expected = bytes.AsSpan(5, output.BufferBytes).ToArray();
             output.Submit(bytes, 5, output.BufferBytes);
             Check(client.Submissions.Single().SequenceEqual(expected), "Raw PCM bits were altered.");
-            Equal(16UL, output.SubmittedFrames); Equal(ExclusivePcmOutputState.Primed, output.State);
+            Equal(16UL, output.SubmittedFrames); Equal(ExactPcmOutputState.Primed, output.State);
             output.Start();
             output.WaitForBuffer(TimeSpan.FromSeconds(1), CancellationToken.None);
             output.Submit(bytes, 5, output.BufferBytes);
             Equal(32UL, output.SubmittedFrames);
             output.Stop();
-            Equal(ExclusivePcmOutputState.Stopped, output.State);
+            Equal(ExactPcmOutputState.Stopped, output.State);
             Equal(32UL, output.SubmittedFrames); // Stop is not a claim that these frames were heard.
         }
     }
@@ -304,17 +327,17 @@ internal static class ExclusivePcmOutputTests
     private static void BufferOrdering()
     {
         var client = new Client();
-        using (var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441))
+        using (var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441))
         { Throws<InvalidOperationException>(output.Start); Equal(0, client.StartCalls); }
         client = new Client();
-        using (var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441))
+        using (var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441))
         {
             var bytes = new byte[output.BufferBytes]; output.Submit(bytes, 0, bytes.Length); output.Start();
             Throws<InvalidOperationException>(() => output.Submit(bytes, 0, bytes.Length));
             Equal(1, client.Submissions.Count); Equal(1, client.StopCalls);
         }
         client = new Client();
-        using (var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441))
+        using (var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441))
         {
             var bytes = new byte[output.BufferBytes]; output.Submit(bytes, 0, bytes.Length); output.Start();
             Equal(441U, output.WaitForBuffer(TimeSpan.FromSeconds(1), default));
@@ -327,15 +350,15 @@ internal static class ExclusivePcmOutputTests
     {
         foreach (var difference in new[] { -1, 1, 6 })
         {
-            var client = new Client(); using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441);
+            var client = new Client(); using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441);
             var bytes = new byte[output.BufferBytes + difference];
             Throws<ArgumentException>(() => output.Submit(bytes, 0, bytes.Length));
-            Equal(0, client.Submissions.Count); Equal(0UL, output.SubmittedFrames); Equal(ExclusivePcmOutputState.Faulted, output.State);
+            Equal(0, client.Submissions.Count); Equal(0UL, output.SubmittedFrames); Equal(ExactPcmOutputState.Faulted, output.State);
         }
     }
     private static void FiniteTail()
     {
-        var client = new Client { Frames = 480 }; using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 480);
+        var client = new Client { Frames = 480 }; using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 480);
         var bytes = Enumerable.Range(0, 481 * 6 + 3).Select(i => (byte)(i * 17)).ToArray();
         output.Submit(bytes, 3, 480 * 6); output.Start(); output.WaitForBuffer(TimeSpan.FromSeconds(1), default);
         output.Submit(bytes, 3 + 480 * 6, 6); output.FinishInput(481);
@@ -343,13 +366,13 @@ internal static class ExclusivePcmOutputTests
         Equal(481UL, output.SubmittedFrames); Equal(481UL, receipt.SourceFrames);
         Check(client.PacketFrames.SequenceEqual(new uint[] { 480, 1 }), "Tail packet changed native request/release frame count.");
         Check(client.Submissions.SelectMany(packet => packet).SequenceEqual(bytes.Skip(3)), "Finite source bytes were padded, dropped or repacked.");
-        Equal(0, client.StopCalls); Equal(ExclusivePcmOutputState.EndpointDrained, output.State);
-        output.Stop(); Equal(1, client.StopCalls); Equal(ExclusivePcmOutputState.Stopped, output.State);
+        Equal(0, client.StopCalls); Equal(ExactPcmOutputState.EndpointDrained, output.State);
+        output.Stop(); Equal(1, client.StopCalls); Equal(ExactPcmOutputState.Stopped, output.State);
     }
     private static void DrainNotClockCompletion()
     {
         var client = new Client { Frames = 480, Frequency = 192000 };
-        using var output = ExclusivePcmOutput.Open(new Device(client), new(48000, 2, 16, 16, false, 3), 480);
+        using var output = ExactPcmOutput.Open(new Device(client), new(48000, 2, 16, 16, false, 3), 480);
         output.Submit(new byte[1920], 0, 1920); output.Start(); client.Position = 4800; output.FinishInput(480);
         client.WaitAction = (_, _) => { if (client.WaitCalls == 2) client.Queued = 0; };
         var receipt = output.WaitForEndpointDrain(TimeSpan.FromSeconds(1), default);
@@ -359,7 +382,7 @@ internal static class ExclusivePcmOutputTests
     }
     private static void ClockAccuracy()
     {
-        var client = new Client(); using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441);
+        var client = new Client(); using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441);
         output.Submit(new byte[6], 0, 6);
         client.ClockReads.Enqueue((1, ulong.MaxValue, 0)); client.ClockReads.Enqueue((0, 0, 44100)); output.Start();
         Equal(2, client.ClockCalls);
@@ -372,7 +395,7 @@ internal static class ExclusivePcmOutputTests
     {
         foreach (string mode in new[] { "capacity", "submitted", "retired", "frequency-zero", "frequency-change", "clock-backwards", "clock-error", "clock-other-success" })
         {
-            var client = new Client(); using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441);
+            var client = new Client(); using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441);
             output.Submit(new byte[12], 0, 12); output.Start();
             client.Queued = 1; client.Position = 1; _ = output.ObserveProgress();
             switch (mode)
@@ -388,25 +411,25 @@ internal static class ExclusivePcmOutputTests
             }
             if (mode.StartsWith("clock-", StringComparison.Ordinal) && mode != "clock-backwards") Throws<IOException>(() => output.ObserveProgress());
             else Throws<InvalidDataException>(() => output.ObserveProgress());
-            Equal(ExclusivePcmOutputState.Faulted, output.State); Equal(2UL, output.SubmittedFrames);
+            Equal(ExactPcmOutputState.Faulted, output.State); Equal(2UL, output.SubmittedFrames);
         }
     }
     private static void FinishBoundaries()
     {
         var client = new Client();
-        using (var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441))
+        using (var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441))
         {
             output.FinishInput(0); var receipt = output.WaitForEndpointDrain(TimeSpan.FromSeconds(1), default);
             Equal(0UL, receipt.SourceFrames); Equal(0, client.StartCalls);
         }
         client = new Client();
-        using (var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441))
+        using (var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441))
         { output.Submit(new byte[6], 0, 6); Throws<InvalidOperationException>(() => output.FinishInput(2)); }
         client = new Client();
-        using (var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441))
+        using (var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441))
         { output.Submit(new byte[6], 0, 6); output.FinishInput(1); output.Start(); Throws<InvalidOperationException>(() => output.Submit(new byte[6], 0, 6)); }
         client = new Client();
-        using (var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441))
+        using (var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441))
         { output.Submit(new byte[6], 0, 6); output.Start(); Throws<InvalidOperationException>(() => output.WaitForEndpointDrain(TimeSpan.FromSeconds(1), default)); }
     }
     private sealed class Clock : TimeProvider
@@ -421,7 +444,7 @@ internal static class ExclusivePcmOutputTests
         foreach (string mode in new[] { "deadline", "cancel-after-query", "deadline-after-query", "native-failure" })
         {
             var clock = new Clock(); var client = new Client(); using var canceled = new CancellationTokenSource();
-            using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441, clock);
+            using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441, clock);
             output.Submit(new byte[6], 0, 6); output.Start(); output.FinishInput(1);
             if (mode == "deadline") client.WaitAction = (delay, _) => clock.Advance(delay);
             if (mode == "cancel-after-query") client.PaddingAction = () => { client.Queued = 0; canceled.Cancel(); };
@@ -430,14 +453,14 @@ internal static class ExclusivePcmOutputTests
             if (mode == "cancel-after-query") Throws<OperationCanceledException>(() => output.WaitForEndpointDrain(TimeSpan.FromMilliseconds(10), canceled.Token));
             else if (mode == "native-failure") Throws<IOException>(() => output.WaitForEndpointDrain(TimeSpan.FromMilliseconds(10), default));
             else Throws<TimeoutException>(() => output.WaitForEndpointDrain(TimeSpan.FromMilliseconds(10), default));
-            Equal(ExclusivePcmOutputState.Faulted, output.State); Equal(1, client.StopCalls);
+            Equal(ExactPcmOutputState.Faulted, output.State); Equal(1, client.StopCalls);
         }
     }
 
     private static void FailedSubmission()
     {
         var client = new Client();
-        using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441);
+        using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441);
         var bytes = new byte[output.BufferBytes];
         output.Submit(bytes, 0, bytes.Length); output.Start();
         output.WaitForBuffer(TimeSpan.FromSeconds(1), CancellationToken.None);
@@ -445,7 +468,7 @@ internal static class ExclusivePcmOutputTests
         Check(ReferenceEquals(failure, Throws<IOException>(() => output.Submit(bytes, 0, bytes.Length))), "Submission failure was replaced.");
         Equal(441UL, output.SubmittedFrames); Equal(1, client.StopCalls);
         Equal(1, client.DisposeCalls);
-        Equal(ExclusivePcmOutputState.Faulted, output.State);
+        Equal(ExactPcmOutputState.Faulted, output.State);
     }
 
     private static void WaitFailure()
@@ -453,56 +476,56 @@ internal static class ExclusivePcmOutputTests
         foreach (var failure in new Exception[] { new TimeoutException("device stalled"), new OperationCanceledException() })
         {
             var client = new Client { WaitFailure = failure };
-            using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441);
+            using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441);
             output.Submit(new byte[output.BufferBytes], 0, output.BufferBytes); output.Start();
             Check(ReferenceEquals(failure, Throws<Exception>(() => output.WaitForBuffer(TimeSpan.FromSeconds(1), CancellationToken.None))), "Wait failure changed.");
             Equal(1, client.StopCalls); Equal(441UL, output.SubmittedFrames);
-            Equal(ExclusivePcmOutputState.Faulted, output.State);
+            Equal(ExactPcmOutputState.Faulted, output.State);
         }
     }
 
     private static void StartFailure()
     {
         var client = new Client { StartFailure = new IOException("device invalidated") };
-        using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441);
+        using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441);
         output.Submit(new byte[output.BufferBytes], 0, output.BufferBytes);
         Throws<IOException>(output.Start);
-        Equal(1, client.StopCalls); Equal(ExclusivePcmOutputState.Faulted, output.State);
+        Equal(1, client.StopCalls); Equal(ExactPcmOutputState.Faulted, output.State);
     }
 
     private static void ThreadOwnership()
     {
         var client = new Client();
-        using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441);
+        using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441);
         Exception? observed = null;
         var thread = new Thread(() => { try { output.Dispose(); } catch (Exception error) { observed = error; } });
         thread.Start(); Check(thread.Join(TimeSpan.FromSeconds(3)), "Worker did not terminate.");
         Check(observed is InvalidOperationException, "Foreign worker disposed native resources.");
-        Equal(0, client.DisposeCalls); Equal(ExclusivePcmOutputState.Initialized, output.State);
+        Equal(0, client.DisposeCalls); Equal(ExactPcmOutputState.Initialized, output.State);
     }
     private static void AlreadyStoppedAfterStartFailure()
     {
         var primary = new IOException("native Start failed before running");
         var client = new Client { StartFailure = primary, StopResult = 1 };
-        using var output = ExclusivePcmOutput.Open(new Device(client), Stereo24, 441);
+        using var output = ExactPcmOutput.Open(new Device(client), Stereo24, 441);
         output.Submit(new byte[6], 0, 6);
         Check(ReferenceEquals(primary, Throws<IOException>(output.Start)), "Legal S_FALSE Stop turned Start failure into a cleanup failure.");
-        Equal(1, client.StopCalls); Equal(1, client.DisposeCalls); Equal(ExclusivePcmOutputState.Faulted, output.State);
+        Equal(1, client.StopCalls); Equal(1, client.DisposeCalls); Equal(ExactPcmOutputState.Faulted, output.State);
         Check(output.CleanupFailure is null, "Released native owner was reported as unconfirmed.");
-        Throws<IOException>(() => ExclusivePcmOutput.RequireStopped(2));
-        Throws<IOException>(() => ExclusivePcmOutput.RequireStopped(unchecked((int)0x80004005)));
+        Throws<IOException>(() => ExactPcmOutput.RequireStopped(2));
+        Throws<IOException>(() => ExactPcmOutput.RequireStopped(unchecked((int)0x80004005)));
     }
 
     private static void CleanupErrors()
     {
         var client = new Client { StopFailure = new IOException("stop"), DisposeFailure = new IOException("client release") };
         var device = new Device(client) { DisposeFailure = new IOException("device release") };
-        var output = ExclusivePcmOutput.Open(device, Stereo24, 441);
+        var output = ExactPcmOutput.Open(device, Stereo24, 441);
         output.Submit(new byte[output.BufferBytes], 0, output.BufferBytes); output.Start();
         var failure = Throws<AggregateException>(output.Dispose);
         Equal(3, failure.InnerExceptions.Count); Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls);
         Check(ReferenceEquals(failure, Throws<AggregateException>(output.Dispose)), "Cleanup failure disappeared on repeated close.");
-        Equal(ExclusivePcmOutputState.CleanupFailed, output.State);
+        Equal(ExactPcmOutputState.CleanupFailed, output.State);
         Check(ReferenceEquals(failure, output.CleanupFailure), "Cleanup failure is not observable.");
         Equal(1, client.DisposeCalls);
     }
@@ -512,7 +535,7 @@ internal static class ExclusivePcmOutputTests
         var primary = new IOException("prepare");
         var client = new Client { PrepareFailure = primary, DisposeFailure = new IOException("client release") };
         var device = new Device(client) { DisposeFailure = new IOException("device release") };
-        var failure = Throws<ExclusivePcmOpenCleanupException>(() => ExclusivePcmOutput.Open(device, Stereo24, 441));
+        var failure = Throws<ExactPcmOpenCleanupException>(() => ExactPcmOutput.Open(device, Stereo24, 441));
         Equal(3, failure.InnerExceptions.Count); Check(ReferenceEquals(primary, failure.InnerExceptions[0]), "Primary open failure lost.");
         Check(ReferenceEquals(device, failure.RetainedDevice) && ReferenceEquals(client, failure.RetainedClient),
             "Unconfirmed open cleanup discarded its actual native owners.");
@@ -521,28 +544,28 @@ internal static class ExclusivePcmOutputTests
     private static void TerminalDisposal()
     {
         var client = new Client(); var device = new Device(client);
-        var output = ExclusivePcmOutput.Open(device, Stereo24, 441);
+        var output = ExactPcmOutput.Open(device, Stereo24, 441);
         output.Dispose(); output.Dispose(); output.Stop();
         Throws<ObjectDisposedException>(output.Start);
         Throws<ObjectDisposedException>(() => output.Submit(new byte[2646], 0, 2646));
-        Equal(ExclusivePcmOutputState.Disposed, output.State);
+        Equal(ExactPcmOutputState.Disposed, output.State);
         Equal(1, client.DisposeCalls); Equal(1, device.DisposeCalls); Equal(0, client.StartCalls);
     }
 
     private static void NativePacketBounds()
     {
-        ExclusivePcmPacketBounds.Validate(2656, 5, 2646, 441, 441, 6);
-        Throws<ArgumentException>(() => ExclusivePcmPacketBounds.Validate(3000, 0, 2647, 441, 441, 6));
-        Throws<ArgumentException>(() => ExclusivePcmPacketBounds.Validate(3000, 0, 2645, 441, 441, 6));
-        ExclusivePcmPacketBounds.Validate(3000, 0, 2640, 440, 441, 6);
-        ExclusivePcmPacketBounds.Validate(6, 0, 6, 1, 441, 6);
-        Throws<ArgumentException>(() => ExclusivePcmPacketBounds.Validate(3000, 0, 2652, 442, 441, 6));
-        Throws<ArgumentException>(() => ExclusivePcmPacketBounds.Validate(2646, 1, 2646, 441, 441, 6));
-        Throws<ArgumentException>(() => ExclusivePcmPacketBounds.Validate(2646, -1, 2646, 441, 441, 6));
-        Throws<ArgumentException>(() => ExclusivePcmPacketBounds.Validate(int.MaxValue, 0, int.MaxValue, uint.MaxValue, uint.MaxValue, 8));
+        ExactPcmPacketBounds.Validate(2656, 5, 2646, 441, 441, 6);
+        Throws<ArgumentException>(() => ExactPcmPacketBounds.Validate(3000, 0, 2647, 441, 441, 6));
+        Throws<ArgumentException>(() => ExactPcmPacketBounds.Validate(3000, 0, 2645, 441, 441, 6));
+        ExactPcmPacketBounds.Validate(3000, 0, 2640, 440, 441, 6);
+        ExactPcmPacketBounds.Validate(6, 0, 6, 1, 441, 6);
+        Throws<ArgumentException>(() => ExactPcmPacketBounds.Validate(3000, 0, 2652, 442, 441, 6));
+        Throws<ArgumentException>(() => ExactPcmPacketBounds.Validate(2646, 1, 2646, 441, 441, 6));
+        Throws<ArgumentException>(() => ExactPcmPacketBounds.Validate(2646, -1, 2646, 441, 441, 6));
+        Throws<ArgumentException>(() => ExactPcmPacketBounds.Validate(int.MaxValue, 0, int.MaxValue, uint.MaxValue, uint.MaxValue, 8));
     }
 
-    private sealed class PacketPort : IExclusivePcmPacketPort
+    private sealed class PacketPort : IExactPcmPacketPort
     {
         internal string Mode = "success";
         internal readonly List<uint> Acquired = [], Released = [];
@@ -564,7 +587,7 @@ internal static class ExclusivePcmOutputTests
     private static void NativePacketOwnership()
     {
         var source = Enumerable.Range(0, 12).Select(value => (byte)value).ToArray();
-        var success = new PacketPort(); ExclusivePcmPacketWriter.Write(success, source, 3, 6, 1);
+        var success = new PacketPort(); ExactPcmPacketWriter.Write(success, source, 3, 6, 1);
         Check(success.Acquired.SequenceEqual(new uint[] { 1 }) && success.Released.SequenceEqual(new uint[] { 1 }) &&
             success.Copied!.SequenceEqual(source.Skip(3).Take(6)), "Native tail changed bytes or Get/Release frame counts.");
         foreach (var mode in new[] { "acquire-fails", "null-buffer", "copy-fails", "discard-fails", "release-fails" })
@@ -572,25 +595,25 @@ internal static class ExclusivePcmOutputTests
             var port = new PacketPort { Mode = mode };
             if (mode == "discard-fails")
             {
-                var error = Throws<AggregateException>(() => ExclusivePcmPacketWriter.Write(port, source, 0, 6, 1));
+                var error = Throws<AggregateException>(() => ExactPcmPacketWriter.Write(port, source, 0, 6, 1));
                 Equal(2, error.InnerExceptions.Count); Check(ReferenceEquals(port.Failure, error.InnerExceptions[0]), "Primary copy failure disappeared.");
             }
-            else Throws<IOException>(() => ExclusivePcmPacketWriter.Write(port, source, 0, 6, 1));
+            else Throws<IOException>(() => ExactPcmPacketWriter.Write(port, source, 0, 6, 1));
             var expected = mode == "acquire-fails" ? Array.Empty<uint>() : new uint[] { mode == "release-fails" ? 1U : 0U };
             Check(port.Released.SequenceEqual(expected), "Native packet was double-released, silently submitted, or left undiscarded.");
         }
     }
 
-    private sealed class Device(params Client[] clients) : IExclusivePcmDevice
+    private sealed class Device(params Client[] clients) : IExactPcmDevice
     {
         public int Activations, DisposeCalls;
         public Exception? DisposeFailure;
-        public IExclusivePcmClient Activate() => clients[Activations++];
+        public IExactPcmClient Activate(AudioPcmMode mode) => mode == AudioPcmMode.Strict ? clients[Activations++] : throw new InvalidOperationException("Changed exclusive mode.");
         public void Dispose() { DisposeCalls++; if (DisposeFailure is not null) throw DisposeFailure; }
     }
 
     // Models the native boundary. These tests do not run WASAPI or prove physical playback.
-    private sealed class Client : IExclusivePcmClient
+    private sealed class Client : IExactPcmClient
     {
         public int SupportResult, InitializeResult, InitializeCalls, PrepareCalls, StartCalls, WaitCalls, StopCalls, DisposeCalls, ClockCalls, StopResult, LatencyResult;
         public uint Frames = 441, Queued;
@@ -629,7 +652,7 @@ internal static class ExclusivePcmOutputTests
             if (WaitAction is not null) WaitAction(delay, cancellationToken);
             else { Position += Queued; Queued = 0; }
         }
-        public void Stop() { StopCalls++; if (StopFailure is not null) throw StopFailure; ExclusivePcmOutput.RequireStopped(StopResult); }
+        public void Stop() { StopCalls++; if (StopFailure is not null) throw StopFailure; ExactPcmOutput.RequireStopped(StopResult); }
         public void Dispose() { DisposeCalls++; DisposeAction?.Invoke(); if (DisposeFailure is not null) throw DisposeFailure; }
     }
 

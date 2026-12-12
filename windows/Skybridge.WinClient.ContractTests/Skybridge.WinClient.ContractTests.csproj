@@ -97,8 +97,8 @@
     <None Update="Fixtures\audio-opus-v1-vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures\flac-metadata-v1-vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\Skybridge.WinClient\Services\Audio\ExactPcmFormat.cs" Link="Services\Audio\ExactPcmFormat.cs" />
-    <Compile Include="..\Skybridge.WinClient\Services\Audio\ExclusivePcmOutput.cs" Link="Services\Audio\ExclusivePcmOutput.cs" />
-    <Compile Include="..\Skybridge.WinClient\Services\Audio\WindowsExclusivePcmDevice.cs" Link="Services\Audio\WindowsExclusivePcmDevice.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\Audio\ExactPcmOutput.cs" Link="Services\Audio\ExactPcmOutput.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\Audio\WindowsPcmDevice.cs" Link="Services\Audio\WindowsPcmDevice.cs" />
     <Compile Include="WindowLifetimeTests.cs" />
     <Compile Include="HardwareMonitorTests.cs" />
     <Compile Include="../Skybridge.WinClient/ViewModels/MonitorSnapshotRows.cs" Link="ViewModels/MonitorSnapshotRows.cs" />

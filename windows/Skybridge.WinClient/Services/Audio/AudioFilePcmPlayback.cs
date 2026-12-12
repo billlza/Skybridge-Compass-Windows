@@ -24,8 +24,8 @@ internal static class AudioFilePcmPlayback
     internal const int PrefetchBlocks = 2;
     private static readonly TimeSpan ProgressTimeout = TimeSpan.FromSeconds(5);
 
-    public static ExclusivePcmPlaybackReceipt Play(AudioOriginalFileArtifact artifact,
-        AudioWavePcmMetadata metadata, ExclusivePcmOutput output, Action requireAuthorization,
+    public static ExactPcmPlaybackReceipt Play(AudioOriginalFileArtifact artifact,
+        AudioWavePcmMetadata metadata, ExactPcmOutput output, Action requireAuthorization,
         CancellationToken token, TimeProvider? time = null, Action? onStarted = null)
     {
         ArgumentNullException.ThrowIfNull(artifact);
@@ -36,9 +36,9 @@ internal static class AudioFilePcmPlayback
     // Controlled read boundary for contract tests. Each read transfers one exact, owned
     // byte array; the callback must not mutate it after returning. Production uses the
     // verified private artifact above, never a URI/path or an unverified file reader.
-    internal static ExclusivePcmPlaybackReceipt Play(long fileSize,
+    internal static ExactPcmPlaybackReceipt Play(long fileSize,
         Func<long, int, CancellationToken, Task<byte[]>> read, AudioWavePcmMetadata metadata,
-        ExclusivePcmOutput output, Action requireAuthorization, CancellationToken token, TimeProvider? time = null,
+        ExactPcmOutput output, Action requireAuthorization, CancellationToken token, TimeProvider? time = null,
         Action? onStarted = null)
     {
         ArgumentNullException.ThrowIfNull(read);
@@ -46,10 +46,10 @@ internal static class AudioFilePcmPlayback
             read, metadata, output, requireAuthorization, token, time ?? TimeProvider.System, onStarted);
     }
 
-    private static ExclusivePcmPlaybackReceipt PlayCore(long fileSize,
+    private static ExactPcmPlaybackReceipt PlayCore(long fileSize,
         Func<CancellationToken, Task<AudioWavePcmMetadata>> inspect,
         Func<long, int, CancellationToken, Task<byte[]>> read, AudioWavePcmMetadata metadata,
-        ExclusivePcmOutput output, Action requireAuthorization, CancellationToken token, TimeProvider time, Action? onStarted)
+        ExactPcmOutput output, Action requireAuthorization, CancellationToken token, TimeProvider time, Action? onStarted)
     {
         ArgumentNullException.ThrowIfNull(metadata); ArgumentNullException.ThrowIfNull(metadata.Format);
         if (fileSize < 0 || metadata.PcmByteOffset < 0 || metadata.PcmByteCount < 0 ||
@@ -64,8 +64,8 @@ internal static class AudioFilePcmPlayback
         }, output, requireAuthorization, token, time, onStarted);
     }
 
-    internal static ExclusivePcmPlaybackReceipt PlaySource(AudioStreamingPcmFormat format, long frameCount,
-        Func<CancellationToken, Task<IAudioFilePcmReader>> openSource, ExclusivePcmOutput output,
+    internal static ExactPcmPlaybackReceipt PlaySource(AudioStreamingPcmFormat format, long frameCount,
+        Func<CancellationToken, Task<IAudioFilePcmReader>> openSource, ExactPcmOutput output,
         Action requireAuthorization, CancellationToken token, TimeProvider time, Action? onStarted)
     {
         ArgumentNullException.ThrowIfNull(format); ArgumentNullException.ThrowIfNull(openSource);
@@ -75,7 +75,7 @@ internal static class AudioFilePcmPlayback
         long totalBytes = checked(frameCount * format.BytesPerFrame);
         if (format.RequireExactOutputFormat() != output.Format)
             throw new InvalidDataException("Prepared output differs from the declared file format.");
-        if (output.State != ExclusivePcmOutputState.Initialized || output.SubmittedFrames != 0)
+        if (output.State != ExactPcmOutputState.Initialized || output.SubmittedFrames != 0)
             throw new InvalidOperationException("File playback requires a fresh prepared output.");
         var initial = output.ObserveProgress(); // Also enforces native thread ownership.
         if (initial.SubmittedSourceFrames != 0 || initial.QueuedFrames != 0 || initial.DevicePosition != 0)
@@ -100,7 +100,7 @@ internal static class AudioFilePcmPlayback
         // capacity BEFORE each read limits queued + in-flight blocks to two. The
         // native loop holds at most one further block, also <=64KiB, with no copy.
         var producer = Task.Run(ProduceAsync);
-        ExclusivePcmPlaybackReceipt? receipt = null;
+        ExactPcmPlaybackReceipt? receipt = null;
         Exception? primary = null;
         var cleanup = new List<Exception>();
         try { receipt = Pump(); }
@@ -110,8 +110,8 @@ internal static class AudioFilePcmPlayback
             // A noncooperative disk read must not keep already queued audio playing
             // after cancellation. Stop on this native thread, but leave Dispose to
             // the outer owner. Output methods may already have failed and disposed.
-            if (output.State is ExclusivePcmOutputState.Initialized or ExclusivePcmOutputState.Primed or
-                ExclusivePcmOutputState.Running or ExclusivePcmOutputState.InputEnded or ExclusivePcmOutputState.EndpointDrained)
+            if (output.State is ExactPcmOutputState.Initialized or ExactPcmOutputState.Primed or
+                ExactPcmOutputState.Running or ExactPcmOutputState.InputEnded or ExactPcmOutputState.EndpointDrained)
             {
                 try { output.Stop(); }
                 catch (Exception error) { cleanup.Add(error); }
@@ -176,7 +176,7 @@ internal static class AudioFilePcmPlayback
         void CheckProducer() { stop.Token.ThrowIfCancellationRequested(); requireAuthorization(); stop.Token.ThrowIfCancellationRequested(); }
         void RequireCurrent() { token.ThrowIfCancellationRequested(); requireAuthorization(); token.ThrowIfCancellationRequested(); }
 
-        ExclusivePcmPlaybackReceipt Pump()
+        ExactPcmPlaybackReceipt Pump()
         {
             bool playing = false;
             byte[]? current = null;

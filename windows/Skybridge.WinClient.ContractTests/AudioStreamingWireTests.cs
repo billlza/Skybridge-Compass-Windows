@@ -7,6 +7,7 @@ internal static class AudioStreamingWireTests
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
         Case("audio wire matches 31 shared vectors in bytes and typed semantics", GoldenVectors),
+        Case("Mac system PCM offer and readiness retain their distinct wire opcodes", SystemPcm),
         Case("audio wire rejects every truncation and trailing byte", Truncations),
         Case("audio wire rejects corrupt headers UUIDs formats and reasons", Corruption),
         Case("audio wire enforces signed counters file windows and message limits", Limits),
@@ -70,6 +71,28 @@ internal static class AudioStreamingWireTests
             10 => new AudioStreamingBody.Stop((AudioStreamingStopReason)e.GetProperty("reason").GetUInt16()),
             _ => throw new InvalidDataException("Unexpected fixture opcode.")
         };
+    }
+
+    private static void SystemPcm()
+    {
+        const string body = "000000112233445566778899aabbccddeeff000000100000ac44000203180100000000000003";
+        foreach (byte opcode in new byte[] {20, 21})
+        {
+            var raw = Convert.FromHexString($"5342415501{opcode:x2}{body}");
+            var parsed = AudioStreamingWire.Decode(raw);
+            Equal(StreamId, parsed.StreamId);
+            Check(parsed.Body is not (AudioStreamingBody.CaptureOffer or AudioStreamingBody.OutputReady),
+                "An explicit system request was substituted with exclusive output.");
+            Check(opcode == 20 ? parsed.Body is AudioStreamingBody.SystemCaptureOffer offer && offer.Format == Format
+                : parsed.Body is AudioStreamingBody.SystemOutputReady ready && ready.Format == Format, "Unexpected system PCM semantics.");
+            Bytes(raw, AudioStreamingWire.Encode(parsed));
+            for (int size = 0; size < raw.Length; size++) Reject(() => AudioStreamingWire.Decode(raw.AsSpan(0, size)));
+            var invalid = raw.ToArray();
+            invalid[35] = 0;
+            Reject(() => AudioStreamingWire.Decode(invalid));
+            var extra = raw.Append((byte)0).ToArray();
+            Reject(() => AudioStreamingWire.Decode(extra));
+        }
     }
 
     private static void Truncations()

@@ -4,12 +4,12 @@ using System.Runtime.ExceptionServices;
 namespace Skybridge.WinClient.Services.Audio;
 
 internal enum AudioCaptureReceivePhase { Idle, AwaitingOffer, Authorizing, SelectingOutput, AwaitingApproval, ReceivingFile, Preparing, Buffering, Playing, Finishing, Stopping, Completed, Failed }
-internal abstract record AudioPlaybackReceiveReceipt(Guid StreamId, AudioStreamingPcmFormat Format, ExclusivePcmPlaybackReceipt Output)
+internal abstract record AudioPlaybackReceiveReceipt(Guid StreamId, AudioStreamingPcmFormat Format, ExactPcmPlaybackReceipt Output)
 {
     internal sealed record Captured(Guid StreamId, AudioStreamingPcmFormat Format, AudioCaptureContentReceipt Content,
-        ExclusivePcmPlaybackReceipt Output) : AudioPlaybackReceiveReceipt(StreamId, Format, Output);
+        ExactPcmPlaybackReceipt Output) : AudioPlaybackReceiveReceipt(StreamId, Format, Output);
     internal sealed record OriginalFile(Guid StreamId, AudioStreamingPcmFormat Format, long FileBytes, string FileSha256Hex,
-        ExclusivePcmPlaybackReceipt Output) : AudioPlaybackReceiveReceipt(StreamId, Format, Output);
+        ExactPcmPlaybackReceipt Output) : AudioPlaybackReceiveReceipt(StreamId, Format, Output);
 }
 internal sealed class AudioCaptureReceiveException(AudioStreamingStopReason reason, Exception cause,
     IReadOnlyList<Exception> cleanupFailures, bool nativeReleaseConfirmed, bool fileReleaseConfirmed = true)
@@ -24,7 +24,7 @@ internal sealed class AudioCaptureReceiveException(AudioStreamingStopReason reas
 
 /// <summary>One captured-PCM or original-file receiver. A dedicated thread owns every native call,
 /// hash/counter update and cleanup. The existing MAIN reader supplies one pending
-/// inbox read; no additional PCM queue or transport reader is created. UI/account
+/// inbox read. System mode stages one bounded prefill on that same worker. UI/account
 /// adapters remain asynchronous before rendering, and the bounded control writer
 /// owns network writes while this thread renders.</summary>
 internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
@@ -34,7 +34,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
     private readonly Func<ILanAudioStreamInbox, CancellationToken, Task<AccountAudioMembershipLease>> _authorize;
     private readonly Func<CancellationToken, Task<string>> _selectOutput;
     private readonly AudioPlaybackApprovalService _approvals;
-    private readonly Func<string, IExclusivePcmDevice> _openDevice;
+    private readonly Func<string, IExactPcmDevice> _openDevice;
     private readonly TimeProvider _time;
     private readonly AudioOriginalFileReceiveRegistry? _originalFiles;
     private AudioOriginalFileReceiveRegistry.Ticket? _fileTicket;
@@ -52,7 +52,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
     private int _phase;
     // Retained on failure, including uncertain native cleanup. A host must not drop
     // this owner or start a replacement output when NativeReleaseConfirmed is false.
-    private ExclusivePcmOutput? _output;
+    private ExactPcmOutput? _output;
     private Exception? _failure;
     private Exception? _disposeFailure;
     private bool _nativeReleaseConfirmed = true;
@@ -67,13 +67,17 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
     private bool _peerEnded, _playing;
     private string? _endpoint;
     private long _lastCredit;
+    private byte[]? _preroll;
+    private int _buffered;
+    internal int BufferedSystemBytes => Volatile.Read(ref _buffered);
+
     private long _admissionStarted;
     private int _admissionPending;
 
     internal AudioCaptureReceiveSession(LanProductControlSession session,
         Func<ILanAudioStreamInbox, CancellationToken, Task<AccountAudioMembershipLease>> authorize,
         Func<CancellationToken, Task<string>> selectOutput, AudioPlaybackApprovalService approvals,
-        Func<string, IExclusivePcmDevice>? openDevice = null, TimeProvider? time = null,
+        Func<string, IExactPcmDevice>? openDevice = null, TimeProvider? time = null,
         AudioOriginalFileReceiveRegistry? originalFiles = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -91,10 +95,10 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
     internal Exception? Failure => Volatile.Read(ref _failure);
     // The host must install the actual offer waiter before advertising/using the consumer.
     internal Task ReadyForOffer => _offerReady.Task;
-    private static IExclusivePcmDevice OpenNative(string endpoint)
+    private static IExactPcmDevice OpenNative(string endpoint)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native capture reception requires Windows.");
-        return WindowsExclusivePcmDevice.Open(endpoint);
+        return WindowsPcmDevice.Open(endpoint);
     }
 
     internal Task<AudioPlaybackReceiveReceipt> RunAsync(CancellationToken cancellationToken) => Start(null, cancellationToken);
@@ -165,12 +169,13 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
             if (_fileInspection is { } inspection) Try(() => inspection.GetAwaiter().GetResult(), expectedCancellation: true);
             if (_writer is { } writer) Try(() => writer.DisposeAsync().AsTask().GetAwaiter().GetResult());
             if (_flow is { } flow) Try(flow.Dispose);
+            ClearPreroll();
             if (_output is { } output)
             {
                 Try(output.Dispose);
                 Volatile.Write(ref _nativeReleaseConfirmed, output.CleanupFailure is null);
             }
-            bool uncertainOpen = Contains<ExclusivePcmOpenCleanupException>(primary) || cleanup.Any(Contains<ExclusivePcmOpenCleanupException>);
+            bool uncertainOpen = Contains<ExactPcmOpenCleanupException>(primary) || cleanup.Any(Contains<ExactPcmOpenCleanupException>);
             Volatile.Write(ref _nativeReleaseConfirmed, !uncertainOpen && (_output is null || _output.CleanupFailure is null));
             if (_fileTicket is { } ticket) Try(() => ticket.CloseAsync().GetAwaiter().GetResult());
             if (primary is not null && _inbox is { } inbox && !_peerEnded)
@@ -232,37 +237,60 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         PhaseIs(AudioCaptureReceivePhase.AwaitingApproval);
         _permission = AwaitAdmission(_approvals.RequestAsync(_inbox, membership, _endpoint, Token), TimeSpan.FromSeconds(65));
         if (source is AudioPlaybackSource.OriginalFile original) return ReceiveFile(original);
-        var format = source is AudioPlaybackSource.CapturedPcm capturedSource ? capturedSource.Format
-            : throw new StreamFailure(AudioStreamingStopReason.UnsupportedSource, "Unsupported audio source type.");
+        if (source is not AudioPlaybackSource.CapturedPcm capturedSource)
+            throw new StreamFailure(AudioStreamingStopReason.UnsupportedSource, "Unsupported audio source type.");
+        var format = capturedSource.Format;
         PhaseIs(AudioCaptureReceivePhase.Preparing); RequireEffect(); RejectPrematureInput();
         long preparation = _time.GetTimestamp();
         var exact = format.RequireExactOutputFormat();
-        uint requested = (uint)Math.Min(((ulong)format.SampleRate + 4) / 5, (ulong)ExclusivePcmOutput.MaximumPeriodBytes / format.BytesPerFrame);
+        bool system = capturedSource.Mode == AudioPcmMode.SystemMixer;
+        if (system)
+        {
+            exact.RequireSystemLayout();
+            _ = SystemWindow(format, 1); // Reject oversized source rates before opening a device.
+        }
+        uint requested = (uint)Math.Min(((ulong)format.SampleRate + 4) / 5, (ulong)ExactPcmOutput.MaximumPeriodBytes / format.BytesPerFrame);
         Volatile.Write(ref _nativeReleaseConfirmed, false);
-        _output = ExclusivePcmOutput.Open(_openDevice(_endpoint), exact, Math.Max(1, requested), _time);
+        _output = ExactPcmOutput.Open(_openDevice(_endpoint), exact, Math.Max(1, requested), _time, capturedSource.Mode);
         Deadline(preparation, TimeSpan.FromSeconds(10)); RequireControlDeadline(); RequireEffect(); RejectPrematureInput();
-        int frameBytes = checked((int)format.BytesPerFrame);
-        long limit = Math.Min(AudioStreamingWire.MaximumReceiveWindowBytes,
-            Math.Min(6L * AudioStreamingWire.MaximumPcmDataBytes, 2L * _output.BufferBytes));
-        uint window = checked((uint)(limit - limit % frameBytes));
+        uint window;
+        ulong prefill;
+        if (system)
+        {
+            // Keep one second of source PCM ready before starting shared playback.
+            // Keep another second of credit in flight. No buffering operation may
+            // generate a retired-byte credit before the output actually consumes PCM.
+            (window, prefill) = SystemWindow(format, _output.BufferFrames);
+            _preroll = new byte[checked((int)(prefill * format.BytesPerFrame))];
+        }
+        else
+        {
+            int frameBytes = checked((int)format.BytesPerFrame);
+            long limit = Math.Min(AudioStreamingWire.MaximumReceiveWindowBytes,
+                Math.Min(6L * AudioStreamingWire.MaximumPcmDataBytes, 2L * _output.BufferBytes));
+            window = checked((uint)(limit - limit % frameBytes));
+            prefill = Math.Min(_output.BufferFrames, Math.Min(window / format.BytesPerFrame, Math.Max(1U, format.SampleRate / 10)));
+        }
         _flow = new(_inbox.StreamId, format, window);
-        ulong prefill = Math.Min(_output.BufferFrames, Math.Min(window / format.BytesPerFrame, Math.Max(1U, format.SampleRate / 10)));
         _writer = new(_session, _inbox, _permission, Token, RequireControlDeadline);
         AwaitAdmissionControl(_writer.Queue(new AudioStreamingBody.Accept(window)));
         RejectPrematureInput();
-        AwaitAdmissionControl(_writer.Queue(new AudioStreamingBody.OutputReady(format)));
+        AwaitAdmissionControl(_writer.Queue(capturedSource.Ready()));
         Volatile.Write(ref _admissionPending, 0);
         PhaseIs(AudioCaptureReceivePhase.Buffering);
+        long lastInput = _time.GetTimestamp();
         while (true)
         {
             RequireEffect(); uint queued = ObserveCredit();
+            if (system) Deadline(lastInput, TimeSpan.FromSeconds(10));
             if (_read!.IsCompleted)
             {
                 var message = TakeRead();
                 switch (message.Body)
                 {
                     case AudioStreamingBody.PcmData:
-                        _flow.Enqueue(message, bytes => { RequireFinite(bytes, format); SubmitPacket(bytes); });
+                        _flow.Enqueue(message, bytes => { RequireFinite(bytes, format); AcceptPacket(bytes); });
+                        lastInput = _time.GetTimestamp();
                         if (!_playing && _output.SubmittedFrames >= prefill) StartOutput();
                         _read = _inbox.ReadAsync(Token);
                         break;
@@ -272,6 +300,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
                         catch (InvalidDataException error) { throw new StreamFailure(AudioStreamingStopReason.ContentMismatch, "Captured content failed final verification.", error); }
                         _writer.Queue(new AudioStreamingBody.ContentVerified(content.TotalBytes, Convert.FromHexString(content.Sha256Hex)));
                         PhaseIs(AudioCaptureReceivePhase.Finishing);
+                        FlushPreroll();
                         _output.FinishInput(checked((ulong)content.SourceFrames));
                         if (!_playing && content.SourceFrames > 0) StartOutput();
                         var rendered = _output.CompleteAfterDeviceTail(TimeSpan.FromSeconds(5), Token, RequireEffect);
@@ -328,9 +357,9 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         var format = prepared.Format;
         var exact = format.RequireExactOutputFormat();
         preparing = _time.GetTimestamp();
-        uint requested = (uint)Math.Min(((ulong)format.SampleRate + 4) / 5, (ulong)ExclusivePcmOutput.MaximumPeriodBytes / format.BytesPerFrame);
+        uint requested = (uint)Math.Min(((ulong)format.SampleRate + 4) / 5, (ulong)ExactPcmOutput.MaximumPeriodBytes / format.BytesPerFrame);
         Volatile.Write(ref _nativeReleaseConfirmed, false);
-        _output = ExclusivePcmOutput.Open(_openDevice(_endpoint!), exact, Math.Max(1, requested), _time);
+        _output = ExactPcmOutput.Open(_openDevice(_endpoint!), exact, Math.Max(1, requested), _time);
         RequireFileEffect(); Deadline(preparing, TimeSpan.FromSeconds(10));
         _writer.Queue(new AudioStreamingBody.OutputReady(format)).GetAwaiter().GetResult();
         PhaseIs(AudioCaptureReceivePhase.Buffering);
@@ -397,11 +426,44 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         RequireEffect(); _output!.Start(); _playing = true;
         if (Phase != AudioCaptureReceivePhase.Finishing) PhaseIs(AudioCaptureReceivePhase.Playing);
     }
-    private void SubmitPacket(byte[] bytes)
+    internal static (uint Window, ulong Prefill) SystemWindow(AudioStreamingPcmFormat format, uint minimumFrames)
+    {
+        if (minimumFrames == 0) throw new InvalidDataException("Missing native minimum.");
+        ulong prefill = Math.Max(format.SampleRate, minimumFrames);
+        ulong total = checked((prefill + format.SampleRate) * format.BytesPerFrame);
+        if (total > AudioStreamingWire.MaximumReceiveWindowBytes)
+            throw new InvalidDataException("Two seconds of system PCM exceed the receive window.");
+        return ((uint)total, prefill);
+    }
+    private void AcceptPacket(byte[] bytes)
+    {
+        int taken = 0;
+        if (_preroll is { } buffer)
+        {
+            taken = Math.Min(bytes.Length, buffer.Length - _buffered);
+            bytes.AsSpan(0, taken).CopyTo(buffer.AsSpan(_buffered));
+            _buffered += taken;
+            if (_buffered == buffer.Length) FlushPreroll();
+        }
+        if (taken < bytes.Length) SubmitPacket(bytes, taken, bytes.Length);
+    }
+    private void FlushPreroll()
+    {
+        if (_preroll is not { } buffer) return;
+        try { if (_buffered > 0) SubmitPacket(buffer, 0, _buffered); }
+        finally { ClearPreroll(); }
+    }
+    private void ClearPreroll()
+    {
+        if (_preroll is { } buffer) System.Security.Cryptography.CryptographicOperations.ZeroMemory(buffer);
+        _preroll = null;
+        _buffered = 0;
+    }
+    private void SubmitPacket(byte[] bytes, int offset, int end)
     {
         var output = _output ?? throw new InvalidOperationException("No prepared output.");
-        long started = _time.GetTimestamp(); int offset = 0;
-        while (offset < bytes.Length)
+        long started = _time.GetTimestamp();
+        while (offset < end)
         {
             RequireEffect(); Deadline(started, TimeSpan.FromSeconds(5));
             var progress = output.ObserveProgress();
@@ -413,7 +475,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
                 if (!_playing) StartOutput();
                 output.Pace(Token); continue;
             }
-            int count = checked((int)Math.Min((long)available * output.Format.BytesPerFrame, bytes.Length - offset));
+            int count = checked((int)Math.Min((long)available * output.Format.BytesPerFrame, end - offset));
             RequireEffect(); output.Submit(bytes, offset, count, requireQueuedFrames: _playing); offset += count;
         }
     }
@@ -421,7 +483,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
     {
         var flow = _flow ?? throw new InvalidOperationException("No capture accounting.");
         var progress = _output!.ObserveProgress();
-        if (progress.SubmittedSourceFrames != (ulong)(flow.ReceivedBytes / flow.Format.BytesPerFrame))
+        if (checked(progress.SubmittedSourceFrames * flow.Format.BytesPerFrame + (ulong)_buffered) != (ulong)flow.ReceivedBytes)
             throw new StreamFailure(AudioStreamingStopReason.OutputLost, "Native acceptance differs from captured accounting.");
         flow.Retire(checked((long)progress.RetiredSourceFrames)); SendCredit(force: false);
         return progress.QueuedFrames;

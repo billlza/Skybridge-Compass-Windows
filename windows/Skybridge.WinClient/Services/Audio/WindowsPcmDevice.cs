@@ -9,7 +9,7 @@ namespace Skybridge.WinClient.Services.Audio;
 // Every call, including Dispose, belongs on the same dedicated worker thread.
 // This class never changes the endpoint's shared mix format or system volume.
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
+internal sealed class WindowsPcmDevice : IExactPcmDevice
 {
     private static readonly Guid EnumeratorClass = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
     private static readonly Guid EnumeratorInterface = new("A95664D2-9614-4F35-A746-DE8DB63617E6");
@@ -23,7 +23,7 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
     private bool _disposed;
     private AggregateException? _cleanupFailure;
 
-    private WindowsExclusivePcmDevice() { }
+    private WindowsPcmDevice() { }
 
     // Read-only active render endpoints. Run the whole synchronous call on one worker;
     // it neither reads a default endpoint nor activates an audio client or probes formats.
@@ -33,42 +33,48 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         return AudioOutputCatalog.Read(() => OutputEnumeration.Open(cancellationToken), cancellationToken);
     }
 
-    public static WindowsExclusivePcmDevice Open(string endpointId)
+    public static WindowsPcmDevice Open(string endpointId)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("WASAPI requires Windows.");
         if (string.IsNullOrWhiteSpace(endpointId) || endpointId.Length > 32768)
             throw new ArgumentException("An explicit output endpoint ID is required.", nameof(endpointId));
-        var owner = new WindowsExclusivePcmDevice();
+        var owner = new WindowsPcmDevice();
         try
         {
-            ExclusivePcmOutput.RequireSuccess(CoInitializeEx(IntPtr.Zero, 0), "initialize output COM apartment");
+            ExactPcmOutput.RequireSuccess(CoInitializeEx(IntPtr.Zero, 0), "initialize output COM apartment");
             owner._comInitialized = true; // S_FALSE still requires CoUninitialize.
             var classId = EnumeratorClass;
             var interfaceId = EnumeratorInterface;
-            ExclusivePcmOutput.RequireSuccess(CoCreateInstance(ref classId, IntPtr.Zero, 23,
+            ExactPcmOutput.RequireSuccess(CoCreateInstance(ref classId, IntPtr.Zero, 23,
                 ref interfaceId, out var enumerator), "create output endpoint enumerator");
             owner._enumerator = enumerator;
-            ExclusivePcmOutput.RequireSuccess(enumerator.GetDevice(endpointId, out var device), "resolve selected output endpoint");
+            ExactPcmOutput.RequireSuccess(enumerator.GetDevice(endpointId, out var device), "resolve selected output endpoint");
             owner._device = device;
             return owner;
         }
         catch (Exception failure)
         {
             try { owner.Dispose(); }
-            catch (Exception cleanup) { throw new ExclusivePcmOpenCleanupException([failure, cleanup], owner, null); }
+            catch (Exception cleanup) { throw new ExactPcmOpenCleanupException([failure, cleanup], owner, null); }
             throw;
         }
     }
 
-    public IExclusivePcmClient Activate()
+    public IExactPcmClient Activate(AudioPcmMode mode)
     {
         RequireThread(_threadId);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var device = _device ?? throw new InvalidOperationException("Output device is not open.");
+        int shareMode = mode switch
+        {
+            AudioPcmMode.Strict => 1, // AUDCLNT_SHAREMODE_EXCLUSIVE
+            AudioPcmMode.SystemMixer => 0, // AUDCLNT_SHAREMODE_SHARED
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
         var interfaceId = AudioClientInterface;
-        ExclusivePcmOutput.RequireSuccess(device.Activate(ref interfaceId, 23, IntPtr.Zero,
-            out var instance), "activate exclusive output client");
-        try { return new Client((IAudioClient)instance); }
+        ExactPcmOutput.RequireSuccess(device.Activate(ref interfaceId, 23, IntPtr.Zero,
+            out var instance), "activate PCM output client");
+        try { return new Client((IAudioClient)instance, shareMode); }
         catch (Exception failure)
         {
             try { Marshal.ReleaseComObject(instance); }
@@ -87,8 +93,8 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         }
         _disposed = true;
         var errors = new List<Exception>();
-        if (_device is not null) ExclusivePcmOutput.Attempt(() => { Marshal.ReleaseComObject(_device); _device = null; }, errors);
-        if (_enumerator is not null) ExclusivePcmOutput.Attempt(() => { Marshal.ReleaseComObject(_enumerator); _enumerator = null; }, errors);
+        if (_device is not null) ExactPcmOutput.Attempt(() => { Marshal.ReleaseComObject(_device); _device = null; }, errors);
+        if (_enumerator is not null) ExactPcmOutput.Attempt(() => { Marshal.ReleaseComObject(_enumerator); _enumerator = null; }, errors);
         if (_comInitialized) CoUninitialize();
         _comInitialized = false;
         if (errors.Count > 0)
@@ -98,13 +104,13 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         }
     }
 
-    private sealed class Client(IAudioClient audio) : IExclusivePcmClient
+    private sealed class Client(IAudioClient audio, int shareMode) : IExactPcmClient
     {
         private readonly int _threadId = Environment.CurrentManagedThreadId;
         private ProgressTimer? _progressTimer;
         private WaitHandle[]? _waitHandles;
         private object? _renderObject;
-        private IExclusivePcmPacketPort? _packetPort;
+        private IExactPcmPacketPort? _packetPort;
         private object? _clockObject;
         private ulong _clockFrequency;
         private IntPtr _mmcss;
@@ -114,28 +120,63 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         private ExactPcmFormat? _format;
         private uint _bufferFrames;
 
+        private void RequireCurrentMix(ExactPcmFormat format)
+        {
+            // IsFormatSupported may accept other representations. Admit only the
+            // current WAVEFORMATEXTENSIBLE mix with a matching speaker layout.
+            ExactPcmOutput.RequireSOk(audio.GetMixFormat(out var mix), "query the current output mix");
+            if (mix == IntPtr.Zero) throw new InvalidDataException("Output returned no mix format.");
+            try
+            {
+                if (Marshal.ReadInt16(mix, 0) != unchecked((short)0xFFFE) || Marshal.ReadInt16(mix, 16) != 22)
+                    throw new InvalidDataException("The current mix has no complete speaker layout.");
+                var bytes = new byte[40];
+                Marshal.Copy(mix, bytes, 0, bytes.Length);
+                format.RequireSystemMix(bytes);
+            }
+            finally { Marshal.FreeCoTaskMem(mix); }
+        }
+
         public int IsExactFormatSupported(ExactPcmFormat format)
         {
             Check();
-            // EXCLUSIVE and a null closest-format pointer: no approximate/shared alternative.
-            return WithFormat(format, pointer => audio.IsFormatSupported(1, pointer, IntPtr.Zero));
+            // WASAPI requires an out-pointer in shared mode. Reject S_FALSE and
+            // release its closest match instead of substituting another format.
+            if (shareMode == 1) return WithFormat(format, pointer => audio.IsFormatSupported(shareMode, pointer, IntPtr.Zero));
+            RequireCurrentMix(format);
+            var result = Marshal.AllocCoTaskMem(IntPtr.Size);
+            try
+            {
+                Marshal.WriteIntPtr(result, IntPtr.Zero);
+                return WithFormat(format, pointer => audio.IsFormatSupported(shareMode, pointer, result));
+            }
+            finally
+            {
+                var closest = Marshal.ReadIntPtr(result);
+                if (closest != IntPtr.Zero) Marshal.FreeCoTaskMem(closest);
+                Marshal.FreeCoTaskMem(result);
+            }
         }
 
         public int Initialize(ExactPcmFormat format, long bufferDuration100Nanoseconds)
         {
             Check();
-            // Non-event EXCLUSIVE permits exact finite tails. Use the endpoint's default period;
-            // never enable AUTOCONVERTPCM, SRC_DEFAULT_QUALITY, LOOPBACK or offload.
-            var result = WithFormat(format, pointer => audio.Initialize(1, 0,
+            // Use the selected mode and default period. Shared mode permits the OS mixer.
+            // Never enable AUTOCONVERTPCM, SRC_DEFAULT_QUALITY, LOOPBACK or offload.
+            var result = WithFormat(format, pointer => audio.Initialize(shareMode, 0,
                 bufferDuration100Nanoseconds, 0, pointer, IntPtr.Zero));
-            if (result == 0) _format = format;
+            if (result == 0)
+            {
+                if (shareMode == 0) RequireCurrentMix(format);
+                _format = format;
+            }
             return result;
         }
 
         public uint GetBufferFrames()
         {
             Check();
-            ExclusivePcmOutput.RequireSOk(audio.GetBufferSize(out var frames), "query exclusive buffer size");
+            ExactPcmOutput.RequireSOk(audio.GetBufferSize(out var frames), "query PCM buffer size");
             _bufferFrames = frames;
             return frames;
         }
@@ -152,15 +193,15 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
             if (_renderObject is not null) throw new InvalidOperationException("Render client is already prepared.");
             if (_format is null || _bufferFrames == 0) throw new InvalidOperationException("Output format and buffer are not initialized.");
             var interfaceId = RenderClientInterface;
-            ExclusivePcmOutput.RequireSOk(audio.GetService(ref interfaceId, out var render), "obtain render client");
+            ExactPcmOutput.RequireSOk(audio.GetService(ref interfaceId, out var render), "obtain render client");
             _renderObject = render;
             if (render is not IAudioRenderClient renderer) throw new InvalidCastException("Endpoint did not return an audio render client.");
             _packetPort = new PacketPort(renderer);
             interfaceId = AudioClockInterface;
-            ExclusivePcmOutput.RequireSOk(audio.GetService(ref interfaceId, out var clock), "obtain output clock");
+            ExactPcmOutput.RequireSOk(audio.GetService(ref interfaceId, out var clock), "obtain output clock");
             _clockObject = clock;
             if (clock is not IAudioClock clockClient) throw new InvalidCastException("Endpoint did not return an audio clock.");
-            ExclusivePcmOutput.RequireSOk(clockClient.GetFrequency(out _clockFrequency), "query output device clock frequency");
+            ExactPcmOutput.RequireSOk(clockClient.GetFrequency(out _clockFrequency), "query output device clock frequency");
             if (_clockFrequency == 0) throw new InvalidDataException("Output device clock frequency is zero.");
             _progressTimer = new ProgressTimer();
             _waitHandles = [_progressTimer, _progressTimer];
@@ -169,7 +210,7 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         public uint GetQueuedFrames()
         {
             Check();
-            ExclusivePcmOutput.RequireSOk(audio.GetCurrentPadding(out var queued), "read queued output frames");
+            ExactPcmOutput.RequireSOk(audio.GetCurrentPadding(out var queued), "read queued output frames");
             return queued;
         }
         public int GetClockPosition(out ulong position, out ulong frequency)
@@ -187,11 +228,11 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
             // Validate before acquiring a native packet. No allocation, cancellation or await while held.
             ArgumentNullException.ThrowIfNull(bytes);
             var format = _format ?? throw new InvalidOperationException("Output format is not initialized.");
-            ExclusivePcmPacketBounds.Validate(bytes.Length, offset, count, frames, _bufferFrames, format.BytesPerFrame);
+            ExactPcmPacketBounds.Validate(bytes.Length, offset, count, frames, _bufferFrames, format.BytesPerFrame);
             var queued = GetQueuedFrames();
             if (queued > _bufferFrames || frames > _bufferFrames - queued)
                 throw new InvalidOperationException("The selected output endpoint has insufficient writable space.");
-            ExclusivePcmPacketWriter.Write(packet, bytes, offset, count, frames);
+            ExactPcmPacketWriter.Write(packet, bytes, offset, count, frames);
             // Any failure stops this owner. Discarding an unsubmitted packet never counts as PCM.
         }
 
@@ -204,7 +245,7 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
             _mmcss = AvSetMmThreadCharacteristics("Audio", ref taskIndex);
             if (_mmcss == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to register the output thread with MMCSS.");
             _startAttempted = true;
-            ExclusivePcmOutput.RequireSOk(audio.Start(), "start exclusive output");
+            ExactPcmOutput.RequireSOk(audio.Start(), "start PCM output");
         }
 
         public void WaitForProgress(TimeSpan delay, CancellationToken cancellationToken)
@@ -227,7 +268,7 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         {
             Check();
             if (!_startAttempted) return;
-            ExclusivePcmOutput.RequireStopped(audio.Stop());
+            ExactPcmOutput.RequireStopped(audio.Stop());
             _startAttempted = false;
         }
 
@@ -240,7 +281,7 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
                 return;
             }
             var errors = new List<Exception>();
-            ExclusivePcmOutput.Attempt(Stop, errors);
+            ExactPcmOutput.Attempt(Stop, errors);
             _disposed = true;
             if (_mmcss != IntPtr.Zero)
             {
@@ -248,14 +289,14 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
                     errors.Add(new Win32Exception(Marshal.GetLastWin32Error(), "Unable to revert output MMCSS registration."));
                 else _mmcss = IntPtr.Zero;
             }
-            if (_renderObject is not null) ExclusivePcmOutput.Attempt(() => { Marshal.ReleaseComObject(_renderObject); _renderObject = null; _packetPort = null; }, errors);
-            if (_clockObject is not null) ExclusivePcmOutput.Attempt(() => { Marshal.ReleaseComObject(_clockObject); _clockObject = null; }, errors);
-            ExclusivePcmOutput.Attempt(() => Marshal.ReleaseComObject(audio), errors);
+            if (_renderObject is not null) ExactPcmOutput.Attempt(() => { Marshal.ReleaseComObject(_renderObject); _renderObject = null; _packetPort = null; }, errors);
+            if (_clockObject is not null) ExactPcmOutput.Attempt(() => { Marshal.ReleaseComObject(_clockObject); _clockObject = null; }, errors);
+            ExactPcmOutput.Attempt(() => Marshal.ReleaseComObject(audio), errors);
             if (_progressTimer is not null)
-                ExclusivePcmOutput.Attempt(() => { _progressTimer.Dispose(); _progressTimer = null; _waitHandles = null; }, errors);
+                ExactPcmOutput.Attempt(() => { _progressTimer.Dispose(); _progressTimer = null; _waitHandles = null; }, errors);
             if (errors.Count > 0)
             {
-                _cleanupFailure = new AggregateException("Exclusive output client release is unconfirmed.", errors);
+                _cleanupFailure = new AggregateException("PCM output client release is unconfirmed.", errors);
                 throw _cleanupFailure;
             }
         }
@@ -267,15 +308,15 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         }
     }
 
-    private sealed class PacketPort(IAudioRenderClient render) : IExclusivePcmPacketPort
+    private sealed class PacketPort(IAudioRenderClient render) : IExactPcmPacketPort
     {
         public IntPtr Acquire(uint frames)
         {
-            ExclusivePcmOutput.RequireSOk(render.GetBuffer(frames, out var buffer), "obtain exclusive render buffer");
+            ExactPcmOutput.RequireSOk(render.GetBuffer(frames, out var buffer), "obtain PCM render buffer");
             return buffer;
         }
         public void Copy(byte[] bytes, int offset, IntPtr destination, int count) => Marshal.Copy(bytes, offset, destination, count);
-        public void Release(uint frames) => ExclusivePcmOutput.RequireSOk(render.ReleaseBuffer(frames, 0),
+        public void Release(uint frames) => ExactPcmOutput.RequireSOk(render.ReleaseBuffer(frames, 0),
             frames == 0 ? "discard an unsubmitted render packet" : "submit exact source frame packet");
     }
 
@@ -326,13 +367,13 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
             var owner = new OutputEnumeration();
             try
             {
-                ExclusivePcmOutput.RequireSuccess(CoInitializeEx(IntPtr.Zero, 0), "initialize output catalog COM apartment");
+                ExactPcmOutput.RequireSuccess(CoInitializeEx(IntPtr.Zero, 0), "initialize output catalog COM apartment");
                 owner._initialized = true;
                 cancellationToken.ThrowIfCancellationRequested();
                 var classId = EnumeratorClass; var interfaceId = EnumeratorInterface;
-                ExclusivePcmOutput.RequireSOk(CoCreateInstance(ref classId, IntPtr.Zero, 23, ref interfaceId, out owner._enumerator), "create output catalog enumerator");
+                ExactPcmOutput.RequireSOk(CoCreateInstance(ref classId, IntPtr.Zero, 23, ref interfaceId, out owner._enumerator), "create output catalog enumerator");
                 cancellationToken.ThrowIfCancellationRequested();
-                ExclusivePcmOutput.RequireSOk((owner._enumerator ?? throw new InvalidDataException("Native output enumerator is null.")).EnumAudioEndpoints(0, 1, out owner._collection), "enumerate active render endpoints");
+                ExactPcmOutput.RequireSOk((owner._enumerator ?? throw new InvalidDataException("Native output enumerator is null.")).EnumAudioEndpoints(0, 1, out owner._collection), "enumerate active render endpoints");
                 cancellationToken.ThrowIfCancellationRequested();
                 return owner;
             }
@@ -346,7 +387,7 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         public uint GetCount()
         {
             RequireThread(_threadId); ObjectDisposedException.ThrowIf(_disposed, this);
-            ExclusivePcmOutput.RequireSOk((_collection ?? throw new InvalidOperationException("No output collection.")).GetCount(out uint count), "count active render endpoints");
+            ExactPcmOutput.RequireSOk((_collection ?? throw new InvalidOperationException("No output collection.")).GetCount(out uint count), "count active render endpoints");
             return count;
         }
         public IAudioOutputCatalogEndpoint GetEndpoint(uint index)
@@ -359,9 +400,9 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
             RequireThread(_threadId);
             if (_disposed) { if (_cleanupFailure is not null) throw _cleanupFailure; return; }
             _disposed = true; var errors = new List<Exception>();
-            if (_collection is not null) ExclusivePcmOutput.Attempt(() => { Marshal.ReleaseComObject(_collection); _collection = null; }, errors);
-            if (_enumerator is not null) ExclusivePcmOutput.Attempt(() => { Marshal.ReleaseComObject(_enumerator); _enumerator = null; }, errors);
-            if (_initialized) ExclusivePcmOutput.Attempt(() => { CoUninitialize(); _initialized = false; }, errors);
+            if (_collection is not null) ExactPcmOutput.Attempt(() => { Marshal.ReleaseComObject(_collection); _collection = null; }, errors);
+            if (_enumerator is not null) ExactPcmOutput.Attempt(() => { Marshal.ReleaseComObject(_enumerator); _enumerator = null; }, errors);
+            if (_initialized) ExactPcmOutput.Attempt(() => { CoUninitialize(); _initialized = false; }, errors);
             if (errors.Count != 0) { _cleanupFailure = new AggregateException("Output catalog COM release is unconfirmed.", errors); throw _cleanupFailure; }
         }
     }
@@ -378,7 +419,7 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
         internal static OutputEndpoint Open(IMMDeviceCollection collection, uint index)
         {
             var owner = new OutputEndpoint();
-            try { ExclusivePcmOutput.RequireSOk(collection.Item(index, out owner._device), "read active output endpoint"); return owner; }
+            try { ExactPcmOutput.RequireSOk(collection.Item(index, out owner._device), "read active output endpoint"); return owner; }
             catch (Exception failure)
             {
                 try { owner.Dispose(); }
@@ -391,7 +432,7 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
             RequireThread(_threadId); ObjectDisposedException.ThrowIf(_disposed, this);
             if (_idRead) throw new InvalidOperationException("Endpoint ID is read once per enumeration owner.");
             _idRead = true;
-            ExclusivePcmOutput.RequireSOk((_device ?? throw new InvalidOperationException("No output endpoint.")).GetId(out _id), "read selected output endpoint ID");
+            ExactPcmOutput.RequireSOk((_device ?? throw new InvalidOperationException("No output endpoint.")).GetId(out _id), "read selected output endpoint ID");
             return ReadBoundedOutputString(_id, AudioOutputEndpoint.MaximumEndpointIdCharacters);
         }
         public AudioOutputName ReadName()
@@ -399,10 +440,10 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
             RequireThread(_threadId); ObjectDisposedException.ThrowIf(_disposed, this);
             if (_nameRead) throw new InvalidOperationException("Endpoint name is read once per enumeration owner.");
             _nameRead = true;
-            ExclusivePcmOutput.RequireSOk((_device ?? throw new InvalidOperationException("No output endpoint.")).OpenPropertyStore(0, out _properties), "open read-only output properties");
+            ExactPcmOutput.RequireSOk((_device ?? throw new InvalidOperationException("No output endpoint.")).OpenPropertyStore(0, out _properties), "open read-only output properties");
             var key = new OutputPropertyKey { FormatId = new("A45C254E-DF1C-4EFD-8020-67D146A850E0"), PropertyId = 14 };
             _name = default; _clearName = true;
-            ExclusivePcmOutput.RequireSOk((_properties ?? throw new InvalidOperationException("No output property store.")).GetValue(ref key, out _name), "read output friendly name");
+            ExactPcmOutput.RequireSOk((_properties ?? throw new InvalidOperationException("No output property store.")).GetValue(ref key, out _name), "read output friendly name");
             string? value = _name.Type == 31 ? ReadBoundedOutputString(_name.Value.Pointer, AudioOutputEndpoint.MaximumNameCharacters) : null;
             return AudioOutputName.FromVariant(_name.Type, value);
         }
@@ -411,12 +452,12 @@ internal sealed class WindowsExclusivePcmDevice : IExclusivePcmDevice
             RequireThread(_threadId);
             if (_disposed) { if (_cleanupFailure is not null) throw _cleanupFailure; return; }
             _disposed = true; var errors = new List<Exception>();
-            if (_clearName) ExclusivePcmOutput.Attempt(() => {
-                ExclusivePcmOutput.RequireSOk(PropVariantClear(ref _name), "clear output friendly-name value"); _clearName = false;
+            if (_clearName) ExactPcmOutput.Attempt(() => {
+                ExactPcmOutput.RequireSOk(PropVariantClear(ref _name), "clear output friendly-name value"); _clearName = false;
             }, errors);
-            if (_id != IntPtr.Zero) ExclusivePcmOutput.Attempt(() => { Marshal.FreeCoTaskMem(_id); _id = IntPtr.Zero; }, errors);
-            if (_properties is not null) ExclusivePcmOutput.Attempt(() => { Marshal.ReleaseComObject(_properties); _properties = null; }, errors);
-            if (_device is not null) ExclusivePcmOutput.Attempt(() => { Marshal.ReleaseComObject(_device); _device = null; }, errors);
+            if (_id != IntPtr.Zero) ExactPcmOutput.Attempt(() => { Marshal.FreeCoTaskMem(_id); _id = IntPtr.Zero; }, errors);
+            if (_properties is not null) ExactPcmOutput.Attempt(() => { Marshal.ReleaseComObject(_properties); _properties = null; }, errors);
+            if (_device is not null) ExactPcmOutput.Attempt(() => { Marshal.ReleaseComObject(_device); _device = null; }, errors);
             if (errors.Count != 0) { _cleanupFailure = new AggregateException("Output endpoint metadata release is unconfirmed.", errors); throw _cleanupFailure; }
         }
     }

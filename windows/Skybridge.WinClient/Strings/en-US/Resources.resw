@@ -1999,7 +1999,8 @@
   <data name="AudioReceiveNoOutputs" xml:space="preserve"><value>No active audio outputs were found. Connect an output and refresh.</value></data>
   <data name="AudioReceiveOutputReadFailed" xml:space="preserve"><value>Audio outputs could not be read. Check the output device and try again.</value></data>
   <data name="AudioReceiveApprovalTitle" xml:space="preserve"><value>Allow this device to play audio?</value></data>
-  <data name="AudioReceiveApprovalDetail" xml:space="preserve"><value>This approval applies only to this request and output. Playback starts only if the original capture format is supported.</value></data>
+  <data name="AudioReceiveApprovalDetail" xml:space="preserve"><value>Exclusive PCM. Approve only this request and output. Playback stops if the exact format is unsupported.</value></data>
+  <data name="AudioReceiveSystemDetail" xml:space="preserve"><value>System PCM. Approve only this request and output. Windows may mix or process the audio. Playback buffers about one second first.</value></data>
   <data name="AudioReceiveAllowOnce" xml:space="preserve"><value>Allow once</value></data>
   <data name="AudioReceiveDecline" xml:space="preserve"><value>Decline</value></data>
   <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>Local network for reception</value></data>

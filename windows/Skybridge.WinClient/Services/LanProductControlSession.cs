@@ -262,7 +262,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         {
             if (originalFile && _localIdentity.FileTransferPort is null or 0)
                 throw new InvalidOperationException("Original-file reception requires its actual authenticated listener port.");
-            _audio.SetConsumerAdvertisement(capture || originalFile);
+            _audio.SetConsumerAdvertisement(capture || originalFile, systemPcm: capture);
             _captureReceiverEnabled = capture; _originalFileReceiverEnabled = originalFile;
             _flacFileReceiverEnabled = fileSupport == Audio.AudioOriginalFileReceiveSupport.WaveAndFlac;
         }
@@ -290,8 +290,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         }, cancellationToken).ConfigureAwait(false);
     }
     private string[] CurrentCapabilities() => (_localIdentity.Capabilities ?? [])
-        .Where(value => value != CaptureReceiveCapability && value != OriginalFileReceiveCapability && value != FlacFileReceiveCapability)
-        .Concat(_captureReceiverEnabled ? [CaptureReceiveCapability] : Array.Empty<string>())
+        .Where(value => value != CaptureReceiveCapability && value != Audio.AudioStreamingWire.SystemPcmReceiveCapability && value != OriginalFileReceiveCapability && value != FlacFileReceiveCapability)
+        .Concat(_captureReceiverEnabled ? [CaptureReceiveCapability, Audio.AudioStreamingWire.SystemPcmReceiveCapability] : Array.Empty<string>())
         .Concat(_originalFileReceiverEnabled ? [OriginalFileReceiveCapability] : Array.Empty<string>())
         .Concat(_flacFileReceiverEnabled ? [FlacFileReceiveCapability] : Array.Empty<string>()).ToArray();
 
@@ -320,7 +320,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(requireEffectAuthorization);
         ArgumentNullException.ThrowIfNull(message);
         if (message.Body is not (Audio.AudioStreamingBody.Accept or Audio.AudioStreamingBody.Credit or
-            Audio.AudioStreamingBody.ContentVerified or Audio.AudioStreamingBody.OutputReady or Audio.AudioStreamingBody.PlaybackComplete))
+            Audio.AudioStreamingBody.ContentVerified or Audio.AudioStreamingBody.OutputReady or Audio.AudioStreamingBody.SystemOutputReady or Audio.AudioStreamingBody.PlaybackComplete))
             throw new InvalidDataException("This interface accepts only authorized audio receiver replies.");
         return SendAudioAsync(inbox, message, requireEffectAuthorization, cancellationToken);
     }
@@ -349,6 +349,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                     return send.Admit<ReadOnlyMemory<byte>>(() =>
                     {
                         requireEffectAuthorization?.Invoke();
+                        _audio.AdmitReply(inbox, message.Body);
                         return ProductControlTrafficPadding.Wrap(
                             WebRtcControlChannelCodec.EncryptAppleLegacyAppPayload(plaintext, _appKeys));
                     });

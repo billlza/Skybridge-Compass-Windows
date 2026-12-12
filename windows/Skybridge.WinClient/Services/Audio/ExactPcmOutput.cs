@@ -1,11 +1,11 @@
 namespace Skybridge.WinClient.Services.Audio;
 
-internal interface IExclusivePcmDevice : IDisposable
+internal interface IExactPcmDevice : IDisposable
 {
-    IExclusivePcmClient Activate();
+    IExactPcmClient Activate(AudioPcmMode mode);
 }
 
-internal interface IExclusivePcmClient : IDisposable
+internal interface IExactPcmClient : IDisposable
 {
     int IsExactFormatSupported(ExactPcmFormat format);
     int Initialize(ExactPcmFormat format, long bufferDuration100Nanoseconds);
@@ -22,28 +22,28 @@ internal interface IExclusivePcmClient : IDisposable
 
 // A failed open cannot lose the native owners whose release was not confirmed.
 // Retain this exception/owner on the original worker; it never authorizes a retry.
-internal sealed class ExclusivePcmOpenCleanupException(IEnumerable<Exception> errors,
-    IExclusivePcmDevice device, IExclusivePcmClient? client)
+internal sealed class ExactPcmOpenCleanupException(IEnumerable<Exception> errors,
+    IExactPcmDevice device, IExactPcmClient? client)
     : AggregateException("Output open failed and native release is unconfirmed.", errors)
 {
-    internal IExclusivePcmDevice RetainedDevice { get; } = device;
-    internal IExclusivePcmClient? RetainedClient { get; } = client;
+    internal IExactPcmDevice RetainedDevice { get; } = device;
+    internal IExactPcmClient? RetainedClient { get; } = client;
 }
 
-internal enum ExclusivePcmOutputState { Initialized, Primed, Running, InputEnded, EndpointDrained, Stopped, Faulted, Disposed, CleanupFailed, Completed }
+internal enum ExactPcmOutputState { Initialized, Primed, Running, InputEnded, EndpointDrained, Stopped, Faulted, Disposed, CleanupFailed, Completed }
 
 // Clock positions are device-defined units. No extrapolation or source-frame mapping is implied.
-internal readonly record struct ExclusivePcmProgress(ulong SubmittedSourceFrames, ulong RetiredSourceFrames,
+internal readonly record struct ExactPcmProgress(ulong SubmittedSourceFrames, ulong RetiredSourceFrames,
     uint QueuedFrames, ulong DevicePosition, ulong DeviceFrequency);
-internal sealed record ExclusivePcmEndpointDrain(ulong SourceFrames, ulong DevicePosition, ulong DeviceFrequency);
+internal sealed record ExactPcmEndpointDrain(ulong SourceFrames, ulong DevicePosition, ulong DeviceFrequency);
 
 // Driver-reported tail rendering boundary, NOT an independent DAC/sample-continuity proof.
 // A null tail is meaningful only for a source with no submitted frames.
-internal sealed record ExclusivePcmTailObservation(long ReportedLatency100Nanoseconds,
+internal sealed record ExactPcmTailObservation(long ReportedLatency100Nanoseconds,
     ulong AnchorDevicePosition, ulong FinalDevicePosition, ulong DeviceFrequency, TimeSpan HostElapsed);
-internal sealed record ExclusivePcmPlaybackReceipt(ulong SourceFrames, ExclusivePcmTailObservation? Tail);
+internal sealed record ExactPcmPlaybackReceipt(ulong SourceFrames, ExactPcmTailObservation? Tail);
 
-internal interface IExclusivePcmPacketPort
+internal interface IExactPcmPacketPort
 {
     IntPtr Acquire(uint frames);
     void Copy(byte[] bytes, int offset, IntPtr destination, int count);
@@ -52,9 +52,9 @@ internal interface IExclusivePcmPacketPort
 
 // Non-event WASAPI permits ReleaseBuffer(0) to discard a packet before submission.
 // Once a ReleaseBuffer call was attempted, ownership is uncertain on error: never retry it.
-internal static class ExclusivePcmPacketWriter
+internal static class ExactPcmPacketWriter
 {
-    internal static void Write(IExclusivePcmPacketPort port, byte[] bytes, int offset, int count, uint frames)
+    internal static void Write(IExactPcmPacketPort port, byte[] bytes, int offset, int count, uint frames)
     {
         var destination = port.Acquire(frames);
         bool releaseAttempted = false;
@@ -77,27 +77,27 @@ internal static class ExclusivePcmPacketWriter
     }
 }
 
-internal static class ExclusivePcmPacketBounds
+internal static class ExactPcmPacketBounds
 {
     public static void Validate(int arrayLength, int offset, int count, uint frames, uint capacity, ushort bytesPerFrame)
     {
         if (frames == 0 || frames > capacity || bytesPerFrame == 0 ||
-            (long)frames * bytesPerFrame != count || count > ExclusivePcmOutput.MaximumPeriodBytes ||
+            (long)frames * bytesPerFrame != count || count > ExactPcmOutput.MaximumPeriodBytes ||
             offset < 0 || count <= 0 || offset > arrayLength - count)
             throw new ArgumentException("PCM packet must contain whole frames within the initialized native buffer.");
     }
 }
 
-// Synchronous, thread-confined owner for non-event exclusive output. No network I/O,
-// resampling, padding, implicit retries or shared-mode fallback. EndpointDrained means
+// Synchronous, thread-confined owner for one fixed non-event output mode. No network I/O,
+// sample conversion, padding, implicit retries or mode fallback. EndpointDrained means
 // WASAPI reported an empty endpoint queue; it is NOT playbackComplete or a DAC proof.
-internal sealed class ExclusivePcmOutput : IDisposable
+internal sealed class ExactPcmOutput : IDisposable
 {
     internal const int MaximumPeriodBytes = 1024 * 1024;
     internal const int MaximumClockReadAttempts = 3;
     private readonly int _threadId = Environment.CurrentManagedThreadId;
-    private readonly IExclusivePcmDevice _device;
-    private readonly IExclusivePcmClient _client;
+    private readonly IExactPcmDevice _device;
+    private readonly IExactPcmClient _client;
     private readonly TimeProvider _time;
     private readonly TimeSpan _pollInterval;
     private bool _startAttempted, _inputEnded, _disposed, _hasClock;
@@ -109,9 +109,9 @@ internal sealed class ExclusivePcmOutput : IDisposable
     public int BufferBytes { get; }
     public ulong SubmittedFrames { get; private set; }
     public long ReportedLatency100Nanoseconds { get; }
-    public ExclusivePcmOutputState State { get; private set; } = ExclusivePcmOutputState.Initialized;
+    public ExactPcmOutputState State { get; private set; } = ExactPcmOutputState.Initialized;
 
-    private ExclusivePcmOutput(IExclusivePcmDevice device, IExclusivePcmClient client,
+    private ExactPcmOutput(IExactPcmDevice device, IExactPcmClient client,
         ExactPcmFormat format, uint bufferFrames, long latency100Nanoseconds, TimeProvider time)
     {
         _device = device; _client = client; _time = time;
@@ -121,17 +121,19 @@ internal sealed class ExclusivePcmOutput : IDisposable
     }
 
     // Takes ownership even on failure. This mode has no event-alignment recovery or mode fallback.
-    public static ExclusivePcmOutput Open(IExclusivePcmDevice device, ExactPcmFormat format, uint bufferFrames, TimeProvider? time = null)
+    public static ExactPcmOutput Open(IExactPcmDevice device, ExactPcmFormat format, uint bufferFrames, TimeProvider? time = null,
+        AudioPcmMode mode = AudioPcmMode.Strict)
     {
         ArgumentNullException.ThrowIfNull(device);
-        IExclusivePcmClient? client = null;
+        IExactPcmClient? client = null;
         try
         {
             ArgumentNullException.ThrowIfNull(format);
             var duration = PeriodForFrames(format, bufferFrames);
-            client = device.Activate();
-            RequireSOk(client.IsExactFormatSupported(format), "accept the exact exclusive PCM format");
-            RequireSOk(client.Initialize(format, duration), "initialize non-event exclusive PCM output");
+            if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+            client = device.Activate(mode);
+            RequireSOk(client.IsExactFormatSupported(format), "accept the selected PCM format");
+            RequireSOk(client.Initialize(format, duration), "initialize non-event PCM output");
             var frames = client.GetBufferFrames(); CheckedBufferBytes(format, frames);
             // Successful WASAPI initialization guarantees at least the requested
             // capacity. A smaller buffer cannot uphold the admitted pacing budget.
@@ -147,7 +149,7 @@ internal sealed class ExclusivePcmOutput : IDisposable
         {
             var errors = new List<Exception> { failure };
             Attempt(() => client?.Dispose(), errors); Attempt(device.Dispose, errors);
-            if (errors.Count > 1) throw new ExclusivePcmOpenCleanupException(errors, device, client);
+            if (errors.Count > 1) throw new ExactPcmOpenCleanupException(errors, device, client);
             throw;
         }
     }
@@ -157,11 +159,11 @@ internal sealed class ExclusivePcmOutput : IDisposable
         RequireOpenThread();
         try
         {
-            if (_inputEnded || State is not (ExclusivePcmOutputState.Initialized or ExclusivePcmOutputState.Primed or ExclusivePcmOutputState.Running))
+            if (_inputEnded || State is not (ExactPcmOutputState.Initialized or ExactPcmOutputState.Primed or ExactPcmOutputState.Running))
                 throw new InvalidOperationException("Output input is not open.");
             ArgumentNullException.ThrowIfNull(bytes);
             uint frames = count > 0 ? checked((uint)(count / Format.BytesPerFrame)) : 0;
-            ExclusivePcmPacketBounds.Validate(bytes.Length, offset, count, frames, BufferFrames, Format.BytesPerFrame);
+            ExactPcmPacketBounds.Validate(bytes.Length, offset, count, frames, BufferFrames, Format.BytesPerFrame);
             var queued = ReadQueuedFrames();
             // Check the same padding observation used for admission. A prior caller
             // observation cannot authorize filling an already observed playback gap.
@@ -171,7 +173,7 @@ internal sealed class ExclusivePcmOutput : IDisposable
             var nextCount = checked(SubmittedFrames + frames);
             _client.Submit(bytes, offset, count, frames);
             SubmittedFrames = nextCount; // Only a successful ReleaseBuffer advances accepted source count.
-            if (!_startAttempted) State = ExclusivePcmOutputState.Primed;
+            if (!_startAttempted) State = ExactPcmOutputState.Primed;
         }
         catch (Exception failure) { Fail(failure); throw; }
     }
@@ -181,12 +183,12 @@ internal sealed class ExclusivePcmOutput : IDisposable
         RequireOpenThread();
         try
         {
-            if (_startAttempted || SubmittedFrames == 0 || State is not (ExclusivePcmOutputState.Primed or ExclusivePcmOutputState.InputEnded))
+            if (_startAttempted || SubmittedFrames == 0 || State is not (ExactPcmOutputState.Primed or ExactPcmOutputState.InputEnded))
                 throw new InvalidOperationException("Prime source frames once before starting output.");
             var clock = ReadClock();
             if (clock.Position != 0) throw new InvalidDataException("A new output stream has a nonzero initial device position.");
             _startAttempted = true; _client.Start();
-            State = _inputEnded ? ExclusivePcmOutputState.InputEnded : ExclusivePcmOutputState.Running;
+            State = _inputEnded ? ExactPcmOutputState.InputEnded : ExactPcmOutputState.Running;
         }
         catch (Exception failure) { Fail(failure); throw; }
     }
@@ -197,7 +199,7 @@ internal sealed class ExclusivePcmOutput : IDisposable
         RequireOpenThread();
         try
         {
-            if (State != ExclusivePcmOutputState.Running || _inputEnded) throw new InvalidOperationException("Wait for writable space only while receiving input.");
+            if (State != ExactPcmOutputState.Running || _inputEnded) throw new InvalidOperationException("Wait for writable space only while receiving input.");
             ValidateTimeout(timeout); var started = _time.GetTimestamp();
             while (true)
             {
@@ -211,12 +213,12 @@ internal sealed class ExclusivePcmOutput : IDisposable
         catch (Exception failure) { Fail(failure); throw; }
     }
 
-    public ExclusivePcmProgress ObserveProgress()
+    public ExactPcmProgress ObserveProgress()
     {
         RequireOpenThread();
         try
         {
-            if (State is ExclusivePcmOutputState.Stopped or ExclusivePcmOutputState.Faulted)
+            if (State is ExactPcmOutputState.Stopped or ExactPcmOutputState.Faulted)
                 throw new InvalidOperationException("Output observation requires its active native owner.");
             return ReadProgress();
         }
@@ -230,7 +232,7 @@ internal sealed class ExclusivePcmOutput : IDisposable
         RequireOpenThread();
         try
         {
-            if (State is ExclusivePcmOutputState.Stopped or ExclusivePcmOutputState.Faulted)
+            if (State is ExactPcmOutputState.Stopped or ExactPcmOutputState.Faulted)
                 throw new InvalidOperationException("Output pacing requires a prepared or running owner.");
             cancellationToken.ThrowIfCancellationRequested();
             _client.WaitForProgress(TimeSpan.FromMilliseconds(1), cancellationToken);
@@ -244,10 +246,10 @@ internal sealed class ExclusivePcmOutput : IDisposable
         RequireOpenThread();
         try
         {
-            if (_inputEnded || State is not (ExclusivePcmOutputState.Initialized or ExclusivePcmOutputState.Primed or ExclusivePcmOutputState.Running)
+            if (_inputEnded || State is not (ExactPcmOutputState.Initialized or ExactPcmOutputState.Primed or ExactPcmOutputState.Running)
                 || expectedSourceFrames != SubmittedFrames)
                 throw new InvalidOperationException("Finish requires the exact submitted source extent and an open input.");
-            _inputEnded = true; State = ExclusivePcmOutputState.InputEnded;
+            _inputEnded = true; State = ExactPcmOutputState.InputEnded;
         }
         catch (Exception failure) { Fail(failure); throw; }
     }
@@ -255,12 +257,12 @@ internal sealed class ExclusivePcmOutput : IDisposable
     // EOF and endpoint consumption are distinct from Stop. Keep the stream alive after this
     // receipt: a higher layer still needs a verified source/device timeline before announcing
     // playbackComplete or choosing when to stop downstream hardware buffers.
-    public ExclusivePcmEndpointDrain WaitForEndpointDrain(TimeSpan timeout, CancellationToken cancellationToken)
+    public ExactPcmEndpointDrain WaitForEndpointDrain(TimeSpan timeout, CancellationToken cancellationToken)
     {
         RequireOpenThread();
         try
         {
-            if (State != ExclusivePcmOutputState.InputEnded || !_inputEnded || (!_startAttempted && SubmittedFrames != 0))
+            if (State != ExactPcmOutputState.InputEnded || !_inputEnded || (!_startAttempted && SubmittedFrames != 0))
                 throw new InvalidOperationException("Endpoint drain requires sealed input and a started nonempty stream.");
             ValidateTimeout(timeout); var started = _time.GetTimestamp();
             while (true)
@@ -270,7 +272,7 @@ internal sealed class ExclusivePcmOutput : IDisposable
                 CheckDeadline(started, timeout, cancellationToken);
                 if (progress.QueuedFrames == 0)
                 {
-                    State = ExclusivePcmOutputState.EndpointDrained;
+                    State = ExactPcmOutputState.EndpointDrained;
                     return new(SubmittedFrames, progress.DevicePosition, progress.DeviceFrequency);
                 }
                 WaitNext(started, timeout, cancellationToken);
@@ -286,18 +288,18 @@ internal sealed class ExclusivePcmOutput : IDisposable
     // frame -> device-position equivalence is assumed, even following an earlier gap.
     // Higher layers must retain any already detected underrun as failure. This only
     // settles the tail, and returns after Stop and resource cleanup actually succeed.
-    public ExclusivePcmPlaybackReceipt CompleteAfterDeviceTail(TimeSpan timeout,
+    public ExactPcmPlaybackReceipt CompleteAfterDeviceTail(TimeSpan timeout,
         CancellationToken cancellationToken, Action requireEffectAuthorization)
     {
         RequireOpenThread(); ArgumentNullException.ThrowIfNull(requireEffectAuthorization);
         try
         {
-            if (!_inputEnded || State is not (ExclusivePcmOutputState.InputEnded or ExclusivePcmOutputState.EndpointDrained) ||
+            if (!_inputEnded || State is not (ExactPcmOutputState.InputEnded or ExactPcmOutputState.EndpointDrained) ||
                 (!_startAttempted && SubmittedFrames != 0))
                 throw new InvalidOperationException("Tail completion requires sealed source input on its running output owner.");
             ValidateTimeout(timeout); var started = _time.GetTimestamp();
-            ExclusivePcmTailObservation? tail = null;
-            ExclusivePcmProgress? anchor = null;
+            ExactPcmTailObservation? tail = null;
+            ExactPcmProgress? anchor = null;
             long anchorHost = 0;
             while (true)
             {
@@ -340,13 +342,13 @@ internal sealed class ExclusivePcmOutput : IDisposable
             Dispose();
             CheckDeadline(started, timeout, cancellationToken); requireEffectAuthorization();
             CheckDeadline(started, timeout, cancellationToken);
-            State = ExclusivePcmOutputState.Completed;
+            State = ExactPcmOutputState.Completed;
             return new(SubmittedFrames, tail);
         }
         catch (Exception failure) { Fail(failure); throw; }
     }
 
-    private ExclusivePcmProgress ReadProgress()
+    private ExactPcmProgress ReadProgress()
     {
         var queued = ReadQueuedFrames(); var clock = ReadClock();
         return new(SubmittedFrames, _retiredFrames, queued, clock.Position, clock.Frequency);
@@ -392,14 +394,14 @@ internal sealed class ExclusivePcmOutput : IDisposable
     public void Stop()
     {
         RequireThread(); if (CleanupFailure is not null) throw CleanupFailure;
-        if (_disposed || State is ExclusivePcmOutputState.Stopped or ExclusivePcmOutputState.Disposed) return;
+        if (_disposed || State is ExactPcmOutputState.Stopped or ExactPcmOutputState.Disposed) return;
         try
         {
             if (_startAttempted) _client.Stop();
             _startAttempted = false;
-            if (State != ExclusivePcmOutputState.Faulted) State = ExclusivePcmOutputState.Stopped;
+            if (State != ExactPcmOutputState.Faulted) State = ExactPcmOutputState.Stopped;
         }
-        catch { State = ExclusivePcmOutputState.Faulted; throw; }
+        catch { State = ExactPcmOutputState.Faulted; throw; }
     }
 
     public void Dispose()
@@ -411,16 +413,16 @@ internal sealed class ExclusivePcmOutput : IDisposable
         Attempt(_client.Dispose, errors); Attempt(_device.Dispose, errors);
         if (errors.Count != 0)
         {
-            State = ExclusivePcmOutputState.CleanupFailed;
+            State = ExactPcmOutputState.CleanupFailed;
             CleanupFailure = new AggregateException("Output cleanup failed; release is unconfirmed.", errors); throw CleanupFailure;
         }
-        _startAttempted = false; State = ExclusivePcmOutputState.Disposed;
+        _startAttempted = false; State = ExactPcmOutputState.Disposed;
     }
     private void Fail(Exception failure)
     {
         try { Dispose(); }
         catch (Exception cleanup) { throw new AggregateException("Output failed and release is unconfirmed.", failure, cleanup); }
-        State = ExclusivePcmOutputState.Faulted;
+        State = ExactPcmOutputState.Faulted;
     }
     private void RequireThread()
     { if (Environment.CurrentManagedThreadId != _threadId) throw new InvalidOperationException("Use and release output on its owning worker thread."); }
@@ -444,7 +446,7 @@ internal sealed class ExclusivePcmOutput : IDisposable
     // IAudioClient::Stop explicitly returns S_FALSE when already stopped, including after
     // a Start failure. This exception does not apply to format acceptance or clock precision.
     internal static void RequireStopped(int result)
-    { if (result is not (0 or 1)) throw new IOException($"Unable to stop exclusive output (HRESULT 0x{result:X8})."); }
+    { if (result is not (0 or 1)) throw new IOException($"Unable to stop PCM output (HRESULT 0x{result:X8})."); }
     internal static void RequireSuccess(int result, string operation)
     { if (result < 0) throw new IOException($"Unable to {operation} (HRESULT 0x{result:X8})."); }
     internal static void Attempt(Action cleanup, ICollection<Exception> errors)

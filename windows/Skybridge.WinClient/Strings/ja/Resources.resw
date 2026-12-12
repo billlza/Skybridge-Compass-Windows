@@ -1955,7 +1955,8 @@
   <data name="AudioReceiveNoOutputs" xml:space="preserve"><value>使用可能なオーディオ出力がありません。出力を接続して更新してください。</value></data>
   <data name="AudioReceiveOutputReadFailed" xml:space="preserve"><value>オーディオ出力を読み取れませんでした。デバイスを確認して再試行してください。</value></data>
   <data name="AudioReceiveApprovalTitle" xml:space="preserve"><value>このデバイスの音声再生を許可しますか？</value></data>
-  <data name="AudioReceiveApprovalDetail" xml:space="preserve"><value>このリクエストと出力にのみ許可します。元のキャプチャ形式に対応している場合にだけ再生を開始します。</value></data>
+  <data name="AudioReceiveApprovalDetail" xml:space="preserve"><value>排他 PCM。今回のリクエストと選択した出力のみを許可します。元の形式を再生できない場合は停止します。</value></data>
+  <data name="AudioReceiveSystemDetail" xml:space="preserve"><value>システム PCM。今回のリクエストと選択した出力のみを許可します。Windows が音声をミックスまたは処理する場合があります。再生前に約 1 秒間バッファします。</value></data>
   <data name="AudioReceiveAllowOnce" xml:space="preserve"><value>今回のみ許可</value></data>
   <data name="AudioReceiveDecline" xml:space="preserve"><value>拒否</value></data>
   <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>受信用ローカルネットワーク</value></data>

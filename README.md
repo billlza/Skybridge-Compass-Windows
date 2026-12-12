@@ -14,6 +14,15 @@ Sign in and start file or audio reception on the intended adapter. On the discov
 
 The code contains the current IPv4 address, MAIN port, public device information and signer fingerprint. It grants no trust or account access. The sheet does not start reception. After an adapter, account or listener change, select the receiver again and refresh. An already copied address may become unreachable.
 
+## Receive captured audio
+
+In discovery, expand **Audio reception**, choose the adapter and playback device, and enable reception. Connect the signed-in sender on the same account. Verify the sender, playback mode and output in the approval prompt for each stream. Disable reception before switching outputs.
+
+- **System PCM** accepts Float32 capture only when the selected Windows mix has the same sample rate and mono or stereo layout. The system can mix in other applications. The receiver buffers a second before playback. A verified shorter recording plays through its actual end.
+- **Strict PCM** and original files require exclusive output. An unavailable exact format stops playback. Changing modes requires a new request.
+
+The app does not change the Windows mix format or master volume. Completion means that the endpoint timeline reached the last source frame and the client released its resources. Physical output quality needs separate device testing.
+
 ## Desktop connections
 
 From Remote Desktop, choose the manual connection action.

@@ -97,6 +97,8 @@ internal static class AudioPlaybackApprovalTests
         await Throws<InvalidDataException>(() => Call(() => permission.RequireEffectCurrent(f.Inbox, f.Inbox.Source, Endpoint + "-other")));
         await Throws<InvalidDataException>(() => Call(() => permission.RequireEffectCurrent(f.Inbox,
             new AudioPlaybackSource.CapturedPcm(new(44100, 2, AudioStreamingEncoding.Float32, 32, 3)), Endpoint)));
+        await Throws<InvalidDataException>(() => Call(() => permission.RequireEffectCurrent(f.Inbox,
+            new AudioPlaybackSource.CapturedPcm(Format, AudioPcmMode.SystemMixer), Endpoint)));
         using var foreign = new AudioAccountMembershipTests.Inbox(f.Inbox.Binding);
         await Throws<InvalidDataException>(() => Call(() => permission.RequireCurrent(foreign, f.Inbox.Source, Endpoint)));
         Check(permission, f); permission.Revoke(); await Failure(AudioPlaybackApprovalFailure.Revoked, () => Call(() => Check(permission, f)));

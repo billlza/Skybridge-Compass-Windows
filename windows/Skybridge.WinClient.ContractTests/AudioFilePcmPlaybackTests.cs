@@ -236,7 +236,7 @@ internal static class AudioFilePcmPlaybackTests
         var run = rig.Run(cancellation.Token);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
-        await Until(() => rig.Output?.State is ExclusivePcmOutputState.Stopped or ExclusivePcmOutputState.Faulted);
+        await Until(() => rig.Output?.State is ExactPcmOutputState.Stopped or ExactPcmOutputState.Faulted);
         Require(!run.IsCompleted, "Canceled read was detached.");
         release.SetException(original);
         var failure = await Throws<AggregateException>(() => run);
@@ -261,7 +261,7 @@ internal static class AudioFilePcmPlaybackTests
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             cancellation.Cancel();
-            await Until(() => rig.Output?.State is ExclusivePcmOutputState.Stopped or ExclusivePcmOutputState.Faulted);
+            await Until(() => rig.Output?.State is ExactPcmOutputState.Stopped or ExactPcmOutputState.Faulted);
             Require(!run.IsCompleted, "Cancellation cleanup failure abandoned the pending read.");
         }
         finally { release.TrySetResult(new byte[4]); }
@@ -286,7 +286,7 @@ internal static class AudioFilePcmPlaybackTests
         finally { rig.Native.DisposeRelease.Set(); }
         var receipt = await run;
         Require(receipt.Tail is { } tail && tail.HostElapsed >= rig.Native.Latency, "Tail was shortened.");
-        Equal(1, rig.Device.DisposeCalls); Equal(ExclusivePcmOutputState.Completed, rig.Output!.State);
+        Equal(1, rig.Device.DisposeCalls); Equal(ExactPcmOutputState.Completed, rig.Output!.State);
     }
 
     private static async Task Underrun()
@@ -296,7 +296,7 @@ internal static class AudioFilePcmPlaybackTests
         var failure = await Throws<AudioFilePcmPlaybackException>(() => rig.Run());
         Equal(AudioStreamingStopReason.OutputLost, failure.Reason);
         Equal(480 * 4, rig.Native.Submissions.Sum(b => b.Length));
-        Require(rig.Output!.State != ExclusivePcmOutputState.Completed, "Underrun was hidden by a completion receipt.");
+        Require(rig.Output!.State != ExactPcmOutputState.Completed, "Underrun was hidden by a completion receipt.");
     }
 
     private static async Task RevokedDuringRead()
@@ -313,7 +313,7 @@ internal static class AudioFilePcmPlaybackTests
         var run = rig.Run();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Volatile.Write(ref revoked, 1);
-        await Until(() => rig.Output?.State == ExclusivePcmOutputState.Stopped);
+        await Until(() => rig.Output?.State == ExactPcmOutputState.Stopped);
         Require(!run.IsCompleted, "Revocation detached the read owner.");
         release.SetResult(new byte[4]);
         Require(ReferenceEquals(original, await Throws<InvalidOperationException>(() => run)), "Revocation failure was replaced.");
@@ -326,7 +326,7 @@ internal static class AudioFilePcmPlaybackTests
         rig.Native.DrainDuringSubmitAdmission = true;
         await Throws<IOException>(() => rig.Run());
         Equal(480 * 4, rig.Native.Submissions.Sum(b => b.Length));
-        Require(rig.Output!.State != ExclusivePcmOutputState.Completed, "Submission hid a fresh native empty-queue observation.");
+        Require(rig.Output!.State != ExactPcmOutputState.Completed, "Submission hid a fresh native empty-queue observation.");
     }
 
     private static async Task ProgressDeadline()
@@ -347,7 +347,7 @@ internal static class AudioFilePcmPlaybackTests
             rig.Clock.Advance(TimeSpan.FromSeconds(6));
             if (!deviceStall)
             {
-                await Until(() => rig.Output?.State == ExclusivePcmOutputState.Stopped);
+                await Until(() => rig.Output?.State == ExactPcmOutputState.Stopped);
                 Require(!run.IsCompleted, "Deadline abandoned the live read.");
                 release.SetResult(new byte[4]);
             }
@@ -386,12 +386,12 @@ internal static class AudioFilePcmPlaybackTests
         internal readonly Clock Clock = new();
         internal readonly Device Device;
         internal Native Native => Device.Client;
-        internal ExclusivePcmOutput? Output;
+        internal ExactPcmOutput? Output;
         internal int ReadCalls;
         internal Func<long, int, CancellationToken, Task<byte[]>> Read = null!;
         internal Action Authorization = () => { };
         internal Action? OnStarted;
-        internal Action<ExclusivePcmOutput>? BeforePlay;
+        internal Action<ExactPcmOutput>? BeforePlay;
         private Rig() { Device = new(Clock); }
         internal static async Task<Rig> Create(AudioStreamingPcmFormat format, byte[] pcm)
         {
@@ -403,10 +403,10 @@ internal static class AudioFilePcmPlaybackTests
             return rig;
         }
         internal Task<byte[]> ReadMemory(long offset, int count) => Task.FromResult(Wave.AsSpan(checked((int)offset), count).ToArray());
-        internal Task<ExclusivePcmPlaybackReceipt> Run(CancellationToken token = default, AudioOriginalFileArtifact? artifact = null) =>
+        internal Task<ExactPcmPlaybackReceipt> Run(CancellationToken token = default, AudioOriginalFileArtifact? artifact = null) =>
             Task.Factory.StartNew(() =>
             {
-                var output = ExclusivePcmOutput.Open(Device, OutputFormat, 480, Clock); Output = output;
+                var output = ExactPcmOutput.Open(Device, OutputFormat, 480, Clock); Output = output;
                 Exception? primary = null;
                 try
                 {
@@ -433,7 +433,7 @@ internal static class AudioFilePcmPlaybackTests
         public override long GetTimestamp() => Interlocked.Read(ref _ticks);
         internal void Advance(TimeSpan duration) => Interlocked.Add(ref _ticks, duration.Ticks);
     }
-    private sealed class Device : IExclusivePcmDevice
+    private sealed class Device : IExactPcmDevice
     {
         internal readonly Native Client;
         internal int OwnerThread, DisposeCalls;
@@ -444,10 +444,10 @@ internal static class AudioFilePcmPlaybackTests
             int thread = Environment.CurrentManagedThreadId, original = Interlocked.CompareExchange(ref OwnerThread, thread, 0);
             if (original != 0 && original != thread) { WrongThread = true; throw new InvalidOperationException("Native owner changed thread."); }
         }
-        public IExclusivePcmClient Activate() { Touch(); return Client; }
+        public IExactPcmClient Activate(AudioPcmMode mode) { Touch(); if (mode != AudioPcmMode.Strict) throw new InvalidOperationException("File playback left strict mode."); return Client; }
         public void Dispose() { Touch(); DisposeCalls++; }
     }
-    private sealed class Native(Device owner, Clock clock) : IExclusivePcmClient
+    private sealed class Native(Device owner, Clock clock) : IExactPcmClient
     {
         private ExactPcmFormat _format = null!;
         private uint _queued;

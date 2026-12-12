@@ -1955,7 +1955,8 @@
   <data name="AudioReceiveNoOutputs" xml:space="preserve"><value>未找到可用的音频输出，请连接输出设备后刷新。</value></data>
   <data name="AudioReceiveOutputReadFailed" xml:space="preserve"><value>无法读取音频输出列表，请检查设备后重试。</value></data>
   <data name="AudioReceiveApprovalTitle" xml:space="preserve"><value>允许这台设备播放音频？</value></data>
-  <data name="AudioReceiveApprovalDetail" xml:space="preserve"><value>仅批准本次请求及所选输出。只有输出设备支持原始捕获格式时，才会开始播放。</value></data>
+  <data name="AudioReceiveApprovalDetail" xml:space="preserve"><value>独占 PCM。仅授权本次请求和所选输出。若设备不能按原格式播放，将停止。</value></data>
+  <data name="AudioReceiveSystemDetail" xml:space="preserve"><value>系统 PCM。仅授权本次请求和所选输出。Windows 可能混音或处理声音。播放前将缓冲约一秒。</value></data>
   <data name="AudioReceiveAllowOnce" xml:space="preserve"><value>仅允许本次</value></data>
   <data name="AudioReceiveDecline" xml:space="preserve"><value>拒绝</value></data>
   <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>接收连接使用的本地网络</value></data>

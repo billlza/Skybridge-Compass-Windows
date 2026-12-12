@@ -34,6 +34,20 @@ internal sealed record ExactPcmFormat
         BytesPerSecond = checked(sampleRate * BytesPerFrame);
     }
 
+    public void RequireSystemLayout()
+    {
+        if (!FloatingPoint || ContainerBits != 32 ||
+            !((Channels == 1 && ChannelMask is 0 or 4) || (Channels == 2 && ChannelMask is 0 or 3)))
+            throw new InvalidDataException("System PCM requires Float32 mono or stereo with known channel order.");
+    }
+
+    public void RequireSystemMix(ReadOnlySpan<byte> mix)
+    {
+        RequireSystemLayout();
+        if (!mix.SequenceEqual(ToWaveFormatExtensible()))
+            throw new InvalidDataException("System mix representation, sample rate or channel order differs from the source.");
+    }
+
     // WAVEFORMATEXTENSIBLE uses little-endian PCM; valid integer bits are left-aligned.
     // 8-bit integer PCM is unsigned. The renderer does not repack, scale, or convert samples.
     public byte[] ToWaveFormatExtensible()

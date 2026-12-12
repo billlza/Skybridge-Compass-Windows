@@ -11,7 +11,7 @@ internal abstract class AudioPreparedOriginalFile
     internal AudioStreamingPcmFormat Format { get; }
     internal long FrameCount { get; }
     private AudioPreparedOriginalFile(AudioStreamingPcmFormat format, long frames) { Format = format; FrameCount = frames; }
-    internal abstract ExclusivePcmPlaybackReceipt Play(ExclusivePcmOutput output, Action requireAuthorization,
+    internal abstract ExactPcmPlaybackReceipt Play(ExactPcmOutput output, Action requireAuthorization,
         CancellationToken token, TimeProvider time, Action onStarted);
 
     internal static Task<AudioPreparedOriginalFile> PrepareAsync(AudioOriginalFileArtifact artifact,
@@ -63,14 +63,14 @@ internal abstract class AudioPreparedOriginalFile
     private sealed class Wave(AudioOriginalFileArtifact artifact, AudioWavePcmMetadata metadata)
         : AudioPreparedOriginalFile(metadata.Format, metadata.FrameCount)
     {
-        internal override ExclusivePcmPlaybackReceipt Play(ExclusivePcmOutput output, Action requireAuthorization,
+        internal override ExactPcmPlaybackReceipt Play(ExactPcmOutput output, Action requireAuthorization,
             CancellationToken token, TimeProvider time, Action onStarted) =>
             AudioFilePcmPlayback.Play(artifact, metadata, output, requireAuthorization, token, time, onStarted);
     }
     private sealed class Flac(AudioOriginalFileArtifact artifact, AudioFlacMetadata metadata, AudioFlacDecodeReceipt receipt)
         : AudioPreparedOriginalFile(metadata.DecodedFormat, checked((long)receipt.SourceFrames))
     {
-        internal override ExclusivePcmPlaybackReceipt Play(ExclusivePcmOutput output, Action requireAuthorization,
+        internal override ExactPcmPlaybackReceipt Play(ExactPcmOutput output, Action requireAuthorization,
             CancellationToken token, TimeProvider time, Action onStarted) =>
             AudioFilePcmPlayback.PlaySource(Format, FrameCount,
                 cancellation =>

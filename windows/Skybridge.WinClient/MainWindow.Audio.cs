@@ -170,7 +170,7 @@ public sealed partial class MainWindow
             try
             {
                 if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native audio output selection requires Windows.");
-                completion.TrySetResult(WindowsExclusivePcmDevice.ReadOutputs(token));
+                completion.TrySetResult(WindowsPcmDevice.ReadOutputs(token));
             }
             catch (Exception error) { completion.TrySetException(error); }
         }) { IsBackground = true, Name = "SkyBridge output devices" };
@@ -291,12 +291,19 @@ public sealed partial class MainWindow
                     AudioPlaybackSource.OriginalFile file => $"{window.RemoteControlText("AudioReceiveOriginalFile")} · {file.Length:N0} {window.RemoteControlText("AudioReceiveBytes")}",
                     _ => throw new InvalidOperationException("The audio presenter received an unsupported source type.")
                 };
+                var explanation = request.Source switch
+                {
+                    AudioPlaybackSource.OriginalFile => "AudioReceiveOriginalFileDetail",
+                    AudioPlaybackSource.CapturedPcm { Mode: AudioPcmMode.SystemMixer } => "AudioReceiveSystemDetail",
+                    AudioPlaybackSource.CapturedPcm { Mode: AudioPcmMode.Strict } => "AudioReceiveApprovalDetail",
+                    _ => throw new InvalidOperationException("Unsupported playback mode.")
+                };
                 string output = request.OutputEndpointId;
                 foreach (var item in window.AudioOutputPicker.Items.OfType<ComboBoxItem>())
                     if (item.Tag is AudioOutputEndpoint endpoint && endpoint.EndpointId == request.OutputEndpointId) output = endpoint.DisplayName;
                 var details = new TextBlock
                 {
-                    Text = $"{window._audioReceiveHost?.ReadSnapshot().PeerName}\n{request.Sender.DeviceId}\n{source}\n{output}\n\n{window.RemoteControlText(request.Source is AudioPlaybackSource.OriginalFile ? "AudioReceiveOriginalFileDetail" : "AudioReceiveApprovalDetail")}",
+                    Text = $"{window._audioReceiveHost?.ReadSnapshot().PeerName}\n{request.Sender.DeviceId}\n{source}\n{output}\n\n{window.RemoteControlText(explanation)}",
                     TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
                 };
                 AutomationProperties.SetAutomationId(details, "Skybridge.Audio.ReceiveApprovalDetails");

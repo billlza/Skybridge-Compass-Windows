@@ -52,6 +52,8 @@ internal static class AudioReceiveHostTests
         var identity = LanProductControlMessages.Payload<LanProductIdentity>(message);
         Require((identity.Capabilities?.Contains(LanProductControlSession.CaptureReceiveCapability) == true) == enabled,
             "The advertised capture capability differs from the actual consumer state.");
+        Require((identity.Capabilities?.Contains(AudioStreamingWire.SystemPcmReceiveCapability) == true) == enabled,
+            "The system PCM capability was advertised without a receiver, or lost while enabled.");
         Require(identity.Capabilities?.Contains("file_transfer") == true && identity.Capabilities?.Contains("audio_file_receive_v1") != true,
             "Capture publication removed an existing capability or invented original-file reception.");
     }

@@ -65,12 +65,14 @@ internal abstract record AudioStreamingBody
 {
     internal sealed record FileOffer(Guid TransferId, long Length, byte[] Sha256) : AudioStreamingBody;
     internal sealed record CaptureOffer(AudioStreamingPcmFormat Format) : AudioStreamingBody;
+    internal sealed record SystemCaptureOffer(AudioStreamingPcmFormat Format) : AudioStreamingBody;
     internal sealed record Accept(uint ReceiveWindowBytes) : AudioStreamingBody;
     internal sealed record PcmData(long ByteOffset, byte[] Bytes) : AudioStreamingBody;
     internal sealed record Credit(long RetiredBytes) : AudioStreamingBody;
     internal sealed record End(long TotalBytes, byte[] Sha256) : AudioStreamingBody;
     internal sealed record ContentVerified(long TotalBytes, byte[] Sha256) : AudioStreamingBody;
     internal sealed record OutputReady(AudioStreamingPcmFormat Format) : AudioStreamingBody;
+    internal sealed record SystemOutputReady(AudioStreamingPcmFormat Format) : AudioStreamingBody;
     internal sealed record PlaybackComplete(long SourceFrames, uint TrailingPaddingFrames) : AudioStreamingBody;
     internal sealed record Stop(AudioStreamingStopReason Reason) : AudioStreamingBody;
     internal sealed record OpusOffer(AudioStreamingOpusSource Source, AudioStreamingOpusFormat Format) : AudioStreamingBody;
@@ -90,6 +92,7 @@ internal static class AudioStreamingWire
     public const uint MaximumReceiveWindowBytes = 1048576;
     public const long MaximumFileBytes = 16L * 1024 * 1024 * 1024;
     public const string FileReceiveCapability = "audio_file_receive_v1";
+    public const string SystemPcmReceiveCapability = "audio_system_pcm_receive_v1";
     public const string CaptureReceiveCapability = "audio_capture_receive_v1";
     // Structural codec availability does not install or advertise a receiving consumer.
     public const string OpusReceiveCapability = "audio_opus_bluetooth_receive_v1";
@@ -110,6 +113,7 @@ internal static class AudioStreamingWire
             AudioStreamingBody.OpusOffer => (11, 16), AudioStreamingBody.OpusConfiguration => (12, 4),
             AudioStreamingBody.OpusData data => (13, 8 + data.Bytes.Length), AudioStreamingBody.OpusEnd => (14, 56),
             AudioStreamingBody.OpusOutputReady => (15, 0),
+            AudioStreamingBody.SystemCaptureOffer => (20, 16), AudioStreamingBody.SystemOutputReady => (21, 16),
             _ => throw new InvalidDataException("Unknown audio message.")
         };
         var bytes = new byte[28 + size]; var writer = new Writer(bytes);
@@ -119,12 +123,14 @@ internal static class AudioStreamingWire
         {
             case AudioStreamingBody.FileOffer m: writer.Id(m.TransferId); writer.Counter(m.Length); writer.Bytes(m.Sha256); break;
             case AudioStreamingBody.CaptureOffer m: writer.Format(m.Format); break;
+            case AudioStreamingBody.SystemCaptureOffer m: writer.Format(m.Format); break;
             case AudioStreamingBody.Accept m: writer.U32(m.ReceiveWindowBytes); break;
             case AudioStreamingBody.PcmData m: writer.Counter(m.ByteOffset); writer.Bytes(m.Bytes); break;
             case AudioStreamingBody.Credit m: writer.Counter(m.RetiredBytes); break;
             case AudioStreamingBody.End m: writer.Counter(m.TotalBytes); writer.Bytes(m.Sha256); break;
             case AudioStreamingBody.ContentVerified m: writer.Counter(m.TotalBytes); writer.Bytes(m.Sha256); break;
             case AudioStreamingBody.OutputReady m: writer.Format(m.Format); break;
+            case AudioStreamingBody.SystemOutputReady m: writer.Format(m.Format); break;
             case AudioStreamingBody.PlaybackComplete m: writer.Counter(m.SourceFrames); writer.U32(m.TrailingPaddingFrames); break;
             case AudioStreamingBody.Stop m: writer.U16((ushort)m.Reason); writer.U16(0); break;
             case AudioStreamingBody.OpusOffer m:
@@ -182,6 +188,8 @@ internal static class AudioStreamingWire
             case 14:
                 body = new AudioStreamingBody.OpusEnd(reader.Counter(), reader.Counter(), reader.Counter(), reader.Bytes(32)); break;
             case 15: body = new AudioStreamingBody.OpusOutputReady(); break;
+            case 20: body = new AudioStreamingBody.SystemCaptureOffer(reader.Format()); break;
+            case 21: body = new AudioStreamingBody.SystemOutputReady(reader.Format()); break;
             default: throw new InvalidDataException("Unknown audio opcode.");
         }
         if (reader.Remaining != 0) throw new InvalidDataException("Trailing audio body bytes.");
@@ -199,7 +207,9 @@ internal static class AudioStreamingWire
                     throw new InvalidDataException("Invalid audio file binding.");
                 Hash(m.Sha256); break;
             case AudioStreamingBody.CaptureOffer m: ArgumentNullException.ThrowIfNull(m.Format); break;
+            case AudioStreamingBody.SystemCaptureOffer m: ArgumentNullException.ThrowIfNull(m.Format); break;
             case AudioStreamingBody.OutputReady m: ArgumentNullException.ThrowIfNull(m.Format); break;
+            case AudioStreamingBody.SystemOutputReady m: ArgumentNullException.ThrowIfNull(m.Format); break;
             case AudioStreamingBody.Accept m:
                 if (m.ReceiveWindowBytes > MaximumReceiveWindowBytes) throw new InvalidDataException("Audio window exceeds limit.");
                 break;

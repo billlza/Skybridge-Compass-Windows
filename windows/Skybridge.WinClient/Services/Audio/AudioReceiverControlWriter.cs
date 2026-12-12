@@ -51,7 +51,7 @@ internal sealed class AudioReceiverControlWriter : IAsyncDisposable
     internal Task Queue(AudioStreamingBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        if (body is not (AudioStreamingBody.Accept or AudioStreamingBody.OutputReady or AudioStreamingBody.Credit or
+        if (body is not (AudioStreamingBody.Accept or AudioStreamingBody.OutputReady or AudioStreamingBody.SystemOutputReady or AudioStreamingBody.Credit or
             AudioStreamingBody.ContentVerified or AudioStreamingBody.PlaybackComplete))
             throw new InvalidDataException("The receiver control writer accepts only positive receiver replies.");
         var frozen = AudioStreamingWire.Decode(AudioStreamingWire.Encode(new(_inbox.StreamId, body))).Body;
