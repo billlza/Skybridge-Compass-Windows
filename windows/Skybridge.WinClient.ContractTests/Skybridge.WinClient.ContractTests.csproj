@@ -24,6 +24,11 @@
     <Compile Include="..\Skybridge.WinClient\Services\DesktopXWing.cs" Link="Services\DesktopXWing.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="SettingsPersistenceTests.cs" />
+    <Compile Include="WeatherReadingTests.cs" />
+    <Compile Include="UsbInventoryTests.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\UsbInventory.cs" Link="Services\UsbInventory.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\WeatherClient.cs" Link="Services\WeatherClient.cs" />
+    <Compile Include="..\Skybridge.WinClient\ViewModels\WeatherStateCoordinator.cs" Link="ViewModels\WeatherStateCoordinator.cs" />
     <Compile Include="DesktopHandshakeModeTests.cs" />
     <Compile Include="AdvancedRemoteSessionTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\AdvancedRemoteSession.cs" Link="Services\AdvancedRemoteSession.cs" />

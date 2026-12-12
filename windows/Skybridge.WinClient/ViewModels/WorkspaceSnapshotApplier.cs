@@ -41,10 +41,12 @@ internal sealed class WorkspaceSnapshotApplier
     public void ApplyUsbManagement(
         UsbManagementWorkspaceSnapshot snapshot,
         ObservableCollection<UsbDeviceStatView> stats,
-        ObservableCollection<UsbDeviceItemView> devices)
+        ObservableCollection<UsbDeviceItemView> devices,
+        ObservableCollection<UsbVolumeItem> volumes)
     {
         WorkspaceCollectionProjector.Replace(stats, snapshot.Stats, UsbDeviceStatView.FromStat);
         WorkspaceCollectionProjector.Replace(devices, snapshot.Devices, UsbDeviceItemView.FromItem);
+        WorkspaceCollectionProjector.Replace(volumes, snapshot.Volumes, static volume => volume);
         _countNotifier.UsbDevicesChanged();
     }
 

@@ -308,7 +308,7 @@
                     VerticalAlignment="Top" />
                 <StackPanel Spacing="2">
                     <TextBlock
-                        Text="{Binding Label}"
+                        Text="{Binding Label, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                         FontSize="11"
                         Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                     <TextBlock
@@ -821,7 +821,7 @@
         <DataTemplate x:Key="UsbCapabilityChipTemplate">
             <Border Style="{StaticResource ConnectionTypeChip}" Margin="0,0,6,6">
                 <TextBlock
-                    Text="{Binding}"
+                    Text="{Binding Converter={StaticResource LabelKeyToLocalizedConverter}}"
                     FontSize="11"
                     FontWeight="Medium"
                     Foreground="{StaticResource SkyBridgeAccentSecondaryBrush}"
@@ -867,7 +867,7 @@
                                 MaxLines="1"
                                 Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                             <TextBlock
-                                Text="{Binding DeviceType}"
+                                Text="{Binding DeviceType, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                                 FontSize="13"
                                 Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                         </StackPanel>
@@ -1921,7 +1921,7 @@
                                         <StackPanel Grid.Column="1" Spacing="12">
                                             <!-- Condition text (Clear/Cloudy/Rain/...) -->
                                             <TextBlock
-                                                Text="{Binding WeatherCondition}"
+                                                Text="{Binding WeatherCondition, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                                                 FontSize="15"
                                                 FontWeight="Medium"
                                                 Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
@@ -1945,14 +1945,17 @@
                                                     <!-- E704 = Streaming/antenna waves ~ SF "antenna.radiowaves.left.and.right" -->
                                                     <FontIcon Glyph="&#xE704;" FontSize="11" Foreground="{StaticResource SkyBridgeTextMutedBrush}" VerticalAlignment="Center" />
                                                     <TextBlock
-                                                        Text="{Binding WeatherSource}"
+                                                        Text="{Binding WeatherSource, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                                                         FontSize="11"
                                                         Foreground="{StaticResource SkyBridgeTextMutedBrush}"
                                                         VerticalAlignment="Center" />
                                                 </StackPanel>
+                                                <TextBlock x:Uid="WeatherStale" Grid.Column="1" FontSize="11"
+                                                    Visibility="{Binding HasWeatherWarning, Converter={StaticResource BoolVisibilityConverter}}"
+                                                    Text="Last reading · Refresh failed" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                                                 <TextBlock
                                                     Grid.Column="1"
-                                                    Text="{Binding WeatherUpdatedRelative}"
+                                                    Text="{Binding WeatherUpdatedRelative, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                                                     FontSize="11"
                                                     Foreground="{StaticResource SkyBridgeTextMutedBrush}"
                                                     VerticalAlignment="Center" />
@@ -1982,7 +1985,7 @@
                                     <FontIcon Glyph="&#xE7BA;" FontSize="36" Foreground="{StaticResource SkyBridgeWarningBrush}" HorizontalAlignment="Center" />
                                     <TextBlock x:Uid="DashboardWeatherErrorTitle" Text="Failed to load weather" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" HorizontalAlignment="Center" />
                                     <TextBlock
-                                        Text="{Binding WeatherErrorMessage}"
+                                        Text="{Binding WeatherErrorMessage, Converter={StaticResource LabelKeyToLocalizedConverter}}"
                                         FontSize="12"
                                         Foreground="{StaticResource SkyBridgeTextMutedBrush}"
                                         TextWrapping="Wrap"
@@ -2774,6 +2777,47 @@
                                     <FontIcon Glyph="&#xE88E;" FontSize="40" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                     <TextBlock x:Uid="UsbEmptyTitle" Text="No USB Devices Found" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
                                     <TextBlock x:Uid="UsbEmptySubtitle" Text="Connect a device and refresh, or check cables and ports." FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="320" />
+                                </StackPanel>
+                                <StackPanel Spacing="8"
+                                    Visibility="{Binding UsbVolumeCount, Converter={StaticResource CountToVisibilityConverter}}">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Uid="UsbVolumesHeading" Text="Removable volumes" FontSize="15"
+                                            FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                        <Border Grid.Column="1" Style="{StaticResource BadgeAccent}">
+                                            <TextBlock Text="{Binding UsbVolumeCount}" FontSize="12" Foreground="{StaticResource SkyBridgeAccentBrush}"
+                                                AutomationProperties.AutomationId="Skybridge.Usb.VolumeCount" />
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock x:Uid="UsbVolumesHint" Text="Windows lists these volumes separately. Their device association is unknown."
+                                        TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                    <ItemsControl ItemsSource="{Binding UsbVolumes}" AutomationProperties.AutomationId="Skybridge.Usb.Volumes">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="5" Padding="0,6">
+                                                    <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                                    <StackPanel Spacing="3" Visibility="{Binding HasReadings, Converter={StaticResource BoolVisibilityConverter}}">
+                                                        <TextBlock Text="{Binding FileSystem}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                        <Grid ColumnSpacing="12" RowSpacing="3">
+                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                                            <TextBlock x:Uid="UsbCapacity" Text="Capacity" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding Capacity}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}"/>
+                                                            <TextBlock Grid.Row="1" x:Uid="UsbFreeSpace" Text="Available" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Free}" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}"/>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                    <TextBlock x:Uid="UsbVolumeUnavailable" Text="Volume details unavailable. Refresh to try again."
+                                                        Visibility="{Binding NeedsRefresh, Converter={StaticResource BoolVisibilityConverter}}"
+                                                        TextWrapping="Wrap" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>

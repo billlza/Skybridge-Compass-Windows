@@ -45,7 +45,11 @@ internal sealed class WorkspaceCountNotifier
         Notify(nameof(SessionViewModel.RecentFileTransfers));
     }
 
-    public void UsbDevicesChanged() => Notify(nameof(SessionViewModel.UsbDeviceCount));
+    public void UsbDevicesChanged()
+    {
+        Notify(nameof(SessionViewModel.UsbDeviceCount));
+        Notify(nameof(SessionViewModel.UsbVolumeCount));
+    }
 
     public void RemoteDesktopSessionsChanged() => Notify(nameof(SessionViewModel.RemoteDesktopSessionCount));
 

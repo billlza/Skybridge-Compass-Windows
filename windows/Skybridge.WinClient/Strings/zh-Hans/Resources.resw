@@ -1060,9 +1060,6 @@
   <data name="SettingsFileTransferKeepAwakeCaption.Text" xml:space="preserve">
     <value>仅在文件传输进行时阻止系统休眠</value>
   </data>
-  <data name="SettingsFileTransferRetryCountBox.PlaceholderText" xml:space="preserve">
-    <value>次</value>
-  </data>
   <data name="SettingsFileTransferSecurityHeader.Text" xml:space="preserve">
     <value>安全</value>
   </data>
@@ -2223,4 +2220,42 @@
   <data name="LanShareChanged" xml:space="preserve"><value>连接或身份已变化。请确认接收仍在运行，然后刷新。改变握手方式后请重启应用。</value></data>
   <data name="LanShareImageFailed" xml:space="preserve"><value>无法生成二维码。请刷新后重试。</value></data>
   <data name="LanShareCopy" xml:space="preserve"><value>复制连接信息</value></data>
+  <data name="WeatherStale.Text" xml:space="preserve"><value>上次观测 · 刷新失败</value></data>
+  <data name="UsbVolumesHeading.Text" xml:space="preserve"><value>可移动卷</value></data>
+  <data name="UsbVolumesHint.Text" xml:space="preserve"><value>卷与设备的对应关系尚未确认，以下按盘符单独列出。</value></data>
+  <data name="UsbCapacity.Text" xml:space="preserve"><value>容量</value></data>
+  <data name="UsbFreeSpace.Text" xml:space="preserve"><value>可用空间</value></data>
+  <data name="UsbVolumeUnavailable.Text" xml:space="preserve"><value>无法读取卷信息，请刷新重试。</value></data>
+  <data name="DesktopLabelOnlineDevices" xml:space="preserve"><value>在线设备</value></data>
+  <data name="DesktopLabelActiveSessions" xml:space="preserve"><value>活跃会话</value></data>
+  <data name="DesktopLabelTransferTasks" xml:space="preserve"><value>传输任务</value></data>
+  <data name="DesktopLabelSystemStatus" xml:space="preserve"><value>系统状态</value></data>
+  <data name="DesktopLabelMFiCertified" xml:space="preserve"><value>MFi 认证</value></data>
+  <data name="DesktopLabelAndroidDevices" xml:space="preserve"><value>Android 设备</value></data>
+  <data name="DesktopLabelStorageDevices" xml:space="preserve"><value>存储设备</value></data>
+  <data name="DesktopLabelTotalDevices" xml:space="preserve"><value>设备总数</value></data>
+  <data name="DesktopLabelAppleUSBdevice" xml:space="preserve"><value>Apple USB 设备</value></data>
+  <data name="DesktopLabelAndroiddevice" xml:space="preserve"><value>Android 设备</value></data>
+  <data name="DesktopLabelExternaldrive" xml:space="preserve"><value>外置硬盘</value></data>
+  <data name="DesktopLabelUSBflashdrive" xml:space="preserve"><value>USB 闪存盘</value></data>
+  <data name="DesktopLabelAudiodevice" xml:space="preserve"><value>音频设备</value></data>
+  <data name="DesktopLabelUSBdevice" xml:space="preserve"><value>USB 设备</value></data>
+  <data name="DesktopLabelConnected" xml:space="preserve"><value>已连接</value></data>
+  <data name="DesktopLabelClear" xml:space="preserve"><value>晴</value></data>
+  <data name="DesktopLabelCloudy" xml:space="preserve"><value>多云</value></data>
+  <data name="DesktopLabelRain" xml:space="preserve"><value>雨天</value></data>
+  <data name="DesktopLabelSnow" xml:space="preserve"><value>雪</value></data>
+  <data name="DesktopLabelFog" xml:space="preserve"><value>雾</value></data>
+  <data name="DesktopLabelHaze" xml:space="preserve"><value>霾</value></data>
+  <data name="DesktopLabelStorm" xml:space="preserve"><value>暴雨</value></data>
+  <data name="DesktopLabelHumidity" xml:space="preserve"><value>湿度</value></data>
+  <data name="DesktopLabelWindspeed" xml:space="preserve"><value>风速</value></data>
+  <data name="DesktopLabelVisibility" xml:space="preserve"><value>能见度</value></data>
+  <data name="DesktopLabelJustnow" xml:space="preserve"><value>刚刚</value></data>
+  <data name="DesktopLabelwttrinapprox" xml:space="preserve"><value>wttr.in（大致位置）</value></data>
+  <data name="DesktopLabelwttrinapproxAQI" xml:space="preserve"><value>wttr.in（大致位置）+ AQI</value></data>
+  <data name="DesktopLabelwttrinAQIest" xml:space="preserve"><value>wttr.in + AQI（估算）</value></data>
+  <data name="DesktopLabelwttrinapproxAQIest" xml:space="preserve"><value>wttr.in（大致位置）+ AQI（估算）</value></data>
+  <data name="DesktopLabelWeatheriscurrentlyunavailable" xml:space="preserve"><value>天气暂不可用。</value></data>
+  <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>天气暂不可用，请检查网络后重试。</value></data>
 </root>

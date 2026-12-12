@@ -60,6 +60,7 @@ internal sealed class WorkspaceObservableCollections
         SystemMonitorInsights = new ObservableCollection<SystemMonitorInsightView>();
         UsbDeviceStats = new ObservableCollection<UsbDeviceStatView>();
         UsbDevices = new ObservableCollection<UsbDeviceItemView>();
+        UsbVolumes = new ObservableCollection<UsbVolumeItem>();
         SettingsTabs = new ObservableCollection<SettingsTabItemView>();
         SettingsActions = new ObservableCollection<SettingsActionItemView>();
         SettingsDetails = new ObservableCollection<SettingsDetailItemView>();
@@ -154,6 +155,7 @@ internal sealed class WorkspaceObservableCollections
     public ObservableCollection<UsbDeviceStatView> UsbDeviceStats { get; }
 
     public ObservableCollection<UsbDeviceItemView> UsbDevices { get; }
+    public ObservableCollection<UsbVolumeItem> UsbVolumes { get; }
 
     public ObservableCollection<SettingsTabItemView> SettingsTabs { get; }
 

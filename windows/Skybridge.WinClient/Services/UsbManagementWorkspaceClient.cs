@@ -31,8 +31,8 @@ public interface IUsbManagementWorkspaceClient
 /// <c>10.0.19041.0</c> and already exercised elsewhere
 /// (WeatherClient consumes Windows.Devices.Geolocation) — against the
 /// <see cref="Windows.Devices.Usb.UsbDevice.GetDeviceSelector()"/> AQS selector, which is
-/// what surfaces real Vendor/Product IDs. The DriveInfo removable-volume pass is kept and
-/// MERGED in so mass-storage volumes still carry their human label + capacity facts.
+/// what surfaces real Vendor/Product IDs. DriveInfo describes separate removable
+/// volumes. It does not supply a verified link to a particular WinRT device.
 ///
 /// This mirrors the Mac <c>USBCConnectionManager.enumerateUSBDevicesSnapshot()</c> shape:
 /// per-device VID/PID/name/serial + a coarse device-type classification + capability chips.
@@ -83,29 +83,8 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
         // 1) Real USB-device enumeration via the in-framework WinRT projection.
         var usbDevices = await EnumerateUsbDevicesAsync().ConfigureAwait(false);
 
-        // 2) Removable-storage volumes (DriveInfo) — merged so storage volumes keep their
-        //    human label + capacity facts. Matched onto a USB device by drive letter where
-        //    possible; otherwise surfaced as a standalone storage row.
-        var storageVolumes = await Task.Run(EnumerateRemovableVolumes).ConfigureAwait(false);
-
-        var devices = MergeDevices(usbDevices, storageVolumes);
-
-        var androidCount = devices.Count(d => d.DeviceTypeKind == UsbDeviceTypeKind.Android);
-        var storageCount = devices.Count(d =>
-            d.DeviceTypeKind is UsbDeviceTypeKind.ExternalDrive or UsbDeviceTypeKind.FlashDrive);
-
-        var stats = new List<UsbDeviceStat>
-        {
-            new("MFi Certified", "—", "Windows USB inventory does not report MFi certification."),
-            new("Android Devices", androidCount.ToString(CultureInfo.InvariantCulture), "ADB/MTP-class handsets"),
-            new("Storage Devices", storageCount.ToString(CultureInfo.InvariantCulture), "External drives + flash media"),
-            new("Total Devices", devices.Count.ToString(CultureInfo.InvariantCulture), "Connected USB devices")
-        };
-
-        return new UsbManagementWorkspaceSnapshot(
-            DateTimeOffset.UtcNow,
-            stats,
-            devices.Select(d => d.ToItem()).ToList());
+        var volumes = await Task.Run(EnumerateRemovableVolumes).ConfigureAwait(false);
+        return UsbInventory.Project(usbDevices, volumes);
     }
 
     private static async Task<List<EnumeratedUsbDevice>> EnumerateUsbDevicesAsync()
@@ -183,7 +162,6 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
             ProductId: productId,
             SerialNumber: serial,
             ConnectionInterface: "USB",
-            DriveLetter: null,
             Capabilities: capabilities,
             Instance: info.IsEnabled ? instanceId : null);
     }
@@ -223,75 +201,26 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
         return UsbDeviceTypeKind.Unknown;
     }
 
-    private static List<EnumeratedUsbDevice> MergeDevices(
-        List<EnumeratedUsbDevice> usbDevices,
-        List<RemovableVolume> storageVolumes)
+    private static List<UsbVolumeItem> EnumerateRemovableVolumes()
     {
-        var merged = new List<EnumeratedUsbDevice>(usbDevices);
-
-        foreach (var volume in storageVolumes)
+        var volumes = new List<UsbVolumeItem>();
+        foreach (var drive in DriveInfo.GetDrives())
         {
-            // Attach the storage facts to an existing storage-class USB device when we can,
-            // otherwise surface the volume as its own storage row so removable media that
-            // the UsbDevice selector does not expose is still represented.
-            var host = merged.FirstOrDefault(d =>
-                d.DeviceTypeKind is UsbDeviceTypeKind.ExternalDrive or UsbDeviceTypeKind.FlashDrive &&
-                string.IsNullOrEmpty(d.DriveLetter));
-
-            if (host is not null)
+            if (drive.DriveType != DriveType.Removable || !drive.IsReady) continue;
+            try
             {
-                merged.Remove(host);
-                merged.Add(host with
-                {
-                    DriveLetter = volume.DriveLetter,
-                    ConnectionInterface = "USB mass storage",
-                    Capabilities = host.Capabilities.Concat(volume.Capabilities).ToList()
-                });
+                volumes.Add(new UsbVolumeItem(drive.Name, drive.VolumeLabel, drive.DriveFormat,
+                    drive.TotalSize, drive.AvailableFreeSpace));
             }
-            else
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
             {
-                merged.Add(new EnumeratedUsbDevice(
-                    DeviceId: volume.DriveLetter,
-                    Name: volume.Name,
-                    DeviceTypeKind: UsbDeviceTypeKind.ExternalDrive,
-                    VendorId: 0,
-                    ProductId: 0,
-                    SerialNumber: string.Empty,
-                    ConnectionInterface: "USB mass storage",
-                    DriveLetter: volume.DriveLetter,
-                    Capabilities: volume.Capabilities));
+                // A drive can be ejected or blocked between IsReady and reading
+                // its details. Keep the observed slot and disclose missing data.
+                System.Diagnostics.Trace.TraceWarning("Removable volume metadata unavailable ({0}).", failure.GetType().Name);
+                volumes.Add(UsbVolumeItem.Unavailable(drive.Name));
             }
         }
-
-        return merged
-            .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    private static List<RemovableVolume> EnumerateRemovableVolumes()
-    {
-        try
-        {
-            return DriveInfo.GetDrives()
-                .Where(drive => drive.IsReady && drive.DriveType == DriveType.Removable)
-                .OrderBy(drive => drive.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(drive => new RemovableVolume(
-                    DriveLetter: drive.Name,
-                    Name: string.IsNullOrWhiteSpace(drive.VolumeLabel)
-                        ? $"Removable drive {drive.Name}"
-                        : drive.VolumeLabel,
-                    Capabilities: new List<string>
-                    {
-                        drive.DriveFormat,
-                        $"{FormatBytes(drive.TotalSize)} total",
-                        $"{FormatBytes(drive.AvailableFreeSpace)} free"
-                    }))
-                .ToList();
-        }
-        catch (Exception)
-        {
-            return new List<RemovableVolume>();
-        }
+        return volumes;
     }
 
     private static string ReadStringProperty(DeviceInformation info, string key)
@@ -333,123 +262,4 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
         ushort.TryParse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : (ushort)0;
-
-    private static string FormatBytes(long bytes)
-    {
-        if (bytes < 1024)
-        {
-            return $"{bytes} B";
-        }
-
-        var units = new[] { "KB", "MB", "GB", "TB" };
-        var value = bytes / 1024d;
-        var unitIndex = 0;
-        while (value >= 1024 && unitIndex < units.Length - 1)
-        {
-            value /= 1024;
-            unitIndex++;
-        }
-
-        return $"{value:0.0} {units[unitIndex]}";
-    }
-
-    private sealed record EnumeratedUsbDevice(
-        string DeviceId,
-        string Name,
-        UsbDeviceTypeKind DeviceTypeKind,
-        ushort VendorId,
-        ushort ProductId,
-        string SerialNumber,
-        string ConnectionInterface,
-        string? DriveLetter,
-        IReadOnlyList<string> Capabilities, string? Instance = null)
-    {
-        public UsbDeviceItem ToItem() => new(
-            Name,
-            DeviceId,
-            DeviceTypeKind.ToDisplayString(),
-            VendorId != 0 || ProductId != 0
-                ? string.Create(CultureInfo.InvariantCulture, $"0x{VendorId:X4}")
-                : string.Empty,
-            VendorId != 0 || ProductId != 0
-                ? string.Create(CultureInfo.InvariantCulture, $"0x{ProductId:X4}")
-                : string.Empty,
-            SerialNumber ?? string.Empty,
-            ConnectionInterface,
-            // A15 — pass the capability strings through as a list (no string.Join); the
-            // view projects them to chips. A copied list keeps the record value-immutable.
-            Capabilities.Count == 0
-                ? System.Array.Empty<string>()
-                : Capabilities.ToList(),
-            DeviceTypeKind.ToKey(),
-            IsMfiCertified: false,
-            Instance: Instance);
-    }
-
-    private sealed record RemovableVolume(
-        string DriveLetter,
-        string Name,
-        IReadOnlyList<string> Capabilities);
 }
-
-/// <summary>Coarse device classification mirroring the Mac <c>USBCDeviceType</c>.</summary>
-public enum UsbDeviceTypeKind
-{
-    AppleMfi,
-    Android,
-    ExternalDrive,
-    FlashDrive,
-    Audio,
-    Unknown
-}
-
-internal static class UsbDeviceTypeKindExtensions
-{
-    public static string ToDisplayString(this UsbDeviceTypeKind kind) => kind switch
-    {
-        UsbDeviceTypeKind.AppleMfi => "Apple USB device",
-        UsbDeviceTypeKind.Android => "Android device",
-        UsbDeviceTypeKind.ExternalDrive => "External drive",
-        UsbDeviceTypeKind.FlashDrive => "USB flash drive",
-        UsbDeviceTypeKind.Audio => "Audio device",
-        _ => "USB device"
-    };
-
-    // Stable key consumed by the icon/brush converters (not user-facing).
-    public static string ToKey(this UsbDeviceTypeKind kind) => kind switch
-    {
-        UsbDeviceTypeKind.AppleMfi => "appleMfi",
-        UsbDeviceTypeKind.Android => "android",
-        UsbDeviceTypeKind.ExternalDrive => "externalDrive",
-        UsbDeviceTypeKind.FlashDrive => "flashDrive",
-        UsbDeviceTypeKind.Audio => "audio",
-        _ => "unknown"
-    };
-}
-
-public sealed record UsbManagementWorkspaceSnapshot(
-    DateTimeOffset CapturedAt,
-    IReadOnlyList<UsbDeviceStat> Stats,
-    IReadOnlyList<UsbDeviceItem> Devices);
-
-public sealed record UsbDeviceStat(
-    string Title,
-    string Value,
-    string Detail);
-
-public sealed record UsbDeviceItem(
-    string Name,
-    string DeviceId,
-    string DeviceType,
-    string VendorId,
-    string ProductId,
-    string SerialNumber,
-    string ConnectionInterface,
-    // A15 — the REAL per-device capability strings (e.g. "USB", "Connected", a drive
-    // format, "<n> GB total/free"), kept as a list so the Mac LazyVGrid chip parity can
-    // render each as its own chip instead of one joined "a; b; c" line. The values come
-    // straight from the enumeration pass and stay non-localized (device formats / "USB" /
-    // "Connected"). An empty list renders no chip row (honest — no fabricated capability).
-    IReadOnlyList<string> Capabilities,
-    string DeviceTypeKey,
-    bool IsMfiCertified, string? Instance = null);

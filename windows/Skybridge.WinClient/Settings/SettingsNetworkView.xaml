@@ -32,7 +32,7 @@
         - 显示网络延迟     -> Settings.ShowTopBarNetworkLatency  (Toggle, REAL-FULL)
     • 连接 (settings.network.connection.title)
         - 连接超时         -> Settings.ConnectionTimeout         (Slider 1..60 step 1, REAL-PERSIST)
-        - 重试次数         -> Settings.RetryCount                (Slider 1..10 step 1, REAL-PERSIST)
+        - 重试次数         -> Settings.RetryCount                (Slider 0..10 step 1, REAL-PERSIST)
 
   DataContext inherits the SessionViewModel from SettingsView, so {Binding Settings.<Prop>}
   resolves. Cards hold ONLY ToggleSwitch / TextBox / Slider / ItemsControl / FontIcon /
@@ -508,7 +508,7 @@
                             Value="{Binding Settings.ConnectionTimeout, Mode=TwoWay}" />
                     </StackPanel>
 
-                    <!-- 重试次数 -> Settings.RetryCount (Slider 1..10 step 1) -->
+                    <!-- 重试次数 -> Settings.RetryCount (Slider 0..10 step 1) -->
                     <StackPanel Spacing="4">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
@@ -529,7 +529,7 @@
                                 Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                         </Grid>
                         <Slider
-                            Minimum="1"
+                            Minimum="0"
                             Maximum="10"
                             StepFrequency="1"
                             Value="{Binding Settings.RetryCount, Mode=TwoWay}" />

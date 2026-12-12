@@ -1060,9 +1060,6 @@
   <data name="SettingsFileTransferKeepAwakeCaption.Text" xml:space="preserve">
     <value>ファイル転送中のみシステムのスリープを防止</value>
   </data>
-  <data name="SettingsFileTransferRetryCountBox.PlaceholderText" xml:space="preserve">
-    <value>回</value>
-  </data>
   <data name="SettingsFileTransferSecurityHeader.Text" xml:space="preserve">
     <value>セキュリティ</value>
   </data>
@@ -2223,4 +2220,42 @@
   <data name="LanShareChanged" xml:space="preserve"><value>接続または識別情報が変わりました。受信を確認して更新してください。方式の変更後は再起動してください。</value></data>
   <data name="LanShareImageFailed" xml:space="preserve"><value>QR コードを生成できません。更新して再試行してください。</value></data>
   <data name="LanShareCopy" xml:space="preserve"><value>接続情報をコピー</value></data>
+  <data name="WeatherStale.Text" xml:space="preserve"><value>前回の値 · 更新失敗</value></data>
+  <data name="UsbVolumesHeading.Text" xml:space="preserve"><value>リムーバブルボリューム</value></data>
+  <data name="UsbVolumesHint.Text" xml:space="preserve"><value>機器との対応を確認できないため、ドライブごとに表示します。</value></data>
+  <data name="UsbCapacity.Text" xml:space="preserve"><value>容量</value></data>
+  <data name="UsbFreeSpace.Text" xml:space="preserve"><value>空き容量</value></data>
+  <data name="UsbVolumeUnavailable.Text" xml:space="preserve"><value>ボリュームの情報を取得できません。更新してください。</value></data>
+  <data name="DesktopLabelOnlineDevices" xml:space="preserve"><value>オンライン端末</value></data>
+  <data name="DesktopLabelActiveSessions" xml:space="preserve"><value>接続中</value></data>
+  <data name="DesktopLabelTransferTasks" xml:space="preserve"><value>転送タスク</value></data>
+  <data name="DesktopLabelSystemStatus" xml:space="preserve"><value>システム状態</value></data>
+  <data name="DesktopLabelMFiCertified" xml:space="preserve"><value>MFi 認証</value></data>
+  <data name="DesktopLabelAndroidDevices" xml:space="preserve"><value>Android 端末</value></data>
+  <data name="DesktopLabelStorageDevices" xml:space="preserve"><value>ストレージ機器</value></data>
+  <data name="DesktopLabelTotalDevices" xml:space="preserve"><value>機器の総数</value></data>
+  <data name="DesktopLabelAppleUSBdevice" xml:space="preserve"><value>Apple USB 機器</value></data>
+  <data name="DesktopLabelAndroiddevice" xml:space="preserve"><value>Android 端末</value></data>
+  <data name="DesktopLabelExternaldrive" xml:space="preserve"><value>外付けドライブ</value></data>
+  <data name="DesktopLabelUSBflashdrive" xml:space="preserve"><value>USB メモリ</value></data>
+  <data name="DesktopLabelAudiodevice" xml:space="preserve"><value>オーディオ機器</value></data>
+  <data name="DesktopLabelUSBdevice" xml:space="preserve"><value>USB 機器</value></data>
+  <data name="DesktopLabelConnected" xml:space="preserve"><value>接続済み</value></data>
+  <data name="DesktopLabelClear" xml:space="preserve"><value>晴れ</value></data>
+  <data name="DesktopLabelCloudy" xml:space="preserve"><value>曇り</value></data>
+  <data name="DesktopLabelRain" xml:space="preserve"><value>雨</value></data>
+  <data name="DesktopLabelSnow" xml:space="preserve"><value>雪</value></data>
+  <data name="DesktopLabelFog" xml:space="preserve"><value>霧</value></data>
+  <data name="DesktopLabelHaze" xml:space="preserve"><value>もや</value></data>
+  <data name="DesktopLabelStorm" xml:space="preserve"><value>嵐</value></data>
+  <data name="DesktopLabelHumidity" xml:space="preserve"><value>湿度</value></data>
+  <data name="DesktopLabelWindspeed" xml:space="preserve"><value>風速</value></data>
+  <data name="DesktopLabelVisibility" xml:space="preserve"><value>視程</value></data>
+  <data name="DesktopLabelJustnow" xml:space="preserve"><value>たった今</value></data>
+  <data name="DesktopLabelwttrinapprox" xml:space="preserve"><value>wttr.in（概算の位置）</value></data>
+  <data name="DesktopLabelwttrinapproxAQI" xml:space="preserve"><value>wttr.in（概算の位置）+ AQI</value></data>
+  <data name="DesktopLabelwttrinAQIest" xml:space="preserve"><value>wttr.in + AQI（推定）</value></data>
+  <data name="DesktopLabelwttrinapproxAQIest" xml:space="preserve"><value>wttr.in（概算の位置）+ AQI（推定）</value></data>
+  <data name="DesktopLabelWeatheriscurrentlyunavailable" xml:space="preserve"><value>天気を取得できません。</value></data>
+  <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>天気を取得できません。ネットワークを確認して再試行してください。</value></data>
 </root>

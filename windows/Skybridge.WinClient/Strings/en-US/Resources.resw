@@ -1097,9 +1097,6 @@
   <data name="SettingsFileTransferKeepAwakeCaption.Text" xml:space="preserve">
     <value>Prevent system sleep only while a file transfer is in progress</value>
   </data>
-  <data name="SettingsFileTransferRetryCountBox.PlaceholderText" xml:space="preserve">
-    <value>times</value>
-  </data>
   <data name="SettingsFileTransferSecurityHeader.Text" xml:space="preserve">
     <value>Security</value>
   </data>
@@ -2267,4 +2264,42 @@
   <data name="LanShareChanged" xml:space="preserve"><value>The connection or identity changed. Check reception and refresh. Restart the app if you changed handshake mode.</value></data>
   <data name="LanShareImageFailed" xml:space="preserve"><value>Could not create the QR code. Refresh to try again.</value></data>
   <data name="LanShareCopy" xml:space="preserve"><value>Copy connection info</value></data>
+  <data name="WeatherStale.Text" xml:space="preserve"><value>Last reading · Refresh failed</value></data>
+  <data name="UsbVolumesHeading.Text" xml:space="preserve"><value>Removable volumes</value></data>
+  <data name="UsbVolumesHint.Text" xml:space="preserve"><value>Windows lists these volumes separately. Their device association is unknown.</value></data>
+  <data name="UsbCapacity.Text" xml:space="preserve"><value>Capacity</value></data>
+  <data name="UsbFreeSpace.Text" xml:space="preserve"><value>Available</value></data>
+  <data name="UsbVolumeUnavailable.Text" xml:space="preserve"><value>Volume details unavailable. Refresh to try again.</value></data>
+  <data name="DesktopLabelOnlineDevices" xml:space="preserve"><value>Online Devices</value></data>
+  <data name="DesktopLabelActiveSessions" xml:space="preserve"><value>Active Sessions</value></data>
+  <data name="DesktopLabelTransferTasks" xml:space="preserve"><value>Transfer Tasks</value></data>
+  <data name="DesktopLabelSystemStatus" xml:space="preserve"><value>System Status</value></data>
+  <data name="DesktopLabelMFiCertified" xml:space="preserve"><value>MFi Certified</value></data>
+  <data name="DesktopLabelAndroidDevices" xml:space="preserve"><value>Android Devices</value></data>
+  <data name="DesktopLabelStorageDevices" xml:space="preserve"><value>Storage Devices</value></data>
+  <data name="DesktopLabelTotalDevices" xml:space="preserve"><value>Total Devices</value></data>
+  <data name="DesktopLabelAppleUSBdevice" xml:space="preserve"><value>Apple USB device</value></data>
+  <data name="DesktopLabelAndroiddevice" xml:space="preserve"><value>Android device</value></data>
+  <data name="DesktopLabelExternaldrive" xml:space="preserve"><value>External drive</value></data>
+  <data name="DesktopLabelUSBflashdrive" xml:space="preserve"><value>USB flash drive</value></data>
+  <data name="DesktopLabelAudiodevice" xml:space="preserve"><value>Audio device</value></data>
+  <data name="DesktopLabelUSBdevice" xml:space="preserve"><value>USB device</value></data>
+  <data name="DesktopLabelConnected" xml:space="preserve"><value>Connected</value></data>
+  <data name="DesktopLabelClear" xml:space="preserve"><value>Clear</value></data>
+  <data name="DesktopLabelCloudy" xml:space="preserve"><value>Cloudy</value></data>
+  <data name="DesktopLabelRain" xml:space="preserve"><value>Rain</value></data>
+  <data name="DesktopLabelSnow" xml:space="preserve"><value>Snow</value></data>
+  <data name="DesktopLabelFog" xml:space="preserve"><value>Fog</value></data>
+  <data name="DesktopLabelHaze" xml:space="preserve"><value>Haze</value></data>
+  <data name="DesktopLabelStorm" xml:space="preserve"><value>Storm</value></data>
+  <data name="DesktopLabelHumidity" xml:space="preserve"><value>Humidity</value></data>
+  <data name="DesktopLabelWindspeed" xml:space="preserve"><value>Wind speed</value></data>
+  <data name="DesktopLabelVisibility" xml:space="preserve"><value>Visibility</value></data>
+  <data name="DesktopLabelJustnow" xml:space="preserve"><value>Just now</value></data>
+  <data name="DesktopLabelwttrinapprox" xml:space="preserve"><value>wttr.in (approx)</value></data>
+  <data name="DesktopLabelwttrinapproxAQI" xml:space="preserve"><value>wttr.in (approx) + AQI</value></data>
+  <data name="DesktopLabelwttrinAQIest" xml:space="preserve"><value>wttr.in + AQI (est.)</value></data>
+  <data name="DesktopLabelwttrinapproxAQIest" xml:space="preserve"><value>wttr.in (approx) + AQI (est.)</value></data>
+  <data name="DesktopLabelWeatheriscurrentlyunavailable" xml:space="preserve"><value>Weather is currently unavailable.</value></data>
+  <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>Weather is currently unavailable. Check your network connection and retry.</value></data>
 </root>

@@ -308,6 +308,18 @@ if (args.SequenceEqual(["--app-operator"]))
     return;
 }
 
+if (args.SequenceEqual(["--usb-inventory"]))
+{
+    foreach (var check in UsbInventoryTests.Cases)
+    { await check.Run(); Console.WriteLine("PASS " + check.Name); }
+    return;
+}
+if (args.SequenceEqual(["--weather-readings"]))
+{
+    foreach (var check in WeatherReadingTests.Cases)
+    { await check.Run(); Console.WriteLine("PASS " + check.Name); }
+    return;
+}
 if (args.SequenceEqual(["--settings-other-writer"]))
 {
     await SettingsPersistenceTests.OtherWriter();
@@ -327,6 +339,7 @@ if (args.SequenceEqual(["--settings-persistence"]))
         }
     }
     if (failures.Count != 0) throw new AggregateException(failures);
+    if (OperatingSystem.IsWindows()) await SettingsPersistenceTests.WindowsByteRangeLocks();
     return;
 }
 
@@ -574,6 +587,7 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
         Console.WriteLine($"Identity assertions: {identityCount}; native PQC required: {OperatingSystem.IsWindows()}");
         if (OperatingSystem.IsWindows())
         {
+            await SettingsPersistenceTests.WindowsByteRangeLocks();
             LanProtocolIdentityBindingTests.NativeMldsaRoundTripWhenSupported();
             Console.WriteLine($"PIB native signatures verified: {LanProtocolIdentityBindingTests.NativeSignaturesVerified}");
             await LanPibResponderTests.NativeRoundTripWhenSupported();
@@ -583,7 +597,7 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
         }
     })));
 var allTests = tests.Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
-    .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(SettingsPersistenceTests.Cases).Concat(DesktopHandshakeModeTests.Cases).Concat(remoteHostTests);
+    .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(UsbInventoryTests.Cases).Concat(WeatherReadingTests.Cases).Concat(SettingsPersistenceTests.Cases).Concat(DesktopHandshakeModeTests.Cases).Concat(remoteHostTests);
 var selectedTests = args.SequenceEqual(["--audio-account"])
     ? tests.Where(test => test.Name.StartsWith("account ", StringComparison.Ordinal) || test.Name.StartsWith("supabase ", StringComparison.Ordinal))
         .Concat(AccountDeviceTests.Cases).Concat(AccountAudioAuthorizationTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases).Concat(LanProductControlSessionTests.Cases)

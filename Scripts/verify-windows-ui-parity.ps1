@@ -283,6 +283,8 @@ $windowsTransportAdapter = Get-Content -Raw -LiteralPath $windowsTransportAdapte
 $connectionWorkspaceState = Get-Content -Raw -LiteralPath $connectionWorkspaceStatePath
 $workspaceErrorStatus = Get-Content -Raw -LiteralPath $workspaceErrorStatusPath
 $usbManagement = Get-Content -Raw -LiteralPath $usbManagementPath
+$usbInventory = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/Skybridge.WinClient/Services/UsbInventory.cs")
+$usbManagement += [Environment]::NewLine + $usbInventory
 $coreDiagnostics = Get-Content -Raw -LiteralPath $coreDiagnosticsPath
 $fileTransfer = (Get-Content -Raw -LiteralPath $fileTransferPath) + (Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/Skybridge.WinClient/Services/FileTransferWorkspaceContracts.cs")) + (Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/Skybridge.WinClient/Services/FileTransfer/ClassicFileTransferSender.cs"))
 $workspaceActionCatalog = Get-Content -Raw -LiteralPath $workspaceActionCatalogPath
@@ -3705,7 +3707,9 @@ Assert-Ordered -Text $mainWindow -Context "USB Management action order" -Needles
     'Visibility="{Binding IsUsbManagementSelected',
     'ItemsSource="{Binding UsbManagementHeaderActions}"',
     'ItemsSource="{Binding UsbDeviceStats}"',
-    'ItemsSource="{Binding UsbDevices}"'
+    'ItemsSource="{Binding UsbDevices}"',
+    'Text="{Binding UsbVolumeCount}"',
+    'ItemsSource="{Binding UsbVolumes}"'
 )
 
 Assert-Ordered -Text $workspaceActionCatalog -Context "USB Management header action catalog order" -Needles @(

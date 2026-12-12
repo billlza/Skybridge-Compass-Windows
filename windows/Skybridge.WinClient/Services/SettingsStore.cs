@@ -112,6 +112,12 @@ public sealed class SettingsStore : ISettingsStore
             WriteAtomically(_filePath, settings);
             return SettingsStoreWriteResult.Saved();
         }
+        catch (SettingsCleanupException error)
+        {
+            System.Diagnostics.Trace.TraceError("Settings save failed with staging cleanup errors ({0}).",
+                error.FailureTypes);
+            return SettingsStoreWriteResult.IoFailure("settings_save_cleanup_failure");
+        }
         catch (Exception ex) when (IsStorageBoundaryException(ex))
         {
             return SettingsStoreWriteResult.IoFailure("settings_save_io_failure");
@@ -166,12 +172,24 @@ public sealed class SettingsStore : ISettingsStore
             }
             if (File.Exists(destination)) File.Replace(staging, destination, null);
             else File.Move(staging, destination);
-            written = false;
         }
-        finally
+        catch (Exception primary) when (written)
         {
-            if (written) File.Delete(staging);
+            try { File.Delete(staging); }
+            catch (Exception cleanup) when (IsStorageBoundaryException(cleanup))
+            {
+                // Keep the original failure and report the extra cleanup
+                // obligation. Do not sweep files owned by other instances.
+                throw new SettingsCleanupException(primary, cleanup);
+            }
+            throw;
         }
+    }
+
+    private sealed class SettingsCleanupException(Exception write, Exception cleanup)
+        : IOException("Settings staging write and cleanup failed.", new AggregateException(write, cleanup))
+    {
+        public string FailureTypes { get; } = $"{write.GetType().Name}, {cleanup.GetType().Name}";
     }
 
     public SettingsStoreLoadResult Load() => Read(_filePath, defaultIfMissing: true);
@@ -204,6 +222,12 @@ public sealed class SettingsStore : ISettingsStore
             WriteAtomically(target, settings);
             return SettingsStoreWriteResult.Exported();
         }
+        catch (SettingsCleanupException error)
+        {
+            System.Diagnostics.Trace.TraceError("Settings export failed with staging cleanup errors ({0}).",
+                error.FailureTypes);
+            return SettingsStoreWriteResult.IoFailure("settings_export_cleanup_failure");
+        }
         catch (Exception ex) when (IsStorageBoundaryException(ex))
         {
             return SettingsStoreWriteResult.IoFailure("settings_export_io_failure");
@@ -219,9 +243,17 @@ public sealed class SettingsStore : ISettingsStore
         try
         {
             // A reader may finish the previous complete file while a writer publishes the next one.
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (file.Length == 0) return SettingsStoreLoadResult.EmptyFile(new SkyBridgeSettings());
-            var loaded = DeserializeSettings(file);
+            // A buffered read may cover an unrelated byte lock beyond EOF.
+            // Read just this generation from its original handle, preserving
+            // the existing UTF-8 BOM convention and mandatory in-file locks.
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1);
+            var length = file.Length;
+            if (length == 0) return SettingsStoreLoadResult.EmptyFile(new SkyBridgeSettings());
+            if (length > Array.MaxLength) return SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), "settings_too_large");
+            var bytes = new byte[(int)length];
+            file.ReadExactly(bytes);
+            if (file.Length != length) throw new IOException("The settings length changed during the read.");
+            var loaded = DeserializeSettings(bytes.AsMemory(bytes.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble) ? 3 : 0));
             if (loaded is null) return SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), "settings_json_empty");
             if (loaded.SchemaVersion != CurrentSchemaVersion)
                 return SettingsStoreLoadResult.SchemaMismatch(new SkyBridgeSettings());
@@ -244,7 +276,7 @@ public sealed class SettingsStore : ISettingsStore
         }
     }
 
-    private static SkyBridgeSettings? DeserializeSettings(Stream file)
+    private static SkyBridgeSettings? DeserializeSettings(ReadOnlyMemory<byte> file)
     {
         using var document = JsonDocument.Parse(file);
         var settings = document.RootElement.Deserialize<SkyBridgeSettings>(JsonOptions);
@@ -298,7 +330,7 @@ public sealed class SettingsStore : ISettingsStore
             || settings.WifiScanTimeout < 1 || settings.WifiScanTimeout > 120
             || settings.DiscoveryTimeout < 1 || settings.DiscoveryTimeout > 300
             || settings.ConnectionTimeout < 1 || settings.ConnectionTimeout > 300
-            || settings.RetryCount < 0 || settings.RetryCount > 10)
+            || settings.RetryCount < 0 || settings.RetryCount > SkyBridgeSettings.MaximumRetryCount)
         {
             return "settings_network_range_invalid";
         }

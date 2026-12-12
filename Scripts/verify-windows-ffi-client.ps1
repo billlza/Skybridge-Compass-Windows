@@ -166,6 +166,8 @@ $currentPathLiveGateFileSystem = Get-Content -Raw -LiteralPath $currentPathLiveG
 $connectionWorkspaceState = Get-Content -Raw -LiteralPath $connectionWorkspaceStatePath
 $workspaceErrorStatus = Get-Content -Raw -LiteralPath $workspaceErrorStatusPath
 $usbManagement = Get-Content -Raw -LiteralPath $usbManagementPath
+$usbInventory = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/Skybridge.WinClient/Services/UsbInventory.cs")
+$usbManagement += [Environment]::NewLine + $usbInventory
 $coreDiagnostics = Get-Content -Raw -LiteralPath $coreDiagnosticsPath
 $fileTransfer = (Get-Content -Raw -LiteralPath $fileTransferPath) + (Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/Skybridge.WinClient/Services/FileTransferWorkspaceContracts.cs")) + (Get-Content -Raw -LiteralPath (Join-Path $RepoRoot "windows/Skybridge.WinClient/Services/FileTransfer/ClassicFileTransferSender.cs"))
 $workspaceActionCatalog = Get-Content -Raw -LiteralPath $workspaceActionCatalogPath
@@ -2065,7 +2067,10 @@ foreach ($signal in @(
     "UsbInformationProperties",
     "DriveInfo.GetDrives",
     "DriveType.Removable",
-    "MergeDevices",
+    "UsbInventory.Project(usbDevices, volumes)",
+    "IReadOnlyList<UsbVolumeItem> Volumes",
+    "volumes.OrderBy(v => v.DriveLetter",
+    "devices.OrderBy(d => d.Name",
     "UsbDeviceStat",
     "UsbDeviceItem",
     "no placeholder/fake rows",

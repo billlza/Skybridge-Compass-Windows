@@ -64,27 +64,7 @@ public sealed record DashboardMetricView(
     public static DashboardMetricView FromMetric(DashboardMetric metric) =>
         new(metric.Label, metric.Value, metric.Detail);
 
-    private static string ResolveDisplayTitle(string title) => title switch
-    {
-        "Online Devices" => "在线设备",
-        "Active Sessions" => "活跃会话",
-        "Transfer Tasks" => "传输任务",
-        "System Status" => "系统状态",
-        _ => title
-    };
-}
-
-// Weather metric grid cell (Humidity / Wind speed / Visibility / AQI). Key drives the
-// per-cell glyph + tint converters; Label/Value carry the localized label and the
-// pre-formatted value (with Mac units). Mirrors DashboardMetricView's FromMetric idiom.
-public sealed record WeatherMetricView(
-    string Key,
-    string Label,
-    string Value,
-    string TintKey)
-{
-    public static WeatherMetricView FromMetric(WeatherMetricSnapshot metric) =>
-        new(metric.Key, metric.Label, metric.Value, metric.TintKey);
+    private static string ResolveDisplayTitle(string title) => LabelKeyToLocalizedConverter.Localize(title);
 }
 
 public sealed record SettingsActionItemView(
@@ -273,7 +253,7 @@ public sealed record UsbDeviceStatView(
     string Value,
     string Detail)
 {
-    // zh caption for the USB stat card (mirrors the Mac USB 管理 stat cards). Title stays the
+    // Keep the stable automation key separate from the localized label. Title stays the
     // English key — the MetricGlyphConverter/MetricAccentBrushConverter key off it and the
     // parity gate asserts the English labels in UsbManagementWorkspaceClient.
     public string DisplayTitle => ResolveDisplayTitle(Title);
@@ -283,14 +263,7 @@ public sealed record UsbDeviceStatView(
     public static UsbDeviceStatView FromStat(UsbDeviceStat stat) =>
         new(stat.Title, stat.Value, stat.Detail);
 
-    private static string ResolveDisplayTitle(string title) => title switch
-    {
-        "MFi Certified" => "MFi 认证",
-        "Android Devices" => "Android 设备",
-        "Storage Devices" => "存储设备",
-        "Total Devices" => "设备总数",
-        _ => title
-    };
+    private static string ResolveDisplayTitle(string title) => LabelKeyToLocalizedConverter.Localize(title);
 }
 
 public sealed record UsbDeviceItemView(

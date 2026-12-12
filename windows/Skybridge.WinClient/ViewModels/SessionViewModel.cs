@@ -701,6 +701,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         _workspaceActionSurfaceTargets = new WorkspaceActionSurfaceTargets(collections);
         UsbDeviceStats = collections.UsbDeviceStats;
         UsbDevices = collections.UsbDevices;
+        UsbVolumes = collections.UsbVolumes;
         SettingsTabs = collections.SettingsTabs;
         SettingsActions = collections.SettingsActions;
         SettingsDetails = collections.SettingsDetails;
@@ -1030,6 +1031,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     public ObservableCollection<UsbDeviceStatView> UsbDeviceStats { get; }
 
     public ObservableCollection<UsbDeviceItemView> UsbDevices { get; }
+    public ObservableCollection<UsbVolumeItem> UsbVolumes { get; }
 
     public ObservableCollection<SettingsTabItemView> SettingsTabs { get; }
 
@@ -1105,10 +1107,14 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         private set => SetField(ref _weatherUpdatedRelative, value);
     }
 
+    public bool HasWeatherWarning => !string.IsNullOrEmpty(WeatherErrorMessage);
     public string WeatherErrorMessage
     {
         get => _weatherErrorMessage;
-        private set => SetField(ref _weatherErrorMessage, value);
+        private set
+        {
+            if (SetField(ref _weatherErrorMessage, value)) OnPropertyChanged(nameof(HasWeatherWarning));
+        }
     }
 
     // ---- Account block identity (sidebar PaneFooter) --------------------------------
@@ -2226,6 +2232,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     }
 
     public int UsbDeviceCount => UsbDevices.Count;
+    public int UsbVolumeCount => UsbVolumes.Count;
 
     public string SettingsStatus
     {

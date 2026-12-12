@@ -54,6 +54,7 @@ public sealed class SkyBridgeSettings
     public bool ShowTopBarNetworkSpeed { get; set; } = true;
     public bool ShowTopBarNetworkLatency { get; set; } = true;
     public int ConnectionTimeout { get; set; } = 10;
+    public const int MaximumRetryCount = 10;
     public int RetryCount { get; set; } = 3; // single source of truth; shared w/ File Transfer + Advanced
 
     // ---- Devices ---------------------------------------------------------------------
@@ -373,7 +374,15 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public bool ShowTopBarNetworkSpeed { get => _model.ShowTopBarNetworkSpeed; set => Set(_model.ShowTopBarNetworkSpeed, value, v => _model.ShowTopBarNetworkSpeed = v); }
     public bool ShowTopBarNetworkLatency { get => _model.ShowTopBarNetworkLatency; set => Set(_model.ShowTopBarNetworkLatency, value, v => _model.ShowTopBarNetworkLatency = v); }
     public int ConnectionTimeout { get => _model.ConnectionTimeout; set => Set(_model.ConnectionTimeout, value, v => _model.ConnectionTimeout = v); }
-    public int RetryCount { get => _model.RetryCount; set => Set(_model.RetryCount, value, v => _model.RetryCount = v); }
+    public int RetryCount
+    {
+        get => _model.RetryCount;
+        set
+        {
+            if (value is < 0 or > SkyBridgeSettings.MaximumRetryCount) throw new ArgumentOutOfRangeException(nameof(value));
+            Set(_model.RetryCount, value, v => _model.RetryCount = v);
+        }
+    }
 
     // ---- Devices ---------------------------------------------------------------------
     public bool AutoConnectPairedDevices { get => _model.AutoConnectPairedDevices; set => Set(_model.AutoConnectPairedDevices, value, v => _model.AutoConnectPairedDevices = v); }

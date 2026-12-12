@@ -29,7 +29,8 @@ internal sealed class ReadOnlyWorkspaceSnapshotHandlers
         _snapshotApplier.ApplyUsbManagement(
             snapshot,
             _collections.UsbDeviceStats,
-            _collections.UsbDevices);
+            _collections.UsbDevices,
+            _collections.UsbVolumes);
 
     public void ApplyRemoteDesktop(RemoteDesktopWorkspaceSnapshot snapshot) =>
         _snapshotApplier.ApplyRemoteDesktop(

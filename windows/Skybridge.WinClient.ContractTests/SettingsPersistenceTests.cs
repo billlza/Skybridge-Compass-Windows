@@ -12,6 +12,8 @@ internal static class SettingsPersistenceTests
         ("settings observers always see the complete appearance decision", CoherentAppearance),
         ("cache storage counts nested files and restricts clearing to the cache", CacheContents),
         ("busy storage returns an explicit bounded failure and can retry after release", WriterContention),
+        ("invalid retry limits never block persistence of an unrelated preference", BoundedRetries),
+        ("settings replacement preserves a byte order mark and all complete bytes", ReplaceWithBom),
         ("late changes on disk cannot be replaced by defaults or stale delayed writes", LateReplacement),
         ("explicit reset retires the previous debounce callback without recreating a file", ResetBeforeDebounce),
     ];
@@ -228,6 +230,64 @@ internal static class SettingsPersistenceTests
         finally { root.Delete(true); }
     }
 
+    private static Task BoundedRetries()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-settings-");
+        try
+        {
+            var store = NewStore(root);
+            using (var service = new SettingsService(store))
+            {
+                foreach (var legal in new[] { 0, 10, 6 })
+                {
+                    service.RetryCount = legal;
+                    Require(service.RetryCount == legal, "Valid retry preference was not accepted.");
+                }
+                foreach (var invalid in new[] { -1, 11, 99, int.MaxValue })
+                {
+                    try { service.RetryCount = invalid; }
+                    catch (ArgumentOutOfRangeException)
+                    {
+                        Require(service.RetryCount == 6, "Invalid retry escaped into the pending snapshot.");
+                        continue;
+                    }
+                    throw new InvalidOperationException("Invalid retry count reached the live settings.");
+                }
+                service.Language = "en-US";
+            }
+            var value = new SettingsStore(root.FullName).Load();
+            Require(value.Trusted && value.Settings.Language == "en-US" && value.Settings.RetryCount == 6,
+                "The invalid retry blocked a valid language edit.");
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
+    }
+
+    private static Task ReplaceWithBom()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-settings-");
+        try
+        {
+            var store = NewStore(root);
+            var data = File.ReadAllBytes(store.FilePath);
+            File.WriteAllBytes(store.FilePath, [0xef, 0xbb, 0xbf, .. data]);
+            var baseline = store.Load();
+            Require(baseline.Trusted && baseline.Settings.Language == "ja", "An existing UTF-8 BOM was rejected.");
+            using var held = new FileStream(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var changed = baseline.Settings.Clone(); changed.Language = "en-US";
+            Require(store.Save(changed, baseline).Succeeded, "An independent reader prevented atomic replacement.");
+            byte[] bytes = new byte[held.Length];
+            held.ReadExactly(bytes);
+            Require(bytes.Length == data.Length + 3 && bytes.AsSpan(3).SequenceEqual(data) && held.ReadByte() == -1,
+                "A reader saw a truncated or mixed generation.");
+            var reopened = new SettingsStore(root.FullName).Load();
+            Require(reopened.Trusted && reopened.Settings.Language == "en-US" && !root.GetFiles("*.tmp").Any(),
+                "New reader did not see a complete committed generation.");
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
+    }
+
     internal static async Task OtherWriter()
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -239,10 +299,94 @@ internal static class SettingsPersistenceTests
         Console.WriteLine("ready");
         var operation = await Console.In.ReadLineAsync(limit.Token);
         var next = baseline.Settings.Clone();
+        if (operation == "replace")
+        {
+            Console.WriteLine(store.Save(Replacement()).Status);
+            return;
+        }
         if (operation == "appearance") next.AppearanceMode = "system";
         else if (operation == "competing") next.Language = "zh-Hans";
         else throw new InvalidDataException("Unexpected test operation.");
         Console.WriteLine(store.Save(next, baseline).Status);
+    }
+
+    private static System.Diagnostics.Process StartChild(DirectoryInfo root)
+    {
+        var child = new System.Diagnostics.Process();
+        var start = child.StartInfo;
+        start.FileName = Environment.ProcessPath ?? throw new InvalidOperationException("Missing test host.");
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        start.WorkingDirectory = root.FullName;
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(SettingsPersistenceTests).Assembly.Location);
+        start.ArgumentList.Add("--settings-other-writer");
+        start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+        Require(child.Start(), "Cannot launch the independent settings writer.");
+        return child;
+    }
+
+    private static SkyBridgeSettings Replacement() => new()
+    {
+        Language = "en-US", AppearanceMode = "dark", UseDarkMode = true, CompactMode = false, RetryCount = 4
+    };
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static async Task WindowsByteRangeLocks()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-concurrent-settings-");
+        try
+        {
+            var store = new SettingsStore(root.FullName);
+            var original = new SkyBridgeSettings
+            {
+                Language = "ja", AppearanceMode = "light", UseDarkMode = false, CompactMode = true, RetryCount = 6
+            };
+            Require(store.Save(original).Succeeded, "Cannot prepare profile A.");
+            var a = File.ReadAllBytes(store.FilePath);
+            Require(store.Save(Replacement()).Succeeded, "Cannot prepare profile B.");
+            var b = File.ReadAllBytes(store.FilePath);
+            Require(a.Length > 0 && b.Length > a.Length, "The lock matrix needs B longer than A.");
+            for (int run = 0; run < 2; run++)
+            foreach (long offset in new long[] { 0, b.Length / 2, a.Length - 1, b.Length - 1, b.Length + 1024 })
+            {
+                Require(store.Save(original).Succeeded, "Cannot restore A.");
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                using var child = StartChild(root);
+                var error = child.StandardError.ReadToEndAsync();
+                try
+                {
+                    Require(await child.StandardOutput.ReadLineAsync(limit.Token) == "ready", "Writer did not load A.");
+                    string? result;
+                    using (var held = new FileStream(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    {
+                        held.Lock(offset, 1);
+                        try
+                        {
+                            await child.StandardInput.WriteLineAsync("replace");
+                            result = await child.StandardOutput.ReadLineAsync(limit.Token);
+                            await child.WaitForExitAsync(limit.Token);
+                        }
+                        finally { held.Unlock(offset, 1); }
+                    }
+                    Require(child.ExitCode == 0 && (await error).Length == 0, "The native writer failed.");
+                    bool blocked = offset < a.Length;
+                    var expected = blocked ? a : b;
+                    var next = new SettingsStore(root.FullName).Load();
+                    Require(result == (blocked ? "IoFailure" : "Saved") && next.Trusted &&
+                        File.ReadAllBytes(store.FilePath).SequenceEqual(expected) && !root.GetFiles("*.tmp").Any(),
+                        $"Locked byte {offset} of {a.Length} -> {b.Length}: result {result}, reopened {next.Status}.");
+                    Require(store.Save(Replacement()).Succeeded && File.ReadAllBytes(store.FilePath).SequenceEqual(b),
+                        "Recovery failed after removing an independent byte-range lock.");
+                }
+                finally
+                {
+                    if (!child.HasExited) { child.Kill(); await child.WaitForExitAsync(); }
+                }
+            }
+            Console.WriteLine("PASS Windows settings preserve the exact previous bytes under 6 independent locks and accept 4 beyond EOF");
+        }
+        finally { root.Delete(true); }
     }
 
     private static async Task ConcurrentProcesses()
@@ -255,17 +399,7 @@ internal static class SettingsPersistenceTests
                 var store = NewStore(root);
                 var baseline = store.Load();
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-                using var child = new System.Diagnostics.Process();
-                var start = child.StartInfo;
-                start.FileName = Environment.ProcessPath ?? throw new InvalidOperationException("Missing test host.");
-                start.UseShellExecute = false;
-                start.CreateNoWindow = true;
-                start.WorkingDirectory = root.FullName;
-                if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-                    start.ArgumentList.Add(typeof(SettingsPersistenceTests).Assembly.Location);
-                start.ArgumentList.Add("--settings-other-writer");
-                start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
-                Require(child.Start(), "Cannot launch the independent settings writer.");
+                using var child = StartChild(root);
                 var error = child.StandardError.ReadToEndAsync();
                 try
                 {

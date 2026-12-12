@@ -357,20 +357,21 @@
                         IsOn="{Binding Settings.KeepSystemAwakeDuringTransfer, Mode=TwoWay}" />
                 </Grid>
 
-                <!-- 重试次数 → Settings.RetryCount (REAL-PERSIST, shared key; numeric TextBox) -->
-                <StackPanel Spacing="6">
-                    <TextBlock
-                        x:Uid="SettingsCommonRetryCount"
-                        Text="重试次数"
-                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-                    <TextBox
-                        x:Uid="SettingsFileTransferRetryCountBox"
-                        Text="{Binding Settings.RetryCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                        PlaceholderText="次"
-                        InputScope="Number"
-                        MaxLength="2"
-                        HorizontalAlignment="Left"
-                        Width="120" />
+                <StackPanel Spacing="4">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TransferRetryLabel" x:Uid="SettingsCommonRetryCount"
+                            Text="重试次数" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Settings.RetryCount}"
+                            Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                    </Grid>
+                    <Slider Minimum="0" Maximum="10" StepFrequency="1"
+                        AutomationProperties.AutomationId="Skybridge.Settings.TransferRetries"
+                        AutomationProperties.LabeledBy="{Binding ElementName=TransferRetryLabel}"
+                        Value="{Binding Settings.RetryCount, Mode=TwoWay}" />
                 </StackPanel>
             </StackPanel>
         </Border>
