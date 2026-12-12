@@ -17,6 +17,9 @@ internal static class RemoteControlViewerSessionTests
         ("viewer rejects authenticated video before local host approval", RejectUnapprovedVideo),
         ("viewer binds approval and subsequent input to the current host grant", ApprovalAndHandoff),
         ("viewer rejects acknowledgements for a different transaction", RejectDifferentTransaction),
+        ("viewer decodes the Swift approval and three authenticated desktop end reasons", SwiftEndNotices),
+        ("viewer honors an authenticated desktop stop and withdraws the input grant", AuthenticatedStop),
+        ("viewer reports capture failure and rejects stale unnegotiated or mismatched desktop termination", RejectInvalidTermination),
         ("viewer media backpressure remains cancellable and protects key lifetime", CancelBackpressuredMedia),
         ("viewer video overflow resumes only from a complete refresh frame", VideoBufferRecovery),
         ("viewer video recovery deadline fails explicitly", VideoBufferDeadline),
@@ -258,6 +261,105 @@ internal static class RemoteControlViewerSessionTests
         {
             fixture.Cancel();
             await ThrowsAsync<OperationCanceledException>(() => run);
+        }
+    }
+
+    internal static IEnumerable<byte[]> SwiftEndResponses()
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "mac-session-ended-v1.json"));
+        using var document = System.Text.Json.JsonDocument.Parse(bytes);
+        var messages = document.RootElement.GetProperty("messages");
+        Require(messages.GetArrayLength() == 4, "Swift receipt fixture is incomplete.");
+        RemoteControlMessage Read(int i) => RemoteControlWire.Decode<RemoteControlMessage>(
+            System.Text.Encoding.UTF8.GetBytes(messages[i].GetRawText()));
+        var initial = Read(0);
+        var receipt = RemoteControlWire.Decode<RemoteStreamAcknowledgement>(initial.Payload);
+        Require(initial.Type == "streamConfigurationAck" && initial.InputControlLease is null &&
+            receipt.ControlAccess is { Role: "observer", Lease: null, Revision: 53 } &&
+            receipt.SessionTerminationVersion == 1 && receipt.ScreenFrameTransport == "sbrf-v1", "Swift receipt mismatch.");
+        receipt.ControlAccess!.Validate();
+        yield return RemoteControlWire.EncodeMessage("streamConfigurationAck", receipt);
+        var reasons = new[] { "userStopped", "permissionRevoked", "captureFailed" };
+        for (var i = 1; i < 4; i++)
+        {
+            var message = Read(i);
+            var end = RemoteControlWire.Decode<RemoteStreamTermination>(message.Payload);
+            end.Validate(receipt.SessionTerminationVersion, receipt.Transaction);
+            Require(message.Type == "sessionEnded" && message.InputControlLease is null && end.Reason == reasons[i - 1],
+                "Swift termination reason mismatch.");
+            yield return RemoteControlWire.EncodeMessage("sessionEnded", end);
+        }
+    }
+
+    private static Task SwiftEndNotices()
+    {
+        Require(SwiftEndResponses().ToArray().Length == 4, "Incomplete desktop termination responses.");
+        return Task.CompletedTask;
+    }
+
+    private static async Task AuthenticatedStop()
+    {
+        foreach (var reason in new[] { "userStopped", "permissionRevoked" })
+        {
+            using var fixture = new Fixture();
+            using var session = fixture.Session((_, _) => Task.CompletedTask);
+            var run = session.RunAsync(fixture.Token);
+            var config = await fixture.ReadConfiguration();
+            var grant = new RemoteControlAccess(1, 1, "controller", Guid.NewGuid());
+            var transaction = config.StreamConfigurationTransaction;
+            await fixture.Send(RemoteControlWire.EncodeMessage("streamConfigurationAck", new
+            {
+                transaction, acceptedAt = 1.0, audioEndpointPresent = false,
+                screenFrameTransport = "sbrf-v1", controlAccess = grant, sessionTerminationVersion = 1
+            }), RemoteControlSecurePacketType.Control);
+            Require(await session.Ready == grant, "Missing initial approval.");
+            await fixture.Send(RemoteControlWire.EncodeMessage("sessionEnded",
+                new { version = 1, transaction, reason }), RemoteControlSecurePacketType.Control);
+            await run.WaitAsync(fixture.Token);
+            Require(config.SessionTerminationVersion == 1 && session.EndReason == reason, "The negotiated reason was lost.");
+            Require(session.Access is null, "A stopped viewer retained control.");
+            await ThrowsAsync<RemoteControlViewerInputAuthorityChangedException>(() =>
+                session.SendInputAsync("mouseEvent", new { }, grant, fixture.Token));
+        }
+    }
+
+    private static async Task RejectInvalidTermination()
+    {
+        foreach (var mode in new[] { "early", "absent", "wrong", "unknown", "v2", "unsupported", "changed", "lease", "stale", "lost" })
+        {
+            using var fixture = new Fixture();
+            using var session = fixture.Session((_, _) => throw new InvalidOperationException("Unexpected media."));
+            var run = session.RunAsync(fixture.Token);
+            var cfg = await fixture.ReadConfiguration();
+            var transaction = cfg.StreamConfigurationTransaction;
+            var grant = new RemoteControlAccess(1, 1, "observer", null);
+            var notice = RemoteControlWire.EncodeMessage("sessionEnded",
+                new RemoteStreamTermination(mode == "v2" ? 2 : 1, mode == "wrong" ? new(Guid.NewGuid()) : transaction,
+                    mode == "unknown" ? "done" : "captureFailed"), mode == "lease" ? Guid.NewGuid() : null);
+            var stale = mode == "stale" ? fixture.PeerSecure.Seal(notice, RemoteControlSecurePacketType.Control) : null;
+            if (mode != "early")
+            {
+                int? version = mode switch { "absent" => null, "unsupported" => 2, _ => 1 };
+                await fixture.Send(RemoteControlWire.EncodeMessage("streamConfigurationAck",
+                    new RemoteStreamAcknowledgement(1, transaction, null, false, "sbrf-v1", null, grant, version)),
+                    RemoteControlSecurePacketType.Control);
+                if (mode != "unsupported") Require(await session.Ready == grant, "A valid receipt was missed.");
+            }
+            if (mode == "changed") await fixture.Acknowledge(cfg, grant);
+            else if (stale is not null) await fixture.Peer.SendAsync(stale, fixture.Token);
+            else if (mode != "unsupported") await fixture.Send(notice, RemoteControlSecurePacketType.Control);
+            if (mode == "lost")
+            {
+                await ThrowsAsync<RemoteCaptureEndedException>(() => run);
+                Require(session.EndReason == RemoteStreamTermination.CaptureFailed, "Capture loss was reported as a local stop.");
+            }
+            else
+            {
+                await ThrowsAsync<InvalidDataException>(() => run);
+                if (mode is "early" or "unsupported") await ThrowsAsync<InvalidDataException>(async () => _ = await session.Ready);
+                Require(session.EndReason is null, "An unverified cause reached the user.");
+            }
+            Require(session.Access is null, "Control remained active after shutdown.");
         }
     }
 

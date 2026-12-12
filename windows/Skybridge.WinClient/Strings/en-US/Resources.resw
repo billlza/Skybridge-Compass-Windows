@@ -1782,6 +1782,9 @@
   <data name="RemoteClipboardActive" xml:space="preserve"><value>Control granted · Sharing newly copied text and images both ways</value></data>
   <data name="RemoteViewerControlling" xml:space="preserve"><value>Connected · Keyboard and mouse control granted</value></data>
   <data name="RemoteViewerObserving" xml:space="preserve"><value>Connected · View only</value></data>
+  <data name="RemoteViewerRevoked" xml:space="preserve"><value>The host withdrew permission to view this screen.</value></data>
+  <data name="RemoteViewerHostEnded" xml:space="preserve"><value>The host stopped sharing.</value></data>
+  <data name="RemoteViewerCaptureFailed" xml:space="preserve"><value>The host could not continue screen capture.</value></data>
   <data name="RemoteViewerDisconnected" xml:space="preserve"><value>Remote viewing ended.</value></data>
   <data name="RemoteViewerSignInRequired" xml:space="preserve"><value>Sign in before connecting so the other device can show who is requesting control.</value></data>
   <data name="AccountRestoreNetworkFailure" xml:space="preserve"><value>The account service is temporarily unavailable. Your saved sign-in is retained; retry when the network recovers.</value></data>

@@ -6,6 +6,13 @@ using System.Text.Json;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.ViewModels;
 
+if (args.SequenceEqual(["--desktop-termination-wire"]))
+{
+    foreach (var message in RemoteControlViewerSessionTests.SwiftEndResponses())
+        Console.WriteLine(Encoding.UTF8.GetString(message));
+    return;
+}
+
 if (args.SequenceEqual(["--clipboard-wire"]))
 {
     foreach (var message in RemoteClipboardTests.EncodeReplies())

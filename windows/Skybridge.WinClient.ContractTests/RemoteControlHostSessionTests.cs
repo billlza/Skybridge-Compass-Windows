@@ -27,6 +27,9 @@ internal static class RemoteControlHostSessionTests
         ("host drains media before retiring session keys", DisposeJoinsMedia),
         ("host retries only the retained input owner after media has ended", CleanupAfterWorkerCompletion),
         ("host worker failure cancels and joins the outstanding control reader", WorkerFailureJoinsReader),
+        ("host desktop termination follows only the latest acknowledged stream and releases input", EndNegotiatedStream),
+        ("host capture failure preserves both the bound notice and original cause", CaptureTermination),
+        ("host preserves terminal delivery failures and never claims legacy support", FailedTermination),
         ("host reports both worker and control-reader failures", ConcurrentWorkerReaderFailure),
         ("host failed acknowledgements never start prepared media", FailedAcknowledgement),
         ("host reports rejection delivery and preparation failures together", FailedRejection),
@@ -316,6 +319,71 @@ internal static class RemoteControlHostSessionTests
         await fixture.Session.DisposeAsync();
         Require(stream.DisposeCalls == 2 && stream.FakeInput.Actions.SequenceEqual(new[] { "release" }),
             "Retry did not release the retained input owner exactly once after worker completion.");
+    }
+
+    private static async Task EndNegotiatedStream()
+    {
+        foreach (var reason in new[] { RemoteStreamTermination.PermissionRevoked, RemoteStreamTermination.UserStopped })
+        {
+            await using var fixture = new SessionFixture();
+            var config = Configuration() with { SessionTerminationVersion = 1 };
+            await fixture.Send("streamConfiguration", config);
+            var first = await fixture.ReadAcknowledgement();
+            Require(first.SessionTerminationVersion == 1, "Host omitted the agreement.");
+            var replacement = Configuration() with { SessionTerminationVersion = 1 };
+            await fixture.Send("streamConfiguration", replacement);
+            var receipt = await fixture.ReadAcknowledgement();
+            Require(receipt.SessionTerminationVersion == 1 && receipt.Transaction != first.Transaction, "Missing replacement.");
+            fixture.Session.RequestEnd(reason);
+            fixture.Session.RequestEnd(reason == RemoteStreamTermination.UserStopped
+                ? RemoteStreamTermination.PermissionRevoked : RemoteStreamTermination.UserStopped);
+            await fixture.CancelRun();
+            var message = await fixture.ReadMessage();
+            Require(message.Type == "sessionEnded" && message.InputControlLease is null, "Missing terminal CONTROL notice.");
+            var end = RemoteControlWire.Decode<RemoteStreamTermination>(message.Payload);
+            end.Validate(1, replacement.StreamConfigurationTransaction);
+            Require(end.Reason == reason && fixture.LastStream!.FakeInput.Actions.Contains("release") &&
+                fixture.LastStream.DisposeCalls == 1 && !fixture.Transport.Outgoing.Reader.TryRead(out _),
+                "Session shutdown was duplicated or input survived termination.");
+        }
+    }
+
+    private static async Task CaptureTermination()
+    {
+        await using var fixture = new SessionFixture();
+        var config = Configuration() with { SessionTerminationVersion = 1 };
+        await fixture.Send("streamConfiguration", config);
+        var receipt = await fixture.ReadAcknowledgement();
+        var failure = new IOException("lost display");
+        fixture.LastStream!.FailWorker(failure);
+        Require(ReferenceEquals(await fixture.ExpectFailure<IOException>(), failure), "Capture failure was lost.");
+        var message = await fixture.ReadMessage();
+        var end = RemoteControlWire.Decode<RemoteStreamTermination>(message.Payload);
+        end.Validate(receipt.SessionTerminationVersion, receipt.Transaction);
+        Require(message.Type == "sessionEnded" && end.Reason == "captureFailed" && fixture.Transport.ActiveReads == 0,
+            "The host did not explain why the approved stream ended.");
+    }
+
+    private static async Task FailedTermination()
+    {
+        Throws<NotSupportedException>(() => (Configuration() with { SessionTerminationVersion = 2 }).Validate(IPAddress.Loopback, "test-session"));
+        await using (var legacy = new SessionFixture())
+        {
+            await legacy.Send("streamConfiguration", Configuration());
+            Require((await legacy.ReadAcknowledgement()).SessionTerminationVersion is null, "Fabricated termination support.");
+            legacy.Session.RequestEnd(RemoteStreamTermination.UserStopped);
+            await legacy.CancelRun();
+            Require(!legacy.Transport.Outgoing.Reader.TryRead(out _), "Unnegotiated notice sent.");
+        }
+        await using var fixture = new SessionFixture();
+        await fixture.Send("streamConfiguration", Configuration() with { SessionTerminationVersion = 1 });
+        await fixture.ReadAcknowledgement();
+        var write = new IOException("terminal send interrupted");
+        fixture.Transport.BeforeSend = (_, _) => Task.FromException(write);
+        var capture = new IOException("display unplugged");
+        fixture.LastStream!.FailWorker(capture);
+        var combined = await fixture.ExpectFailure<AggregateException>();
+        Require(combined.InnerExceptions.Contains(capture) && combined.InnerExceptions.Contains(write), "Missing shutdown causes.");
     }
 
     private static async Task WorkerFailureJoinsReader()

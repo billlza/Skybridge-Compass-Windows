@@ -1738,6 +1738,9 @@
   <data name="RemoteClipboardActive" xml:space="preserve"><value>操作を許可しました · 新しくコピーしたテキストと画像を双方向で共有中</value></data>
   <data name="RemoteViewerControlling" xml:space="preserve"><value>接続済み · キーボードとマウスの操作が許可されました</value></data>
   <data name="RemoteViewerObserving" xml:space="preserve"><value>接続済み · 表示のみ</value></data>
+  <data name="RemoteViewerRevoked" xml:space="preserve"><value>相手が画面の閲覧許可を取り消しました。</value></data>
+  <data name="RemoteViewerHostEnded" xml:space="preserve"><value>相手が画面共有を停止しました。</value></data>
+  <data name="RemoteViewerCaptureFailed" xml:space="preserve"><value>相手の画面キャプチャに失敗したため、共有が中断しました。</value></data>
   <data name="RemoteViewerDisconnected" xml:space="preserve"><value>リモート表示が終了しました。</value></data>
   <data name="RemoteViewerSignInRequired" xml:space="preserve"><value>接続前にサインインして、接続先に操作を要求したアカウントを表示してください。</value></data>
   <data name="AccountRestoreNetworkFailure" xml:space="preserve"><value>アカウントサービスを一時的に利用できません。保存済みの認証情報は保持されています。ネットワーク復旧後に再試行してください。</value></data>

@@ -202,7 +202,16 @@ public sealed partial class RemoteControlViewerWindow : Window
         InputSurface.IsEnabled = false;
         if (outcome.CleanupFailures.Count > 0)
             StatusText.Text = new AggregateException("Remote viewing cleanup failed.", outcome.CleanupFailures).Message;
-        else StatusText.Text = (_inputFailure ?? outcome.Failure)?.Message ?? _text("RemoteViewerDisconnected");
+        else if (_inputFailure is { } inputFailure) StatusText.Text = inputFailure.Message;
+        else if (outcome.Failure is not null and not RemoteCaptureEndedException)
+            StatusText.Text = outcome.Failure.Message;
+        else StatusText.Text = _text(outcome.EndReason switch
+        {
+            RemoteStreamTermination.PermissionRevoked => "RemoteViewerRevoked",
+            RemoteStreamTermination.UserStopped => "RemoteViewerHostEnded",
+            RemoteStreamTermination.CaptureFailed => "RemoteViewerCaptureFailed",
+            _ => "RemoteViewerDisconnected"
+        });
         try { await FinishConnectionAsync(connection); }
         catch (Exception failure) { if (!_closing) StatusText.Text = failure.Message; }
     }

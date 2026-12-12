@@ -18,6 +18,8 @@ internal sealed class RemoteControlViewerSession : IDisposable
     private readonly RemoteStreamConfiguration _configuration;
     private RemoteControlAccess? _access;
     private bool _acknowledged;
+    private int? _terminationVersion;
+    internal string? EndReason { get; private set; }
     private bool _receivedSyncFrame;
     private ulong _lastSequence;
     private ulong _lastTimestamp;
@@ -49,13 +51,14 @@ internal sealed class RemoteControlViewerSession : IDisposable
             SeparateCursorChannelEnabled = false, InteractionOverlayChannelEnabled = false,
             ScreenFrameTransport = "sbrf-v1", AudioRedirectionEnabled = false, AudioTransport = "disabled",
             RemoteControlAccessVersion = RemoteControlAccess.CurrentVersion,
+            SessionTerminationVersion = RemoteStreamTermination.CurrentVersion,
             RemoteControlSecurityIdentity = localIdentity,
             StreamConfigurationTransaction = new(Guid.NewGuid()), SentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d
         };
     }
 
     internal Task<RemoteControlAccess> Ready => _ready.Task;
-    internal RemoteControlAccess? Access { get { lock (_accessGate) return _acknowledged ? _access : null; } }
+    internal RemoteControlAccess? Access { get { lock (_accessGate) return _acknowledged && !_stopped ? _access : null; } }
 
     private bool WithClipboardAuthority(Guid lease, Action? apply)
     {
@@ -78,7 +81,14 @@ internal sealed class RemoteControlViewerSession : IDisposable
     private async Task RunAndJoinAsync(CancellationToken cancellationToken)
     {
         try { await _clipboard.RunAsync(ReceiveAsync, cancellationToken).ConfigureAwait(false); }
-        finally { Volatile.Write(ref _stopped, true); }
+        finally
+        {
+            lock (_accessGate)
+            {
+                _access = null;
+                Volatile.Write(ref _stopped, true);
+            }
+        }
     }
 
     private async Task ReceiveAsync(CancellationToken cancellationToken)
@@ -105,6 +115,22 @@ internal sealed class RemoteControlViewerSession : IDisposable
                                 await ReceiveHostClipboardAsync(message, opened.Counter, token).ConfigureAwait(false);
                             else
                             {
+                                if (message.InputControlLease.HasValue)
+                                    throw new InvalidDataException("Host status messages cannot contain an input lease.");
+                                if (message.Type == "sessionEnded")
+                                {
+                                    if (!_acknowledged || opened.Counter <= _lastClipboardBoundary)
+                                        throw new InvalidDataException("Desktop termination arrived outside the acknowledged control stream.");
+                                    var end = RemoteControlWire.Decode<RemoteStreamTermination>(message.Payload);
+                                    end.Validate(_terminationVersion, _configuration.StreamConfigurationTransaction);
+                                    lock (_accessGate)
+                                    {
+                                        _access = null;
+                                        EndReason = end.Reason;
+                                    }
+                                    if (end.Reason == RemoteStreamTermination.CaptureFailed) throw new RemoteCaptureEndedException();
+                                    return;
+                                }
                                 HandleControl(message);
                                 _lastClipboardBoundary = Math.Max(_lastClipboardBoundary, opened.Counter);
                             }
@@ -167,11 +193,15 @@ internal sealed class RemoteControlViewerSession : IDisposable
                     acknowledgement.StreamRefreshToken is not null || acknowledgement.ScreenFrameTransport != "sbrf-v1" ||
                     acknowledgement.AudioEndpointPresent || acknowledgement.FramePresentationAckVersion is not null ||
                     !double.IsFinite(acknowledgement.AcceptedAt) || acknowledgement.AcceptedAt <= 0 ||
-                    acknowledgement.ControlAccess is null)
+                    acknowledgement.ControlAccess is null ||
+                    (acknowledgement.SessionTerminationVersion.HasValue &&
+                        acknowledgement.SessionTerminationVersion != _configuration.SessionTerminationVersion) ||
+                    (_acknowledged && _terminationVersion != acknowledgement.SessionTerminationVersion))
                     throw new InvalidDataException("The host acknowledgement does not match this viewer's stream transaction and capabilities.");
                 ApplyAccess(acknowledgement.ControlAccess);
                 if (!_acknowledged)
                 {
+                    _terminationVersion = acknowledgement.SessionTerminationVersion;
                     lock (_accessGate) _acknowledged = true;
                     UpdateClipboard(acknowledgement.ControlAccess);
                     _accessChanged(acknowledgement.ControlAccess);
@@ -216,13 +246,23 @@ internal sealed class RemoteControlViewerSession : IDisposable
     internal Task SendInputAsync<T>(string type, T payload, RemoteControlAccess expectedAccess, CancellationToken cancellationToken)
     {
         if (type is not ("mouseEvent" or "keyboardEvent")) throw new ArgumentOutOfRangeException(nameof(type));
-        lock (_accessGate)
+        ReadOnlyMemory<byte> Prepare()
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_acknowledged || _access != expectedAccess || !expectedAccess.AllowsInput)
-                throw new RemoteControlViewerInputAuthorityChangedException();
+            lock (_accessGate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_stopped || !_acknowledged || _access != expectedAccess || !expectedAccess.AllowsInput)
+                    throw new RemoteControlViewerInputAuthorityChangedException();
+                var bytes = RemoteControlWire.EncodeMessage(type, payload, expectedAccess.Lease);
+                try { return _secure.Seal(bytes, RemoteControlSecurePacketType.Control); }
+                finally { CryptographicOperations.ZeroMemory(bytes); }
+            }
         }
-        return SendControlAsync(RemoteControlWire.EncodeMessage(type, payload, expectedAccess.Lease), cancellationToken);
+        // An input request may have waited behind an image transfer. Recheck
+        // the exact grant when the sole TCP writer can commit this event.
+        return _transport is TcpProductControlTransport tcp
+            ? tcp.SendAdmittedAsync(Prepare, cancellationToken)
+            : _transport.SendAsync(Prepare(), cancellationToken);
     }
 
     private async Task SendControlAsync(byte[] plaintext, CancellationToken cancellationToken)

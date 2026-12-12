@@ -316,6 +316,7 @@
     <Compile Include="RemoteControlHostAccessTests.cs" />
     <Compile Include="WindowsRemoteControlAudioAdvertisementTests.cs" />
     <Compile Include="WindowsDesktopBackendContractTests.cs" />
+    <None Update="Fixtures\mac-session-ended-v1.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\remote-control-mac-wire-v1.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup><Compile Include="..\Skybridge.WinClient\Services\WebRtcProductHandshakeIdentity.cs" Link="Services\WebRtcProductHandshakeIdentity.cs" /></ItemGroup>

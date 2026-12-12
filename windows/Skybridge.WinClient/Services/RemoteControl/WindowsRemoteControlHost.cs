@@ -25,6 +25,7 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
         internal readonly CancellationTokenSource Cancellation = cancellation;
         internal Task Worker = Task.CompletedTask;
         internal RemoteControlHostSession? PendingCleanup;
+        internal RemoteControlHostSession? Active;
     }
     private readonly object _peersGate = new();
     private readonly object _statusGate = new();
@@ -117,10 +118,19 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
             {
                 var client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
                 var peerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                PeerEntry? peer = null;
                 Guid id;
                 try
                 {
-                    id = _access.Reserve(() => { peerCancellation.Cancel(); client.Dispose(); });
+                    id = _access.Reserve(() =>
+                    {
+                        // A negotiated local stop needs the existing authenticated
+                        // writer after canceling its sole reader. Every other
+                        // disconnect keeps the immediate carrier close.
+                        var ending = peer is not null && Volatile.Read(ref peer.Active)?.HasEndRequest == true;
+                        peerCancellation.Cancel();
+                        if (!ending) client.Dispose();
+                    });
                 }
                 catch (RemoteControlHostCapacityException)
                 {
@@ -128,7 +138,7 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
                     client.Dispose();
                     continue;
                 }
-                var entry = new PeerEntry(id, peerCancellation);
+                var entry = peer = new PeerEntry(id, peerCancellation);
                 lock (_peersGate) _peers.Add(id, entry);
                 entry.Worker = Task.Run(() => HandlePeerAsync(entry, client), CancellationToken.None);
             }
@@ -190,6 +200,7 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
             session = new RemoteControlHostSession(transport, handshake.Keys, endpoint.Address,
                 (configuration, video, audio) => new WindowsRemoteControlStream(configuration, video, audio),
                 (frames, packets) => _access.ReportCounters(entry.Id, frames, packets), _access, entry.Id, _clipboard);
+            Volatile.Write(ref entry.Active, session);
             phase = "desktop-stream";
             await session.RunAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -210,6 +221,7 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
         }
         finally
         {
+            Volatile.Write(ref entry.Active, null);
             _access.Disconnect(entry.Id);
             transport.Close();
             if (session is not null)
@@ -238,7 +250,15 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
     internal Task TransferInputAsync(Guid id, bool shareClipboard, CancellationToken cancellationToken) =>
         _access.TransferInputAsync(id, cancellationToken, shareClipboard);
 
-    internal void DisconnectSession(Guid id) => _access.Disconnect(id);
+    internal void DisconnectSession(Guid id)
+    {
+        lock (_peersGate)
+        {
+            if (_peers.TryGetValue(id, out var entry))
+                Volatile.Read(ref entry.Active)?.RequestEnd(RemoteStreamTermination.PermissionRevoked);
+        }
+        _access.Disconnect(id);
+    }
 
     private void RefreshSessionStatus()
     {
@@ -277,6 +297,11 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
             var lifetime = _lifetime;
             if (lifetime is null) return;
             var failures = new List<Exception>();
+            lock (_peersGate)
+            {
+                foreach (var entry in _peers.Values)
+                    Volatile.Read(ref entry.Active)?.RequestEnd(RemoteStreamTermination.UserStopped);
+            }
             await lifetime.CancelAsync().ConfigureAwait(false);
             _listener?.Stop();
             _localPort = null;

@@ -76,6 +76,7 @@ internal sealed record RemoteStreamConfiguration
     public ulong? StreamRefreshToken { get; init; }
     public int? FramePresentationAckVersion { get; init; }
     public int? RemoteControlAccessVersion { get; init; }
+    public int? SessionTerminationVersion { get; init; }
     public RemoteControlSecurityIdentity? RemoteControlSecurityIdentity { get; init; }
     [JsonPropertyName("captureDisplayID")] public uint? CaptureDisplayId { get; init; }
     [JsonRequired] public RemoteStreamTransaction StreamConfigurationTransaction { get; init; } = new(Guid.Empty);
@@ -92,6 +93,8 @@ internal sealed record RemoteStreamConfiguration
         if (TargetFrameRate < 0) throw new InvalidDataException("Negative frame rates are invalid.");
         if (RemoteControlAccessVersion is not null and not RemoteControlAccess.CurrentVersion)
             throw new NotSupportedException("Unknown remote-control access version.");
+        if (SessionTerminationVersion is not null and not RemoteStreamTermination.CurrentVersion)
+            throw new NotSupportedException("Unknown desktop session termination version.");
         if (IsStop) return;
         if (TargetFrameRate is < 1 or > 120 || KeyFrameInterval is < 1 or > 600)
             throw new InvalidDataException("Frame rate or keyframe interval is outside the supported range.");
@@ -136,7 +139,28 @@ internal sealed record RemoteStreamRejection(RemoteStreamTransaction Transaction
 internal sealed record RemoteStreamAcknowledgement(
     double AcceptedAt, RemoteStreamTransaction Transaction, ulong? StreamRefreshToken,
     bool AudioEndpointPresent, string? ScreenFrameTransport, int? FramePresentationAckVersion,
-    RemoteControlAccess? ControlAccess = null);
+    RemoteControlAccess? ControlAccess = null, int? SessionTerminationVersion = null);
+
+/// <summary>Only authenticated CONTROL can terminate the exact acknowledged transaction.</summary>
+internal sealed record RemoteStreamTermination(
+    [property: JsonRequired] int Version,
+    [property: JsonRequired] RemoteStreamTransaction Transaction,
+    [property: JsonRequired] string Reason)
+{
+    internal const int CurrentVersion = 1;
+    internal const string UserStopped = "userStopped";
+    internal const string PermissionRevoked = "permissionRevoked";
+    internal const string CaptureFailed = "captureFailed";
+
+    internal void Validate(int? agreedVersion, RemoteStreamTransaction expected)
+    {
+        if (Version != CurrentVersion || agreedVersion != CurrentVersion || Transaction != expected ||
+            Transaction is null || Transaction.Id == Guid.Empty || Reason is not (UserStopped or PermissionRevoked or CaptureFailed))
+            throw new InvalidDataException("The host termination does not match the acknowledged desktop stream.");
+    }
+}
+
+internal sealed class RemoteCaptureEndedException() : IOException("The host could not continue screen capture.");
 internal sealed record RemotePointerEvent(
     [property: JsonRequired] string Type, [property: JsonRequired] double X,
     [property: JsonRequired] double Y, [property: JsonRequired] double Timestamp, int? ClickCount);

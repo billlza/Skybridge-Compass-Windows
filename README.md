@@ -29,6 +29,8 @@ The app does not change the Windows mix format or master volume. Completion mean
 
 For a paired **LAN desktop**, enable clipboard sync in Remote Desktop settings and sign in. In the viewer, select clipboard sharing before connecting. The host must separately approve sharing when giving control. Viewing alone cannot transfer clipboard content. Each grant starts with the next copy. A handoff ends the previous grant. Turning the setting off ends a connection that requested sharing.
 
+When the viewer and host both acknowledge desktop termination, the viewer identifies an intentional stop, withdrawal of permission or capture failure. The notice belongs to the last accepted stream on this secure connection. An older host can still share its screen without providing an end reason. A missing or unrelated notice cannot explain why a connection dropped.
+
 New text and images can travel both ways. Keep sharing off while copying anything private. Windows sends UTF-8 text or PNG, reads single-frame PNG, JPEG and TIFF images, and treats URI lists as text. It skips file drops and clipboard privacy markers. The limit is 4 MiB per item and 16,777,216 pixels per image. Incoming writes disable [Windows history and roaming](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.datatransfer.clipboardcontentoptions). Other applications and devices can have their own retention settings.
 
 For other hosts, choose the manual connection action from Remote Desktop.

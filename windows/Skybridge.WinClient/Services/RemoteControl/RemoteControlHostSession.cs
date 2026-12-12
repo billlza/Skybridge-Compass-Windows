@@ -54,6 +54,9 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
     private bool _disposed;
     private bool _retired;
     private bool _secretsDisposed;
+    private bool _captureEnded;
+    private string? _requestedEnd;
+    private int _started;
 
     internal RemoteControlHostSession(IProductHandshakeTransport transport, ProductSessionKeys keys,
         IPAddress peerAddress, RemoteControlHostStreamFactory createStream, Action<long, long> reportCounters,
@@ -72,7 +75,57 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
         _clipboard = new(transport, _secure, (lease, apply) => _access.WithClipboardAuthority(_admissionId, lease, apply));
     }
 
-    public Task RunAsync(CancellationToken cancellationToken) => _clipboard.RunAsync(ReceiveAsync, cancellationToken);
+    internal void RequestEnd(string reason)
+    {
+        if (reason is not (RemoteStreamTermination.UserStopped or RemoteStreamTermination.PermissionRevoked))
+            throw new ArgumentOutOfRangeException(nameof(reason));
+        Interlocked.CompareExchange(ref _requestedEnd, reason, null);
+    }
+
+    internal bool HasEndRequest => Volatile.Read(ref _requestedEnd) is not null;
+
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref _started, 1) != 0) throw new InvalidOperationException("The desktop session is already running.");
+        try { await _clipboard.RunAsync(ReceiveAsync, cancellationToken).ConfigureAwait(false); }
+        catch (Exception failure)
+        {
+            // Preserve the original terminal cause. Only a local, intentional
+            // stop or the end of the negotiated capture worker has a wire reason.
+            string? reason = _captureEnded ? RemoteStreamTermination.CaptureFailed :
+                failure is OperationCanceledException && cancellationToken.IsCancellationRequested ? Volatile.Read(ref _requestedEnd) : null;
+            if (reason is not null && _configuration is { IsStop: false, SessionTerminationVersion: RemoteStreamTermination.CurrentVersion } committed)
+            {
+                try { await EndCommittedStreamAsync(committed, reason).ConfigureAwait(false); }
+                catch (Exception delivery)
+                {
+                    throw new AggregateException("Desktop shutdown could not deliver the negotiated termination.", failure, delivery);
+                }
+            }
+            throw;
+        }
+    }
+
+    private async Task EndCommittedStreamAsync(RemoteStreamConfiguration committed, string reason)
+    {
+        // The reader and clipboard worker have both joined. No new input can be
+        // accepted. A failed capture worker has already completed and its original
+        // exception must still be handled by the regular cleanup owner.
+        await _configurationGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_captureEnded) await StopStreamAsync().ConfigureAwait(false);
+            var end = new RemoteStreamTermination(RemoteStreamTermination.CurrentVersion,
+                committed.StreamConfigurationTransaction, reason);
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try { await SendControlAsync(RemoteControlWire.EncodeMessage("sessionEnded", end), budget.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException failure) when (budget.IsCancellationRequested)
+            {
+                throw new TimeoutException("Desktop termination delivery timed out.", failure);
+            }
+        }
+        finally { _configurationGate.Release(); }
+    }
 
     private async Task ReceiveAsync(CancellationToken cancellationToken)
     {
@@ -92,6 +145,7 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
                 try { await read.ConfigureAwait(false); }
                 catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
                 catch (Exception failure) { readFailure = failure; }
+                _captureEnded = readFailure is null && !cancellationToken.IsCancellationRequested && !_lifetime.IsCancellationRequested;
                 try { await stream.Completion.ConfigureAwait(false); }
                 catch (Exception failure) when (readFailure is not null)
                 { throw new AggregateException("Both desktop streaming and its control reader failed.", failure, readFailure); }
@@ -293,7 +347,7 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
                 configuration.StreamConfigurationTransaction, configuration.StreamRefreshToken,
                 !configuration.IsStop && configuration.MediaAudioEndpoint is not null,
                 configuration.ScreenFrameTransport, configuration.FramePresentationAckVersion,
-                _access.AccessForReceipt(_admissionId)));
+                _access.AccessForReceipt(_admissionId), configuration.SessionTerminationVersion));
             await SendControlAsync(acknowledgement, cancellationToken).ConfigureAwait(false);
             if (_sequence == ulong.MaxValue) throw new InvalidDataException("Video sequence exhausted; reconnect the session.");
             _firstSequenceOfConfiguration = _sequence + 1;

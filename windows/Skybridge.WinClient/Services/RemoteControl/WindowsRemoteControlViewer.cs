@@ -3,7 +3,7 @@ using Windows.Media.Playback;
 
 namespace Skybridge.WinClient.Services.RemoteControl;
 
-internal sealed record RemoteControlViewerOutcome(Exception? Failure, IReadOnlyList<Exception> CleanupFailures);
+internal sealed record RemoteControlViewerOutcome(Exception? Failure, IReadOnlyList<Exception> CleanupFailures, string? EndReason);
 
 /// <summary>Owns the viewer's one carrier, authenticated keys and Windows media source.</summary>
 internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
@@ -94,7 +94,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         try { _session.Dispose(); } catch (Exception error) { cleanupFailures.Add(error); }
         try { await _transport.DisposeAsync().ConfigureAwait(false); } catch (Exception error) { cleanupFailures.Add(error); }
         lock (_lifetimeGate) { _lifetime.Dispose(); _lifetimeDisposed = true; }
-        return new(failure, cleanupFailures);
+        return new(failure, cleanupFailures, _session.EndReason);
     }
 
     public async ValueTask DisposeAsync()

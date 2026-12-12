@@ -1738,6 +1738,9 @@
   <data name="RemoteClipboardActive" xml:space="preserve"><value>已授权控制 · 正在双向共享新复制的文字和图片</value></data>
   <data name="RemoteViewerControlling" xml:space="preserve"><value>已连接 · 已获键盘和鼠标控制权</value></data>
   <data name="RemoteViewerObserving" xml:space="preserve"><value>已连接 · 仅查看</value></data>
+  <data name="RemoteViewerRevoked" xml:space="preserve"><value>对方已撤销你的屏幕查看权限。</value></data>
+  <data name="RemoteViewerHostEnded" xml:space="preserve"><value>对方已停止共享屏幕。</value></data>
+  <data name="RemoteViewerCaptureFailed" xml:space="preserve"><value>对方的屏幕采集失败，共享已中断。</value></data>
   <data name="RemoteViewerDisconnected" xml:space="preserve"><value>远程查看已结束。</value></data>
   <data name="RemoteViewerSignInRequired" xml:space="preserve"><value>请先登录，以便另一台设备显示控制请求来自哪个账号。</value></data>
   <data name="AccountRestoreNetworkFailure" xml:space="preserve"><value>账号服务暂时不可用，已保留本机登录凭据；网络恢复后请重试。</value></data>
