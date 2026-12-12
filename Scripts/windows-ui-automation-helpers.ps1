@@ -458,7 +458,13 @@ function Set-TestWindowLogicalSize {
     Assert-True -Condition $moved -Message "MoveWindow failed for requested logical size ${Width}x${Height} at dpi=$dpi."
 
     Activate-TestWindow -Window $Window
-    $resizeDeadline = (Get-Date).AddSeconds(5)
+    # The first WinUI layout can still be publishing its startup rectangle.
+    # Reacquire the provider for this exact HWND and require the caller's UIA
+    # reference to agree with it on two consecutive, stationary observations.
+    $owner = $Window.Current.ProcessId
+    $resizeClock = [Diagnostics.Stopwatch]::StartNew()
+    $lastBounds = $null
+    $stable = $false
     do {
         Start-Sleep -Milliseconds 100
         # MoveWindow sizes the HWND rectangle; UIA may report only the visible
@@ -470,14 +476,24 @@ function Set-TestWindowLogicalSize {
         $heightError = [Math]::Abs($actual.Height - $physicalHeight)
         # WinUI publishes its accessibility rectangle after the native resize. Observe both
         # rectangles from the same pass before using them for clicks or photographs.
-        $visible = $Window.Current.BoundingRectangle
+        $current = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        Assert-True ($current.Current.ProcessId -eq $owner -and $current.Current.NativeWindowHandle -eq $handle.ToInt64()) "Window owner changed during the native resize."
+        $visible = $current.Current.BoundingRectangle
+        $sameProviderBounds = $visible.Equals($Window.Current.BoundingRectangle)
         $contentInside = $visible.Width -gt 0 -and $visible.Height -gt 0 -and
             $visible.Left -ge $actual.Left - 2 -and $visible.Top -ge $actual.Top - 2 -and
             $visible.Right -le $actual.Right + 2 -and $visible.Bottom -le $actual.Bottom + 2
-        if ($widthError -le 2 -and $heightError -le 2 -and $contentInside) { break }
-    } while ((Get-Date) -lt $resizeDeadline)
+        $bounds = "$visible|$($actual.Left),$($actual.Top),$($actual.Right),$($actual.Bottom)"
+        if ($widthError -le 2 -and $heightError -le 2 -and $contentInside -and $sameProviderBounds) {
+            if ($bounds -ceq $lastBounds) { $stable = $true; break }
+            $lastBounds = $bounds
+        } else {
+            $lastBounds = $null
+        }
+    } while ($resizeClock.Elapsed.TotalSeconds -lt 12)
     Assert-True -Condition ($widthError -le 2 -and $heightError -le 2) -Message "WinUI window did not reach the requested logical size ${Width}x${Height}: dpi=$dpi requestedPhysical=${physicalWidth}x${physicalHeight} actualPhysical=$($actual.Width)x$($actual.Height)."
     Assert-True $contentInside "UI Automation reports content outside the resized native window. UIA=$visible HWND=$($actual.Left),$($actual.Top),$($actual.Right),$($actual.Bottom) dpi=$dpi."
+    Assert-True $stable "The native rectangle and matching UI Automation providers did not settle within 12 seconds. HWND and fresh UIA=$bounds original=$($Window.Current.BoundingRectangle)."
     Assert-True -Condition ($actual.Left -ge $workArea.Left -and $actual.Top -ge $workArea.Top -and $actual.Right -le $workArea.Right -and $actual.Bottom -le $workArea.Bottom) -Message "WinUI evidence window is outside the current monitor work area: logical=${Width}x${Height} actual=$($actual.Left),$($actual.Top),$($actual.Right),$($actual.Bottom) workArea=$($workArea.Left),$($workArea.Top),$($workArea.Right),$($workArea.Bottom)."
 }
 

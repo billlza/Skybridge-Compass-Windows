@@ -15,7 +15,7 @@ crate-type = ["rlib", "cdylib"]
 q-periapt-ffi-abi2 = { package = "q-periapt-ffi", version = "=0.2.0" }
 thiserror = "2.0.21"
 async-trait = "0.1.92"
-tokio = { version = "1.54.1", features = ["macros", "rt", "time"] }
+tokio = { version = "1.54.2", features = ["macros", "rt", "time"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 time = { version = "0.3.55", features = ["formatting", "parsing", "serde", "serde-well-known"] }

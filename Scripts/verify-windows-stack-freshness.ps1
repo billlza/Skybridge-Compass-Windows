@@ -196,7 +196,7 @@ Assert-Contains -Text $workflow -Needle 'cargo install cargo-llvm-cov --version 
 $approvedCargoVersions = [ordered]@{
     "thiserror" = "2.0.21"
     "async-trait" = "0.1.92"
-    "tokio" = "1.54.1"
+    "tokio" = "1.54.2"
     "serde" = "1.0.230"
     "serde_json" = "1.0.157"
     "time" = "0.3.55"
