@@ -536,7 +536,7 @@ public sealed class WorkspaceActionCatalogClient : IWorkspaceActionCatalogClient
                 "Recommended Connect",
                 "\uE710",
                 true,
-                "Visible mac-parity quick action; fail-closed command does not start capture or transport.",
+                "Choose a paired peer in Device Discovery.",
                 CommandId: WorkspaceActionCommandId.RecommendedRemoteDesktopConnect,
                 GateId: WorkspaceActionGateId.CanRecommendedRemoteDesktopConnect),
             new(
@@ -544,7 +544,7 @@ public sealed class WorkspaceActionCatalogClient : IWorkspaceActionCatalogClient
                 "Advanced Connect",
                 "\uE8A7",
                 true,
-                "Visible mac-parity quick action; fail-closed command does not open endpoint selection or transport.",
+                "Choose a remote desktop, SSH terminal or local camera.",
                 CommandId: WorkspaceActionCommandId.AdvancedRemoteDesktopConnect,
                 GateId: WorkspaceActionGateId.CanAdvancedRemoteDesktopConnect),
             new(

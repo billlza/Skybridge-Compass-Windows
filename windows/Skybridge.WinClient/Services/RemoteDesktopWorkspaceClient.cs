@@ -15,6 +15,10 @@ public interface IRemoteDesktopWorkspaceClient
 
     string BuildCompletedStatusMessage();
 
+    // A picker has no preselected product peer. Its only authority is to
+    // display choices and validate an explicit user-supplied target.
+    bool HasEndpointPicker => false;
+
     bool CanStartRecommendedSession();
 
     bool CanStartAdvancedSession();
@@ -159,6 +163,11 @@ public sealed class InMemoryRemoteDesktopControlPanelClient : IRemoteDesktopCont
     }
 }
 
+internal sealed record DesktopConnectionPickers(
+    Func<Task<RemoteDesktopWorkspaceActionResult>> Discovery,
+    Func<Task<RemoteDesktopWorkspaceActionResult>> Advanced,
+    Func<IReadOnlyList<RemoteDesktopSessionItem>> Sessions);
+
 public sealed class RemoteDesktopWorkspaceClient : IRemoteDesktopWorkspaceClient
 {
     private readonly CoreBridge _coreBridge;
@@ -186,9 +195,16 @@ public sealed class RemoteDesktopWorkspaceClient : IRemoteDesktopWorkspaceClient
 
     public string BuildCompletedStatusMessage() => DefaultCompletedStatusMessage;
 
-    public bool CanStartRecommendedSession() => false;
+    private DesktopConnectionPickers? _pickers;
+    internal void Bind(DesktopConnectionPickers pickers)
+    {
+        if (_pickers is not null) throw new InvalidOperationException("Remote desktop presenters are already bound.");
+        _pickers = pickers ?? throw new ArgumentNullException(nameof(pickers));
+    }
+    public bool HasEndpointPicker => _pickers is not null;
+    public bool CanStartRecommendedSession() => HasEndpointPicker;
 
-    public bool CanStartAdvancedSession() => false;
+    public bool CanStartAdvancedSession() => HasEndpointPicker;
 
     public bool CanShowPerformanceOverlay() => _controlPanelClient.CanShowPerformanceOverlay();
 
@@ -211,10 +227,7 @@ public sealed class RemoteDesktopWorkspaceClient : IRemoteDesktopWorkspaceClient
     // NOT a fabricated state — selecting Near states plainly that no capture has started.
     public string BuildNearFieldPendingStatus() => DefaultNearFieldPendingStatus;
 
-    // Honest status for the Mac connectionModeSelector ".farFieldRDP" segment. Far-field
-    // (manual RDP/VNC/SSH) needs the operator to provide a target before any session can be
-    // prepared; this restates that intent without starting a transport (fail-closed parity
-    // with BuildAdvancedConnectActionAsync, which also never launches a live session).
+    // Selecting a protocol opens the foreground form before any external I/O.
     public string BuildAdvancedConnectModeStatus() => DefaultAdvancedConnectModeStatus;
 
     public string BuildPerformanceOverlayPendingStatus() => DefaultPerformanceOverlayPendingStatus;
@@ -241,7 +254,7 @@ public sealed class RemoteDesktopWorkspaceClient : IRemoteDesktopWorkspaceClient
         "Near-field mirror pending capture adapter";
 
     public static string DefaultAdvancedConnectModeStatus { get; } =
-        "Advanced connect: provide an RDP/VNC/SSH target to start a manual session.";
+        "Choose RDP, VNC, SSH or an RTSP camera.";
 
     public static string DefaultPerformanceOverlayPendingStatus { get; } = "Preparing performance overlay...";
 
@@ -402,14 +415,14 @@ public sealed class RemoteDesktopWorkspaceClient : IRemoteDesktopWorkspaceClient
         };
 
         // Planning negotiates capabilities only. No peer has connected or supplied a session history here.
-        return new RemoteDesktopWorkspaceSnapshot(DateTimeOffset.UtcNow, Array.Empty<RemoteDesktopSessionItem>(), facts);
+        return new RemoteDesktopWorkspaceSnapshot(DateTimeOffset.UtcNow, _pickers?.Sessions() ?? Array.Empty<RemoteDesktopSessionItem>(), facts);
     }
 
     public Task<RemoteDesktopWorkspaceActionResult> BuildRecommendedConnectActionAsync() =>
-        Task.FromResult(BuildDefaultRecommendedConnectActionResult());
+        _pickers?.Discovery() ?? Task.FromResult(BuildDefaultRecommendedConnectActionResult());
 
     public Task<RemoteDesktopWorkspaceActionResult> BuildAdvancedConnectActionAsync() =>
-        Task.FromResult(BuildDefaultAdvancedConnectActionResult());
+        _pickers?.Advanced() ?? Task.FromResult(BuildDefaultAdvancedConnectActionResult());
 
     public Task<RemoteDesktopWorkspaceActionResult> BuildPerformanceOverlayActionAsync() =>
         Task.FromResult(_controlPanelClient.ShowPerformanceOverlay());

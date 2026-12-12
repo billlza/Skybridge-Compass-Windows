@@ -243,7 +243,7 @@
     <comment>Preview idle-state title. Mac remote.empty.title.</comment>
   </data>
   <data name="RemoteDesktopPreviewEmptySubtitle.Text" xml:space="preserve">
-    <value>Connect from Device Discovery for a one-tap session. Manual RDP/VNC/SSH is an advanced path.</value>
+    <value>Choose a device or enter an RDP, VNC, SSH or RTSP target.</value>
     <comment>Preview idle-state subtitle. Mac remote.empty.subtitle.</comment>
   </data>
   <data name="RemoteDesktopQualityHeader.Text" xml:space="preserve">
@@ -2139,4 +2139,36 @@
   <data name="UsbVerified" xml:space="preserve"><value>Verified USB connection</value></data>
   <data name="UsbDisconnect" xml:space="preserve"><value>Disconnect</value></data>
   <data name="UsbAbort.Content" xml:space="preserve"><value>Cancel connection</value></data>
+  <data name="ManualTitle" xml:space="preserve"><value>Advanced connection</value></data>
+  <data name="ManualProtocol" xml:space="preserve"><value>Protocol</value></data>
+  <data name="ManualAddress" xml:space="preserve"><value>Host</value></data>
+  <data name="ManualHost" xml:space="preserve"><value>Hostname or IP address</value></data>
+  <data name="ManualPort" xml:space="preserve"><value>Port</value></data>
+  <data name="ManualUser" xml:space="preserve"><value>Username</value></data>
+  <data name="ManualPassword" xml:space="preserve"><value>Password</value></data>
+  <data name="ManualName" xml:space="preserve"><value>Display name (optional)</value></data>
+  <data name="ManualCamera" xml:space="preserve"><value>Network camera</value></data>
+  <data name="ManualCameraAddress" xml:space="preserve"><value>Private camera URI</value></data>
+  <data name="ManualConnect" xml:space="preserve"><value>Connect</value></data>
+  <data name="ManualBusy" xml:space="preserve"><value>Close a remote window before starting another.</value></data>
+  <data name="ManualStarting" xml:space="preserve"><value>Connecting…</value></data>
+  <data name="ManualDiscovery" xml:space="preserve"><value>Choose a device to connect.</value></data>
+  <data name="ManualHintRdp" xml:space="preserve"><value>Enter your password in Windows Remote Desktop Connection. The connection stops if server authentication fails.</value></data>
+  <data name="ManualHintVnc" xml:space="preserve"><value>Classic VNC accepts up to eight password bytes. Leave blank only for a server without authentication.</value></data>
+  <data name="ManualHintSsh" xml:space="preserve"><value>Verify the server fingerprint on first use. Only the verified host fingerprint is saved.</value></data>
+  <data name="ManualHintCamera" xml:space="preserve"><value>One read-only H.264 stream at a private IP address. Enter both credentials or leave both blank. Prefer RTSPS.</value></data>
+  <data name="ManualPlainCamera" xml:space="preserve"><value>I understand this RTSP video is unencrypted and want to continue.</value></data>
+  <data name="ManualPlainVnc" xml:space="preserve"><value>I trust this network and accept unencrypted VNC video and input.</value></data>
+  <data name="ManualOneCamera" xml:space="preserve"><value>Disconnect the current camera first.</value></data>
+  <data name="ManualRdpOpened" xml:space="preserve"><value>Remote Desktop Connection opened. Check the sign-in result in its window.</value></data>
+  <data name="ManualCheckKey" xml:space="preserve"><value>Verify the SSH host key</value></data>
+  <data name="ManualCheckKeyBody" xml:space="preserve"><value>Compare this fingerprint with the server owner’s trusted copy. Continue only if they match exactly.</value></data>
+  <data name="ManualTrust" xml:space="preserve"><value>Matches, save and connect</value></data>
+  <data name="ManualHostMismatch" xml:space="preserve"><value>SSH host key mismatch. Connection stopped.</value></data>
+  <data name="ManualActive" xml:space="preserve"><value>Connected</value></data>
+  <data name="ManualViewOnly" xml:space="preserve"><value>Camera · View only</value></data>
+  <data name="ManualInteractive" xml:space="preserve"><value>Connected · Click the session to type</value></data>
+  <data name="ManualClose" xml:space="preserve"><value>Close</value></data>
+  <data name="ManualFullScreen" xml:space="preserve"><value>Full screen</value></data>
+  <data name="ManualWindow" xml:space="preserve"><value>Leave full screen</value></data>
 </root>

@@ -3312,7 +3312,7 @@
                                                         HorizontalAlignment="Center" />
                                                     <TextBlock
                                                         x:Uid="RemoteDesktopPreviewEmptySubtitle"
-                                                        Text="Connect from Device Discovery for a one-tap session. Manual RDP/VNC/SSH is an advanced path."
+                                                        Text="Choose a device or enter an RDP, VNC, SSH or RTSP target."
                                                         FontSize="13"
                                                         TextAlignment="Center"
                                                         TextWrapping="Wrap"

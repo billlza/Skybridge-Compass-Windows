@@ -1862,8 +1862,6 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
                 break;
 
             case RemoteDesktopConnectionMode.Far:
-                // Honest status sourced from the RD workspace client (fail-closed; no transport
-                // started). Replaces the prior VM-local placeholder with the real backend string.
                 RemoteDesktopStatus = _remoteDesktopClient.BuildAdvancedConnectModeStatus();
                 break;
 
@@ -2194,6 +2192,15 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     }
 
     public int RemoteDesktopSessionCount => RemoteDesktopSessions.Count;
+
+    internal void SetManualDesktopSessions(IReadOnlyList<RemoteDesktopSessionItem> sessions, string status)
+    {
+        _remoteDesktopSessionMaster.Clear();
+        _remoteDesktopSessionMaster.AddRange(sessions.Select(RemoteDesktopSessionItemView.FromItem));
+        RebuildRemoteDesktopRecentSessions();
+        ApplyRemoteDesktopSessionFilter();
+        RemoteDesktopStatus = status;
+    }
 
     public string SystemMonitorStatus
     {

@@ -68,7 +68,7 @@ public sealed partial class MainWindow : Window
         var settings = new SettingsService();
         _operatorSettings = settings;
         _notifications = new WorkspaceNotificationCenter(ShowNotifications);
-        ViewModel = new SessionViewModel(SessionViewModelDependencyFactory.CreateConfigured(_fileTransferWorkspace, _notifications, settings, ShowAppearanceMenu, _liveCodes.StartAsync));
+        ViewModel = new SessionViewModel(SessionViewModelDependencyFactory.CreateConfigured(_fileTransferWorkspace, _notifications, settings, ShowAppearanceMenu, _liveCodes.StartAsync, CreateDesktopPickers()));
         _liveCodes.Changed += OnCodeSessionChanged;
         _liveCodes.DirectorySourceChanged += OnDirectorySourceChanged;
         _remoteControlWorkspace.RememberedPeersChanged += OnSavedPeersChanged;
@@ -247,6 +247,7 @@ public sealed partial class MainWindow : Window
             await StopAccountDevicesAsync();
             await _liveCodes.DisposeAsync();
             _usbOpening?.Cancel();
+            await StopAdvancedDesktopsAsync();
             await _fileTransferWorkspace.DisposeAsync();
             await _dialogs.DisposeAsync();
             await RemoteControlHost.DisposeAsync();
@@ -499,6 +500,8 @@ public sealed partial class MainWindow : Window
             Enum.TryParse<RemoteDesktopConnectionMode>(tag, ignoreCase: true, out var mode))
         {
             ViewModel.SelectRemoteDesktopMode(mode);
+            if (mode == RemoteDesktopConnectionMode.Far && ViewModel.AdvancedRemoteDesktopConnectCommand.CanExecute(null))
+                ViewModel.AdvancedRemoteDesktopConnectCommand.Execute(null);
         }
     }
 

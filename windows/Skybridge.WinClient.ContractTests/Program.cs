@@ -6,6 +6,16 @@ using System.Text.Json;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.ViewModels;
 
+if (args.SequenceEqual(["--native-desktop-connections"]))
+{
+    foreach (var test in AdvancedRemoteSessionTests.Cases.Concat(ClassicFileTransferOperationTests.Cases.Where(t => t.Name.StartsWith("USB ", StringComparison.Ordinal))))
+    {
+        await test.Run();
+        Console.WriteLine("PASS " + test.Name);
+    }
+    return;
+}
+
 if (args.SequenceEqual(["--tcp-transport"]))
 {
     var tcpContracts = RemoteControlHostSessionTests.Cases.Where(candidate => candidate.Name.StartsWith("TCP ", StringComparison.Ordinal))
@@ -520,7 +530,7 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
             Console.WriteLine("PASS Windows policy-bound identity recovery and native two-direction product handshake");
         }
     })));
-var allTests = tests.Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
+var allTests = tests.Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
     .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(remoteHostTests);
 var selectedTests = args.SequenceEqual(["--audio-account"])
     ? tests.Where(test => test.Name.StartsWith("account ", StringComparison.Ordinal) || test.Name.StartsWith("supabase ", StringComparison.Ordinal))

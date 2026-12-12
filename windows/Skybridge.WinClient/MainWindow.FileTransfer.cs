@@ -115,6 +115,7 @@ public sealed partial class MainWindow
         if (args.PropertyName == nameof(ViewModel.IsSignedIn) && !ViewModel.IsSignedIn && !_hostShutdownInProgress)
         {
             _usbOpening?.Cancel();
+            CancelAdvancedDesktops();
             _fileTransferWorkspace.ForgetAccountDraft();
             await DisconnectFileTransferAsync();
         }

@@ -235,7 +235,7 @@
     <comment>Preview idle-state title. Mac remote.empty.title.</comment>
   </data>
   <data name="RemoteDesktopPreviewEmptySubtitle.Text" xml:space="preserve">
-    <value>推荐先到「设备发现」一键连接你的设备。手动 RDP/VNC/SSH 属于高级功能，可作为备选方案。</value>
+    <value>选择设备或输入 RDP、VNC、SSH 或 RTSP 目标。</value>
     <comment>Preview idle-state subtitle. Mac remote.empty.subtitle.</comment>
   </data>
   <data name="RemoteDesktopQualityHeader.Text" xml:space="preserve">
@@ -2095,4 +2095,36 @@
   <data name="UsbVerified" xml:space="preserve"><value>USB 已验证连接</value></data>
   <data name="UsbDisconnect" xml:space="preserve"><value>断开连接</value></data>
   <data name="UsbAbort.Content" xml:space="preserve"><value>取消连接</value></data>
+  <data name="ManualTitle" xml:space="preserve"><value>高级连接</value></data>
+  <data name="ManualProtocol" xml:space="preserve"><value>协议</value></data>
+  <data name="ManualAddress" xml:space="preserve"><value>主机</value></data>
+  <data name="ManualHost" xml:space="preserve"><value>主机名或 IP 地址</value></data>
+  <data name="ManualPort" xml:space="preserve"><value>端口</value></data>
+  <data name="ManualUser" xml:space="preserve"><value>用户名</value></data>
+  <data name="ManualPassword" xml:space="preserve"><value>密码</value></data>
+  <data name="ManualName" xml:space="preserve"><value>显示名称（可选）</value></data>
+  <data name="ManualCamera" xml:space="preserve"><value>网络摄像头</value></data>
+  <data name="ManualCameraAddress" xml:space="preserve"><value>私网摄像头地址</value></data>
+  <data name="ManualConnect" xml:space="preserve"><value>连接</value></data>
+  <data name="ManualBusy" xml:space="preserve"><value>请先关闭一个远程窗口。</value></data>
+  <data name="ManualStarting" xml:space="preserve"><value>正在连接…</value></data>
+  <data name="ManualDiscovery" xml:space="preserve"><value>请选择要连接的设备。</value></data>
+  <data name="ManualHintRdp" xml:space="preserve"><value>将打开 Windows 远程桌面连接。请在系统窗口中输入密码。服务器身份验证失败时将停止连接。</value></data>
+  <data name="ManualHintVnc" xml:space="preserve"><value>使用经典 VNC 时，密码最多 8 字节。仅在服务器无需密码时留空。</value></data>
+  <data name="ManualHintSsh" xml:space="preserve"><value>首次连接需核对服务器指纹。仅保存已确认的主机公钥指纹。</value></data>
+  <data name="ManualHintCamera" xml:space="preserve"><value>仅限私有 IP 地址与单路 H.264 视频。请同时填写用户名和密码，或同时留空。建议使用 RTSPS。</value></data>
+  <data name="ManualPlainCamera" xml:space="preserve"><value>我了解 RTSP 会以明文传送视频并同意继续。</value></data>
+  <data name="ManualPlainVnc" xml:space="preserve"><value>我信任此网络并同意通过未加密的 VNC 传输画面和输入。</value></data>
+  <data name="ManualOneCamera" xml:space="preserve"><value>请先断开当前摄像头。</value></data>
+  <data name="ManualRdpOpened" xml:space="preserve"><value>已打开系统远程桌面客户端，请在其中确认登录状态。</value></data>
+  <data name="ManualCheckKey" xml:space="preserve"><value>核对 SSH 主机指纹</value></data>
+  <data name="ManualCheckKeyBody" xml:space="preserve"><value>请通过可信渠道核对服务器指纹。只有完全一致时才能信任。</value></data>
+  <data name="ManualTrust" xml:space="preserve"><value>指纹一致，保存并连接</value></data>
+  <data name="ManualHostMismatch" xml:space="preserve"><value>SSH 主机指纹不一致，连接已停止。</value></data>
+  <data name="ManualActive" xml:space="preserve"><value>已连接</value></data>
+  <data name="ManualViewOnly" xml:space="preserve"><value>摄像头 · 只读</value></data>
+  <data name="ManualInteractive" xml:space="preserve"><value>已连接 · 点击画面输入</value></data>
+  <data name="ManualClose" xml:space="preserve"><value>关闭</value></data>
+  <data name="ManualFullScreen" xml:space="preserve"><value>全屏</value></data>
+  <data name="ManualWindow" xml:space="preserve"><value>退出全屏</value></data>
 </root>

@@ -1,0 +1,15 @@
+<Project>
+  <!-- Keep desktop protocol sockets and decoders separate from the portable crypto core. -->
+  <PropertyGroup Condition="'$(OS)'=='Windows_NT'">
+    <RemoteManifest>$(MSBuildThisFileDirectory)..\native\desktop-remote\Cargo.toml</RemoteManifest>
+    <RemoteTargetDir>$(MSBuildThisFileDirectory)..\native\desktop-remote\target</RemoteTargetDir>
+    <RemoteNativeDll>$(RemoteTargetDir)\$(SkybridgeCoreCargoTargetSegment)$(SkybridgeCoreCargoProfile)\skybridge_desktop_remote.dll</RemoteNativeDll>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OS)'=='Windows_NT'">
+    <Content Include="$(RemoteNativeDll)" Link="skybridge_desktop_remote.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="BuildDesktopRemote" BeforeTargets="PrepareForBuild" Condition="'$(OS)'=='Windows_NT'">
+    <Exec Command="cargo build --manifest-path &quot;$(RemoteManifest)&quot; --locked --features ffi $(SkybridgeCoreCargoProfileArgs) $(SkybridgeCoreCargoTargetArgs)" EnvironmentVariables="CARGO_TARGET_DIR=$(RemoteTargetDir)" />
+    <Error Condition="!Exists('$(RemoteNativeDll)')" Text="The advanced remote transport is missing from the Windows build." />
+  </Target>
+</Project>

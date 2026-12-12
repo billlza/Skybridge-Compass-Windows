@@ -20,6 +20,8 @@
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <Compile Include="..\Skybridge.WinClient\Services\DesktopPqcKeys.cs" Link="Services\DesktopPqcKeys.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="AdvancedRemoteSessionTests.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\AdvancedRemoteSession.cs" Link="Services\AdvancedRemoteSession.cs" />
     <Compile Include="AudioFilePcmPlaybackTests.cs" />
     <Compile Include="AudioOriginalFileReceiveSessionTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\Audio\AudioFilePcmPlayback.cs" Link="Services\Audio\AudioFilePcmPlayback.cs" />
@@ -302,5 +304,6 @@
   </ItemGroup>
   <Import Project="..\NativeCore.targets" />
   <Import Project="..\NativeUsb.targets" />
+  <Import Project="..\NativeRemote.targets" />
   <Import Project="..\NativeFlac.targets" />
 </Project>

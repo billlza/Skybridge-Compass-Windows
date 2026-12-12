@@ -38,13 +38,13 @@ internal sealed class RemoteDesktopWorkspaceActions
     public Task RecommendedConnectAsync() =>
         RunAsync(
             _remoteDesktopClient.BuildRecommendedConnectPendingStatus,
-            RequireRemoteDesktopProductAction,
+            RequireTargetOrPicker,
             _remoteDesktopClient.BuildRecommendedConnectActionAsync);
 
     public Task AdvancedConnectAsync() =>
         RunAsync(
             _remoteDesktopClient.BuildAdvancedConnectPendingStatus,
-            RequireRemoteDesktopProductAction,
+            RequireTargetOrPicker,
             _remoteDesktopClient.BuildAdvancedConnectActionAsync);
 
     public Task ShowPerformanceOverlayAsync() =>
@@ -95,6 +95,11 @@ internal sealed class RemoteDesktopWorkspaceActions
                 _setRemoteDesktopStatus(result.Status);
                 _setStatusMessage(result.Message);
             });
+
+    private void RequireTargetOrPicker()
+    {
+        if (!_remoteDesktopClient.HasEndpointPicker) RequireRemoteDesktopProductAction();
+    }
 
     private void RequireRemoteDesktopProductAction()
     {

@@ -235,7 +235,7 @@
     <comment>Preview idle-state title. Mac remote.empty.title.</comment>
   </data>
   <data name="RemoteDesktopPreviewEmptySubtitle.Text" xml:space="preserve">
-    <value>おすすめ：デバイス検出でワンタップ接続。手動の RDP/VNC/SSH は上級者向けの代替手段です。</value>
+    <value>デバイスまたは RDP、VNC、SSH、RTSP の接続先を選択します。</value>
     <comment>Preview idle-state subtitle. Mac remote.empty.subtitle.</comment>
   </data>
   <data name="RemoteDesktopQualityHeader.Text" xml:space="preserve">
@@ -2095,4 +2095,36 @@
   <data name="UsbVerified" xml:space="preserve"><value>認証済み USB 接続</value></data>
   <data name="UsbDisconnect" xml:space="preserve"><value>切断</value></data>
   <data name="UsbAbort.Content" xml:space="preserve"><value>接続をキャンセル</value></data>
+  <data name="ManualTitle" xml:space="preserve"><value>詳細接続</value></data>
+  <data name="ManualProtocol" xml:space="preserve"><value>プロトコル</value></data>
+  <data name="ManualAddress" xml:space="preserve"><value>ホスト</value></data>
+  <data name="ManualHost" xml:space="preserve"><value>ホスト名または IP アドレス</value></data>
+  <data name="ManualPort" xml:space="preserve"><value>ポート</value></data>
+  <data name="ManualUser" xml:space="preserve"><value>ユーザー名</value></data>
+  <data name="ManualPassword" xml:space="preserve"><value>パスワード</value></data>
+  <data name="ManualName" xml:space="preserve"><value>表示名（任意）</value></data>
+  <data name="ManualCamera" xml:space="preserve"><value>ネットワークカメラ</value></data>
+  <data name="ManualCameraAddress" xml:space="preserve"><value>プライベートカメラ URI</value></data>
+  <data name="ManualConnect" xml:space="preserve"><value>接続</value></data>
+  <data name="ManualBusy" xml:space="preserve"><value>別の接続を開始する前にリモートウィンドウを閉じてください。</value></data>
+  <data name="ManualStarting" xml:space="preserve"><value>接続中…</value></data>
+  <data name="ManualDiscovery" xml:space="preserve"><value>接続先のデバイスを選択してください。</value></data>
+  <data name="ManualHintRdp" xml:space="preserve"><value>Windows リモート デスクトップ接続でパスワードを入力します。サーバー認証に失敗すると接続を中止します。</value></data>
+  <data name="ManualHintVnc" xml:space="preserve"><value>VNC のパスワードは最大 8 バイトです。認証不要の場合のみ空欄にしてください。</value></data>
+  <data name="ManualHintSsh" xml:space="preserve"><value>初回接続時にホストの指紋を確認します。確認した公開鍵の指紋のみを保存します。</value></data>
+  <data name="ManualHintCamera" xml:space="preserve"><value>プライベート IP の H.264 映像を 1 本だけ表示します。認証情報は両方入力するか両方空欄にします。RTSPS を推奨します。</value></data>
+  <data name="ManualPlainCamera" xml:space="preserve"><value>RTSP の映像が暗号化されないことを理解して続けます。</value></data>
+  <data name="ManualPlainVnc" xml:space="preserve"><value>このネットワークを信頼し、暗号化されていない VNC の映像と入力を許可します。</value></data>
+  <data name="ManualOneCamera" xml:space="preserve"><value>現在のカメラを先に切断してください。</value></data>
+  <data name="ManualRdpOpened" xml:space="preserve"><value>リモート デスクトップ接続でログイン結果をご確認ください。</value></data>
+  <data name="ManualCheckKey" xml:space="preserve"><value>SSH ホスト鍵の確認</value></data>
+  <data name="ManualCheckKeyBody" xml:space="preserve"><value>管理者から信頼できる方法で受け取った指紋と完全に一致する場合のみ続けてください。</value></data>
+  <data name="ManualTrust" xml:space="preserve"><value>一致を確認して保存・接続</value></data>
+  <data name="ManualHostMismatch" xml:space="preserve"><value>SSH ホスト鍵が一致しないため接続を中止しました。</value></data>
+  <data name="ManualActive" xml:space="preserve"><value>接続済み</value></data>
+  <data name="ManualViewOnly" xml:space="preserve"><value>カメラ · 表示のみ</value></data>
+  <data name="ManualInteractive" xml:space="preserve"><value>接続済み · 画面をクリックして入力</value></data>
+  <data name="ManualClose" xml:space="preserve"><value>閉じる</value></data>
+  <data name="ManualFullScreen" xml:space="preserve"><value>全画面</value></data>
+  <data name="ManualWindow" xml:space="preserve"><value>全画面を終了</value></data>
 </root>

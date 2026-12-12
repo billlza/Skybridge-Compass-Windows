@@ -1,0 +1,118 @@
+using System.Net;
+using System.Net.Sockets;
+using Skybridge.WinClient.Services;
+
+internal static class AdvancedRemoteSessionTests
+{
+    internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
+    [
+        ("manual desktop targets reject injected settings and enforce RDP server authentication", Endpoint),
+        ("desktop camera and SSH policies reject invalid inputs before opening a connection", Refuse),
+        ("native VNC renders a full-sized frame and transmits live pointer and keyboard input", Rfb),
+        ("closing an unresponsive native remote session cancels the pending handshake", Cancel)
+    ];
+
+    private static void Require(bool ok, string reason)
+    {
+        if (!ok) throw new InvalidOperationException(reason);
+    }
+
+    private static Task Endpoint()
+    {
+        var settings = AdvancedTarget.RdpSettings("workstation.local", 3389, @"lab\operator");
+        Require(settings.Contains("authentication level:i:1\r\n", StringComparison.Ordinal)
+            && settings.Contains("prompt for credentials:i:1\r\n", StringComparison.Ordinal)
+            && settings.Contains("redirectclipboard:i:0\r\n", StringComparison.Ordinal)
+            && !settings.Contains("password", StringComparison.OrdinalIgnoreCase), "Unprotected RDP settings.");
+        Require(AdvancedTarget.RdpSettings("::1", 3390, "reader").StartsWith("full address:s:[::1]:3390\r\n", StringComparison.Ordinal), "IPv6 port lost.");
+        foreach (var value in new[] { "user@host", "-arg", "host:444", "127.1", "a\r\nredirectdrives:i:1", "host/app" })
+        {
+            try { AdvancedTarget.RdpSettings(value, 3389, "user"); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("Invalid host was accepted.");
+        }
+        Require(AdvancedTarget.HostKeyId("EXAMPLE.local", 22) == AdvancedTarget.HostKeyId("example.local", 22) &&
+            AdvancedTarget.HostKeyId("EXAMPLE.local", 22) != AdvancedTarget.HostKeyId("example.local", 2222),
+            "SSH key scope is not stable.");
+        return Task.CompletedTask;
+    }
+
+    private static Task Refuse()
+    {
+        static void Rejected(AdvancedProtocol protocol, string address, ushort port, string user, string password, bool allow, string? pin)
+        {
+            try { using var test = new AdvancedRemoteSession(protocol, address, port, user, password, allow, pin); }
+            catch (IOException e) when (e is not FileNotFoundException and not DirectoryNotFoundException)
+            {
+                Require(!e.Message.Contains("fixture", StringComparison.Ordinal), "Remote credentials entered diagnostics.");
+                return;
+            }
+            throw new InvalidOperationException("Invalid remote request was accepted.");
+        }
+        Rejected(AdvancedProtocol.Camera, "rtsp://192.168.0.10/preview", 0, "", "", false, null);
+        Rejected(AdvancedProtocol.Camera, "rtsps://host.example/preview", 0, "", "", false, null);
+        Rejected(AdvancedProtocol.Camera, "rtsps://user:fixture@192.168.0.2/", 0, "", "", false, null);
+        Rejected(AdvancedProtocol.Camera, "rtsps://192.168.0.2/", 0, "", "fixture", false, null);
+        Rejected(AdvancedProtocol.Ssh, "localhost", 22, "user", "fixture", false, "invalid");
+        Rejected(AdvancedProtocol.Vnc, "localhost", 5900, "", "", false, null);
+        return Task.CompletedTask;
+    }
+
+    private static async Task Rfb()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = deadline.Token;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new AdvancedRemoteSession(AdvancedProtocol.Vnc, "127.0.0.1", checked((ushort)((IPEndPoint)listener.LocalEndpoint).Port), "", "", true, null);
+        using var tcp = await listener.AcceptTcpClientAsync(token);
+        var wire = tcp.GetStream();
+        await wire.WriteAsync("RFB 003.008\n"u8.ToArray(), token);
+        var version = new byte[12];
+        await wire.ReadExactlyAsync(version, token);
+        Require(version.AsSpan().SequenceEqual("RFB 003.008\n"u8), "RFB version mismatch.");
+        await wire.WriteAsync(new byte[] { 1, 1 }, token);
+        byte[] answer = new byte[1];
+        await wire.ReadExactlyAsync(answer, token);
+        Require(answer[0] == 1, "Unexpected RFB security selection.");
+        await wire.WriteAsync(new byte[4], token);
+        await wire.ReadExactlyAsync(answer, token);
+        Require(answer[0] == 1, "Exclusive RFB session requested.");
+        await wire.WriteAsync(new byte[] { 1, 0, 0, 128 }, token);
+        await wire.WriteAsync(new byte[20], token);
+        var setup = new byte[50];
+        await wire.ReadExactlyAsync(setup, token);
+        Require(setup[40] == 3 && setup[41] == 0, "Full first frame not requested.");
+        await wire.WriteAsync(new byte[] { 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 128, 0, 0, 0, 0 }, token);
+        var picture = new byte[256 * 128 * 4];
+        picture[0] = 81;
+        picture[^4] = 52;
+        await wire.WriteAsync(picture, token);
+        Require((await client.NextAsync().WaitAsync(token)).Kind == "active", "Missing ready state.");
+        var frame = await client.NextAsync().WaitAsync(token);
+        Require(frame.Kind == "picture" && frame.Width == 256 && frame.Height == 128 &&
+            frame.Pixels.Length == picture.Length && frame.Pixels.Span[0] == 81 &&
+            frame.Pixels.Span[^4] == 52 && frame.Pixels.Span[^1] == 255, "Missing pixels after display buffer growth.");
+        client.Pointer(235, 67, 1);
+        client.Key(true, 97);
+        byte[] input = new byte[24];
+        await wire.ReadExactlyAsync(input, token);
+        Require(input.AsSpan(10).SequenceEqual(new byte[] { 5, 1, 0, 235, 0, 67, 4, 1, 0, 0, 0, 0, 0, 97 }), "Incorrect wire input.");
+        client.Stop();
+        var end = await client.NextAsync().WaitAsync(token);
+        Require(end.Kind == "ended" && end.Error is null, "RFB teardown failed.");
+    }
+
+    private static async Task Cancel()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new AdvancedRemoteSession(AdvancedProtocol.Vnc, "127.0.0.1", checked((ushort)((IPEndPoint)listener.LocalEndpoint).Port), "", "", true, null);
+        using var peer = await listener.AcceptTcpClientAsync(timeout.Token);
+        var waiting = client.NextAsync();
+        client.Stop();
+        Require(await waiting.WaitAsync(timeout.Token) is { Kind: "ended", Error: null }, "Handshake cancellation did not stop.");
+        Require(await peer.GetStream().ReadAsync(new byte[1], timeout.Token) == 0, "VNC socket was retained.");
+    }
+}

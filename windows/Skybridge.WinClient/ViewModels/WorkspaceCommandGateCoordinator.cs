@@ -168,13 +168,13 @@ internal sealed class WorkspaceCommandGateCoordinator
         CanUseRemoteDesktopAction(
             state,
             _remoteDesktopClient.CanStartRecommendedSession()
-                && BuildRemoteDesktopProductActionGate(state).IsReady);
+                && (_remoteDesktopClient.HasEndpointPicker || BuildRemoteDesktopProductActionGate(state).IsReady));
 
     public bool CanAdvancedRemoteDesktopConnect(WorkspaceCommandGateState state) =>
         CanUseRemoteDesktopAction(
             state,
             _remoteDesktopClient.CanStartAdvancedSession()
-                && BuildRemoteDesktopProductActionGate(state).IsReady);
+                && (_remoteDesktopClient.HasEndpointPicker || BuildRemoteDesktopProductActionGate(state).IsReady));
 
     public bool CanShowRemoteDesktopPerformanceOverlay(WorkspaceCommandGateState state) =>
         CanUseRemoteDesktopAction(
