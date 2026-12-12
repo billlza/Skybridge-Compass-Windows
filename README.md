@@ -6,6 +6,19 @@ This workspace contains the native Windows client and its portable core. Source 
 
 Use the same x64 package on Windows 10 21H2 or newer. Standard connections use ML-DSA-65 and ML-KEM-768 with an X25519 contribution where negotiated. Windows 11 22H2 (build 22621) and newer can additionally use Q-Periapt after native and signed-policy checks. A peer requiring only Q needs another admitted Q peer. Older hosts do not publish a Q key.
 
+## Desktop connections
+
+From Remote Desktop, choose the manual connection action.
+
+- **RDP** opens the system client. Complete sign-in in the Windows window. An unverifiable server certificate stops the connection.
+- **SSH** starts an interactive terminal. Check the SHA-256 fingerprint with the server operator before accepting it. A different key on a saved host stops sign-in.
+- **VNC** opens an interactive viewer. Classic VNC is unencrypted. Verify the network, host and port before confirming the warning.
+- **Camera** plays one H.264 stream over interleaved RTSP or RTSPS. Use a private IPv4 or unique-local IPv6 address. Enter credentials separately. Plain RTSP requires confirmation for the selected endpoint. Basic authentication requires TLS.
+
+For **USB**, pair the phone first and keep its SkyBridge app active. Select the physical cable entry and its trusted signing identity. Apple connections need a local usbmux service. Android accessory mode needs a compatible driver and explicit permission to switch modes. The verified state requires a fresh authenticated handshake. File delivery on the cable also requires a file endpoint on the same device.
+
+For **classic file resume**, enable reception on the receiver. Select the same source and paired recipient after an interruption. If both sides advertise support, the receiver confirms the retained prefix before transmission continues. Retry settings apply to recoverable interruptions before completion. WebRTC uses its own delivery receipt. A missing final receipt remains unconfirmed.
+
 ## Current entrypoints
 
 | Area | Entry |

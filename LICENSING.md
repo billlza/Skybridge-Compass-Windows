@@ -17,6 +17,11 @@ build and publish outputs. The shared decoder bridge remains under the MIT
 license, with its original notice retained alongside the source. Source archive
 and bridge checksums are recorded in `native/audio-flac/source-lock.json`.
 
+The desktop USB and remote adapters ship their dependency index and license
+texts in [DesktopConnections.txt](windows/Skybridge.WinClient/ThirdPartyNotices/DesktopConnections.txt).
+The camera decoder includes the OpenH264 Rust wrapper and the Cisco source
+library. The RDP client is provided by Windows.
+
 The license covers the software; it does not grant access to a hosted account or
 service. Native release acceptance and signing status are recorded separately
 from the source license.
