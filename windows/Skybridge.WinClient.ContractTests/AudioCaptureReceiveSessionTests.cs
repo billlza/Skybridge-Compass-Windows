@@ -65,10 +65,16 @@ internal static class AudioCaptureReceiveSessionTests
                 token => SelectOutput?.Invoke(token) ?? Task.FromResult(Endpoint), Approvals,
                 endpoint => { Require(endpoint == Endpoint, "Native open substituted the approved endpoint."); Device.Touch(); return Device; }, Clock, originalFiles);
         }
-        internal static async Task<Fixture> Create(AudioOriginalFileReceiveRegistry? originalFiles = null, ushort? localFilePort = 8080)
+        internal static async Task<Fixture> Create(AudioOriginalFileReceiveRegistry? originalFiles = null, ushort? localFilePort = 8080,
+            IUsbSessionLink? usb = null, LanProductIdentity? remote = null)
         {
-            var lan = await LanProductControlSessionTests.Fixture.ConnectForAudio(localFilePort, generalFiles: originalFiles is null);
-            try { await lan.Admit(); return new(lan, originalFiles); }
+            var lan = await LanProductControlSessionTests.Fixture.ConnectForAudio(localFilePort, generalFiles: originalFiles is null, usb: usb);
+            try
+            {
+                if (remote is null) await lan.Admit();
+                else await lan.AdmitIdentity(remote);
+                return new(lan, originalFiles);
+            }
             catch { await lan.DisposeAsync(); throw; }
         }
         internal AccountAudioMembershipLease Lease(ILanAudioStreamInbox inbox)

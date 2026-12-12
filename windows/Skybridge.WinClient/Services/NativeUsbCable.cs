@@ -10,9 +10,17 @@ namespace Skybridge.WinClient.Services;
 internal sealed record UsbCableSelection(string Location, ushort Vendor, ushort Product, bool Android);
 internal sealed record UsbSignedAdvertisement(string Device, string Fingerprint, string Name, string Algorithm);
 
+/// <summary>File streams belong to the physical MAIN owner, including its
+/// original device identity. A peer address cannot be supplied here.</summary>
+internal interface IUsbSessionLink : IDisposable
+{
+    UsbSignedAdvertisement? ApplePeer { get; }
+    Task<Stream> OpenAsync(ushort? filePort, CancellationToken token);
+}
+
 /// <summary>The native owner uses the system USB multiplexer or Android AOA v2.
 /// It has no TCP peer address and no permission to add a paired device.</summary>
-internal sealed class NativeUsbCable : IDisposable
+internal sealed class NativeUsbCable : IUsbSessionLink
 {
     // Admission and the verified connection row must agree on every suite.
     internal static string SuiteLabel(ushort wireId) => wireId switch
@@ -69,7 +77,7 @@ internal sealed class NativeUsbCable : IDisposable
         }
     }
 
-    internal UsbSignedAdvertisement? ApplePeer { get; private set; }
+    public UsbSignedAdvertisement? ApplePeer { get; private set; }
     internal string EndpointDigest { get; private set; } = "";
 
     internal static async Task<UsbSignedAdvertisement> InspectAppleAsync(UsbCableSelection selected, CancellationToken token)
@@ -126,7 +134,7 @@ internal sealed class NativeUsbCable : IDisposable
     internal Task<byte[]> ExchangeAsync(byte[] request, CancellationToken token) =>
         InvokeAsync(2, 15, request, 65536, token);
 
-    internal async Task<Stream> OpenAsync(ushort? filePort, CancellationToken token)
+    public async Task<Stream> OpenAsync(ushort? filePort, CancellationToken token)
     {
         var encoded = await InvokeAsync(filePort.HasValue ? 5u : 4u, filePort ?? 0, [], 8, token).ConfigureAwait(false);
         if (encoded.Length != 8 || BinaryPrimitives.ReadUInt64LittleEndian(encoded) == 0)

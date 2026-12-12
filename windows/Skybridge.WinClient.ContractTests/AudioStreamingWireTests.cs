@@ -6,6 +6,7 @@ internal static class AudioStreamingWireTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        Case("Apple USB audio return route uses one nonzero big-endian port and empty reserved bits", UsbFileRoute),
         Case("audio wire matches 31 shared vectors in bytes and typed semantics", GoldenVectors),
         Case("Mac system PCM offer and readiness retain their distinct wire opcodes", SystemPcm),
         Case("audio wire rejects every truncation and trailing byte", Truncations),
@@ -93,6 +94,19 @@ internal static class AudioStreamingWireTests
             var extra = raw.Append((byte)0).ToArray();
             Reject(() => AudioStreamingWire.Decode(extra));
         }
+    }
+
+    private static void UsbFileRoute()
+    {
+        var raw = Convert.FromHexString("534241550111000000112233445566778899aabbccddeeff00000004abcd0000");
+        var parsed = AudioStreamingWire.Decode(raw);
+        Equal(StreamId, parsed.StreamId);
+        Equal(new AudioStreamingBody.UsbFileRoute(0xabcd), parsed.Body);
+        Reject(() => AudioStreamingWire.Encode(new(StreamId, new AudioStreamingBody.UsbFileRoute(0))));
+        Bytes(raw, AudioStreamingWire.Encode(parsed));
+        for (int size = 0; size < raw.Length; size++) Reject(() => AudioStreamingWire.Decode(raw.AsSpan(0, size)));
+        foreach (byte[] body in new byte[][] { [0, 0, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1], [1, 0], [1, 0, 0, 0, 0] })
+            Reject(() => AudioStreamingWire.Decode([..raw.AsSpan(0, 27), (byte)body.Length, ..body]));
     }
 
     private static void Truncations()

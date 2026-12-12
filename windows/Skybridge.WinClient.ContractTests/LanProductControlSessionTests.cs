@@ -610,7 +610,7 @@ internal static class LanProductControlSessionTests
         internal LanProductControlSession Session { get; }
         internal CancellationToken Token => _deadline.Token;
         internal DiscoveryBrowserPeerCandidate Candidate { get; }
-        private Fixture(TcpClient local, TcpClient remote, ProductHandshakeRole role, byte[] extensions, ushort? localFilePort, bool generalFiles, bool inboundOnly)
+        private Fixture(TcpClient local, TcpClient remote, ProductHandshakeRole role, byte[] extensions, ushort? localFilePort, bool generalFiles, bool inboundOnly, IUsbSessionLink? usb)
         {
             Keys = new(role, "fixture", new byte[32],
                 Enumerable.Repeat((byte)1, 32).ToArray(), Enumerable.Repeat((byte)2, 32).ToArray());
@@ -630,23 +630,27 @@ internal static class LanProductControlSessionTests
             Session = new(Local, Keys, Peer,
                 Identity() with { DeviceId = LocalId, ProtocolIdentityPublicKeys = [new("ML-DSA-65", LocalPublicKey)],
                     FileTransferPort = localFilePort, Capabilities = generalFiles ? ["file_transfer"] : [] },
-                inboundOnly ? null : control, IPAddress.Loopback, Token, localSigner, signingIdentity, extensions);
+                inboundOnly || usb is not null ? null : control, usb is null ? IPAddress.Loopback : null, Token,
+                localSigner, signingIdentity, extensions, usb);
             Require(Session.LocalHandshakeIdentity.Fingerprint == localSigner.Fingerprint &&
                 Session.PeerHandshakeIdentity.Fingerprint == Fingerprint, "MAIN discarded its exact signing identities.");
             using var reversed = new ProductSessionKeys(role == ProductHandshakeRole.Initiator ? ProductHandshakeRole.Responder : ProductHandshakeRole.Initiator,
                 Keys.SessionId, Keys.TranscriptHash, Keys.ReceiveKey, Keys.SendKey);
             _remoteKeys = WebRtcProductHandshakeSessionKeys.ToWebRtcKeys(reversed);
         }
-        internal static Task<Fixture> ConnectForAudio(ushort? localFilePort = 8080, bool generalFiles = true) =>
-            Connect(extensions: Soa(ProductHandshakeRole.Initiator), localFilePort: localFilePort, generalFiles: generalFiles);
-        internal static async Task<Fixture> Connect(ProductHandshakeRole role = ProductHandshakeRole.Initiator, byte[]? extensions = null, ushort? localFilePort = 8080, bool generalFiles = true, bool inboundOnly = false)
+        internal static UsbSignedAdvertisement Apple => new(PeerId, Fingerprint, "Cable peer", "ML-DSA-65");
+        internal static LanProductIdentity FileSender(params string[] capabilities) =>
+            Identity() with { FileTransferPort = null, Capabilities = capabilities };
+        internal static Task<Fixture> ConnectForAudio(ushort? localFilePort = 8080, bool generalFiles = true, IUsbSessionLink? usb = null) =>
+            Connect(extensions: Soa(ProductHandshakeRole.Initiator), localFilePort: localFilePort, generalFiles: generalFiles, usb: usb);
+        internal static async Task<Fixture> Connect(ProductHandshakeRole role = ProductHandshakeRole.Initiator, byte[]? extensions = null, ushort? localFilePort = 8080, bool generalFiles = true, bool inboundOnly = false, IUsbSessionLink? usb = null)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             var local = new TcpClient();
             await local.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
             var remote = await listener.AcceptTcpClientAsync();
-            return new(local, remote, role, extensions ?? Array.Empty<byte>(), localFilePort, generalFiles, inboundOnly);
+            return new(local, remote, role, extensions ?? Array.Empty<byte>(), localFilePort, generalFiles, inboundOnly, usb);
         }
         internal void Cancel() => _deadline.Cancel();
         internal Task Admit(string? peerSpelling = null, ushort peerFilePort = 8080, bool extensions = false) =>

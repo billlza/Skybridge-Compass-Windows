@@ -11,6 +11,14 @@ internal static class AudioOriginalFileReceiveSessionTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("USB audio revocation while waiting for the port stops before the first open", UsbRevokeBeforeRoute),
+        ("USB original WAVE waits for authenticated approval and receipt without a LAN listener", UsbReturn),
+        ("USB audio grant cannot be claimed on a network listener", UsbGrantIsolation),
+        ("USB audio requires exact Apple identity, sender role and authenticated approval", UsbRole),
+        ("USB audio refuses a repeated route or withdrawn role and keeps MAIN", UsbWithdraw),
+        ("USB audio refuses missing approval, wrong file offer and a general resume request", UsbInvalidMetadata),
+        ("USB audio cancellation during cable open owns and closes only the file channel", UsbCancelOpen),
+        ("approved audio artifact authenticates the classic decision before any file bytes", AuthenticatedApproval),
         ("file product receives real classic TCP after MAIN approval and completes exact native frames", Complete),
         ("file product does not turn transfer receipt into playback completion before native release", Tail),
         ("file product rejects foreign metadata without consuming the approved file slot", WrongMetadata),
@@ -33,7 +41,7 @@ internal static class AudioOriginalFileReceiveSessionTests
     private static readonly AudioStreamingPcmFormat Format = new(48000, 2, AudioStreamingEncoding.Float32, 32, 3);
     internal sealed class Fixture : IAsyncDisposable
     {
-        internal readonly AudioOriginalFileReceiveRegistry Registry = new();
+        internal readonly AudioOriginalFileReceiveRegistry Registry;
         internal readonly ConcurrentQueue<Exception> ReceiveFailures = new();
         internal readonly string Root = Path.Combine(AppContext.BaseDirectory, "file-product-" + Guid.NewGuid().ToString("N"));
         internal readonly Guid TransferId = Guid.NewGuid();
@@ -47,6 +55,7 @@ internal static class AudioOriginalFileReceiveSessionTests
             65536, 2, SenderDeviceId: Main.Lan.Session.PeerDeviceId), Key);
         private Fixture()
         {
+            Registry = new(Root);
             Listener = new(async (client, token) =>
             {
                 try { await Registry.ReceiveAsync(client, id =>
@@ -54,11 +63,16 @@ internal static class AudioOriginalFileReceiveSessionTests
                 catch (Exception error) { ReceiveFailures.Enqueue(error); throw; }
             }, () => true);
         }
-        internal static async Task<Fixture> Create()
+        internal static async Task<Fixture> Create(IUsbSessionLink? usb = null, bool withListener = true)
         {
             var f = new Fixture(); Directory.CreateDirectory(f.Root);
-            f.Listener.Start(IPAddress.Loopback, CancellationToken.None); f.Registry.Bind(f.Listener, f.Root);
-            f.Main = await AudioCaptureReceiveSessionTests.Fixture.Create(f.Registry, checked((ushort)f.Endpoint.Port));
+            if (withListener)
+            {
+                f.Listener.Start(IPAddress.Loopback, CancellationToken.None);
+                f.Registry.Bind(f.Listener, f.Root);
+            }
+            f.Main = await AudioCaptureReceiveSessionTests.Fixture.Create(f.Registry, usb is null ? checked((ushort)f.Endpoint.Port) : null,
+                usb, usb is null ? null : LanProductControlSessionTests.Fixture.FileSender("audio_file_usb_return_send_v1", "classic_approval_v1"));
             f.Key = ClassicFileTransferWire.DeriveTransferKey(f.Main.Lan.Keys, f.TransferId.ToString("D"));
             return f;
         }
@@ -66,6 +80,16 @@ internal static class AudioOriginalFileReceiveSessionTests
         {
             Main.Run = Main.Receiver.RunAsync(Main.Caller.Token);
             await Main.Receiver.ReadyForOffer.WaitAsync(Main.Lan.Token);
+            if (Main.Lan.Session.IsUsb)
+            {
+                var support = Registry.ReceiveSupportFor(Main.Lan.Session);
+                await Main.Lan.Session.SetAudioReceiverCapabilitiesAsync(true, support, Main.Lan.Token);
+                var message = LanProductControlMessages.Payload<LanProductIdentity>(await Main.Lan.Read());
+                Require(message.FileTransferPort is null && message.Capabilities is { } caps &&
+                    caps.Contains("audio_file_usb_return_receive_v1") && caps.Contains("audio_file_receive_v1") &&
+                    caps.Count(c => c == "classic_approval_v1") == 1 && !caps.Contains("file_transfer") &&
+                    !caps.Contains("classic_resume"), "Incorrect USB session-only advertisement.");
+            }
             await Main.Lan.SendAudio(new(Main.StreamId, new AudioStreamingBody.FileOffer(TransferId, Bytes.Length, SHA256.HashData(Bytes))));
             if (accepted)
                 Require((await Main.Read()).Body is AudioStreamingBody.Accept { ReceiveWindowBytes: 0 }, "File mode did not accept exactly zero capture credit.");
@@ -82,9 +106,23 @@ internal static class AudioOriginalFileReceiveSessionTests
             }
             catch { client.Dispose(); throw; }
         }
-        internal async Task Transfer(byte[]? bytes = null)
+        internal async Task Transfer(byte[]? bytes = null, bool requireApproval = false)
         {
-            using var client = await Begin(); var network = client.GetStream();
+            var metadata = Metadata;
+            if (requireApproval)
+                metadata = ClassicFileTransferWire.Authenticate(metadata with
+                    { MetadataAuthTag = null, ApprovalProtocol = ClassicFileTransferWire.ApprovalProtocol }, Key);
+            using var client = await Begin(metadata);
+            await SendContentAsync(client.GetStream(), metadata, bytes);
+        }
+        internal async Task SendContentAsync(Stream network, ClassicFileMetadata metadata, byte[]? bytes = null)
+        {
+            if (metadata.ApprovalProtocol is not null)
+            {
+                var reply = await ClassicFileTransferOperation.ReadAsync(network, TimeSpan.FromSeconds(5), Main.Lan.Token);
+                Require(reply.Type == ClassicFileFrameType.Approval, "Missing approval before the first audio chunk.");
+                ClassicFileTransferWire.Verify(ClassicFileTransferWire.Decode<ClassicFileApproval>(reply.Payload), metadata, Key);
+            }
             var content = bytes ?? Bytes; int index = 0;
             for (int offset = 0; offset < content.Length; offset += 65536)
                 await ClassicFileTransferFrames.WriteAsync(network, ClassicFileFrameType.Chunk,
@@ -93,7 +131,7 @@ internal static class AudioOriginalFileReceiveSessionTests
             var frame = await ClassicFileTransferFrames.ReadAsync(network, Main.Lan.Token);
             Require(frame.Type == ClassicFileFrameType.Receipt, "Missing classic receipt.");
             var receipt = ClassicFileTransferWire.Decode<ClassicFileReceipt>(frame.Payload);
-            ClassicFileTransferWire.Verify(receipt, Metadata, Key);
+            ClassicFileTransferWire.Verify(receipt, metadata, Key);
             Require(receipt.Success && receipt.ReceivedBytes == Bytes.Length, "Transfer receipt did not bind exact source bytes.");
         }
         internal async Task Ready()
@@ -129,6 +167,173 @@ internal static class AudioOriginalFileReceiveSessionTests
         }
     }
 
+    // Only the USB device/driver is replaced here. The second stream has
+    // independent socket lifetime and transports actual classic wire frames.
+    private sealed class ReturnLink : IUsbSessionLink
+    {
+        private readonly TcpListener _server = new(IPAddress.Loopback, 0);
+        internal int Opened;
+        internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource? Hold;
+        public UsbSignedAdvertisement? ApplePeer { get; init; } = LanProductControlSessionTests.Fixture.Apple;
+        internal ushort Port => checked((ushort)((IPEndPoint)_server.LocalEndpoint).Port);
+        internal ReturnLink() => _server.Start(1);
+        public async Task<Stream> OpenAsync(ushort? filePort, CancellationToken token)
+        {
+            Require(filePort == Port && Interlocked.Increment(ref Opened) == 1, "Unexpected file port or second USB open.");
+            Started.TrySetResult();
+            if (Hold is not null) await Hold.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            return await LanProductControlSession.DialFileChannelAsync(IPAddress.Loopback, Port, token);
+        }
+        internal Task Route(Fixture f) => f.Main.Lan.SendAudio(new(f.Main.StreamId, new AudioStreamingBody.UsbFileRoute(Port)));
+        internal ValueTask<TcpClient> Accept(Fixture f) => _server.AcceptTcpClientAsync(f.Main.Lan.Token);
+        public void Dispose() => _server.Dispose();
+    }
+
+    private static async Task UsbReturn() => await UsbRoundTrip(false);
+    private static async Task UsbGrantIsolation() => await UsbRoundTrip(true);
+    private static async Task UsbRoundTrip(bool network)
+    {
+        using var link = new ReturnLink();
+        await using var f = await Fixture.Create(link, withListener: network);
+        f.Main.Native.AllowRetirement = true;
+        f.Bytes = Wave(Pcm(25001));
+        await f.Offer();
+        Require(link.Opened == 0 && f.Listener.IsListening == network, "Premature return socket or changed LAN listener.");
+        if (network)
+        {
+            using var wrong = await f.Begin();
+            await Until(() => f.ReceiveFailures.Count == 1, f.Main.Lan.Token);
+            Require(Directory.GetFiles(f.Root).Length == 0 && !f.Main.Run!.IsCompleted, "LAN claimed a cable grant.");
+        }
+        await link.Route(f);
+        using var peer = await link.Accept(f);
+        var wire = peer.GetStream();
+        string id = f.TransferId.ToString("D").ToUpperInvariant();
+        CryptographicOperations.ZeroMemory(f.Key);
+        f.Key = ClassicFileTransferWire.DeriveTransferKey(f.Main.Lan.Keys, id);
+        var metadata = ClassicFileTransferWire.Authenticate(f.Metadata with
+            { TransferId = id, ApprovalProtocol = ClassicFileTransferWire.ApprovalProtocol, MetadataAuthTag = null }, f.Key);
+        await ClassicFileTransferFrames.WriteAsync(wire, ClassicFileFrameType.Metadata,
+            ClassicFileTransferWire.Encode(metadata), f.Main.Lan.Token);
+        await f.SendContentAsync(wire, metadata);
+        Require(await wire.ReadAsync(new byte[1], f.Main.Lan.Token) == 0 && link.Opened == 1, "Return stream did not close exactly once.");
+        await f.Ready();
+        await f.CompletePlayback();
+    }
+    private static async Task UsbRole()
+    {
+        var apple = LanProductControlSessionTests.Fixture.Apple;
+        string[] both = ["audio_file_usb_return_send_v1", "classic_approval_v1"];
+        foreach (var (peer, caps) in new (UsbSignedAdvertisement?, string[])[]
+        {
+            (null, both), (apple with { Fingerprint = new string('a', 64) }, both),
+            (apple, [both[0]]), (apple, [both[1]]), (apple, ["audio_file_usb_return_send_v1 ", both[1]])
+        })
+        {
+            using var link = new ReturnLink { ApplePeer = peer };
+            await using var owner = await LanProductControlSessionTests.Fixture.ConnectForAudio(null, false, link);
+            await owner.AdmitIdentity(LanProductControlSessionTests.Fixture.FileSender(caps));
+            var registry = new AudioOriginalFileReceiveRegistry(AppContext.BaseDirectory);
+            Require(!owner.Session.SupportsUsbAudioReturn && !registry.CanReceiveFor(owner.Session), "Unqualified USB audio return.");
+            await Throws<InvalidOperationException>(() => owner.Session.SetAudioReceiverCapabilitiesAsync(true, true, owner.Token));
+            await owner.Barrier();
+            Require(link.Opened == 0, "A missing role opened the file channel.");
+        }
+    }
+    private static async Task UsbWithdraw()
+    {
+        foreach (bool repeat in new[] { false, true })
+        {
+            using var link = new ReturnLink();
+            await using var f = await Fixture.Create(link, withListener: false);
+            await f.Offer();
+            await link.Route(f);
+            using var peer = await link.Accept(f);
+            if (repeat) await link.Route(f);
+            else await f.Main.Lan.Send(LanControlMessageKind.Identity,
+                LanProductControlSessionTests.Fixture.FileSender("classic_approval_v1"));
+            var error = await f.Main.Failure();
+            Require(error.Reason == (repeat ? AudioStreamingStopReason.ProtocolViolation : AudioStreamingStopReason.SessionReplaced)
+                && error.FileReleaseConfirmed && f.Main.Device.Activations == 0 && link.Opened == 1,
+                $"A changed return path was not retired cleanly: {error.Reason}");
+            Require(await peer.GetStream().ReadAsync(new byte[1], f.Main.Lan.Token) == 0, "The cancelled port remained open.");
+            await f.Main.Lan.Barrier();
+            f.Released();
+        }
+    }
+    private static async Task UsbInvalidMetadata()
+    {
+        foreach (string reason in new[] { "approval", "file", "resume" })
+        {
+            using var link = new ReturnLink();
+            await using var f = await Fixture.Create(link, withListener: false);
+            await f.Offer();
+            await link.Route(f);
+            using var peer = await link.Accept(f);
+            var wire = peer.GetStream();
+            var metadata = reason == "file" ? ClassicFileTransferWire.Authenticate(f.Metadata with
+            {
+                ApprovalProtocol = ClassicFileTransferWire.ApprovalProtocol, FileHash = new string('a', 64), MetadataAuthTag = null
+            }, f.Key) : f.Metadata;
+            await ClassicFileTransferFrames.WriteAsync(wire, reason == "resume" ? ClassicFileFrameType.ResumeRequest : ClassicFileFrameType.Metadata,
+                ClassicFileTransferWire.Encode(metadata), f.Main.Lan.Token);
+            var failure = await f.Main.Failure();
+            Require(failure.Reason == AudioStreamingStopReason.ProtocolViolation && failure.FileReleaseConfirmed &&
+                f.Main.Device.Activations == 0 && await wire.ReadAsync(new byte[1], f.Main.Lan.Token) == 0, "Invalid USB transfer reached file approval.");
+            f.Released();
+            await f.Main.UntilStop();
+            await f.Main.Lan.Barrier();
+        }
+    }
+    private static async Task UsbRevokeBeforeRoute()
+    {
+        using var link = new ReturnLink();
+        await using var f = await Fixture.Create(link, withListener: false);
+        await f.Offer();
+        f.Main.Epoch.Revoke();
+        var failure = await f.Main.Failure().WaitAsync(TimeSpan.FromSeconds(3));
+        Require(failure.Reason == AudioStreamingStopReason.AccountRevoked && failure.FileReleaseConfirmed &&
+            link.Opened == 0 && f.Main.Device.Activations == 0, "Pending port retained a revoked account.");
+        await f.Main.UntilStop();
+        await f.Main.Lan.Barrier();
+        f.Released();
+    }
+    private static async Task UsbCancelOpen()
+    {
+        using var link = new ReturnLink { Hold = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using var f = await Fixture.Create(link, withListener: false);
+        await f.Offer();
+        await link.Route(f);
+        await link.Started.Task.WaitAsync(f.Main.Lan.Token);
+        f.Main.Caller.Cancel();
+        Require(!f.Main.Run!.IsCompleted && !f.Main.Receiver.FileReleaseConfirmed, "File release preceded cable open completion.");
+        link.Hold.SetResult();
+        using var peer = await link.Accept(f);
+        var failure = await f.Main.Failure();
+        Require(failure.Reason == AudioStreamingStopReason.UserStopped && failure.FileReleaseConfirmed &&
+            await peer.GetStream().ReadAsync(new byte[1], f.Main.Lan.Token) == 0, "Cancellation abandoned the USB transfer.");
+        await f.Main.UntilStop();
+        await f.Main.Lan.Barrier();
+        f.Released();
+    }
+
+    private static async Task AuthenticatedApproval()
+    {
+        await using var f = await Fixture.Create();
+        f.Main.Native.AllowRetirement = true;
+        f.Bytes = Wave(Pcm(25001));
+        await f.Offer();
+        try { await f.Transfer(requireApproval: true); }
+        catch (Exception error)
+        {
+            // Preserve sender failure if disposing the interrupted receiver also fails.
+            Console.Error.WriteLine($"Classic audio approval failed on sender: {error.GetType().Name}: {error.Message}");
+            throw;
+        }
+        await f.Ready();
+        await f.CompletePlayback();
+    }
     private static async Task Complete()
     {
         await using var f = await Fixture.Create(); f.Main.Native.AllowRetirement = true; f.Bytes = Wave(Pcm(25001));

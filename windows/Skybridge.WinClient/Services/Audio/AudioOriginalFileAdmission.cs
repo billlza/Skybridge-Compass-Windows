@@ -54,7 +54,10 @@ internal sealed class AudioOriginalFileAdmission
     private byte[] AuthorizeMetadata(ClassicFileMetadata metadata, IPAddress remoteAddress)
     {
         RequireCurrent();
-        var key = _session.AuthorizeIncomingTransfer(metadata, remoteAddress);
+        return VerifyOffer(metadata, _session.AuthorizeIncomingTransfer(metadata, remoteAddress));
+    }
+    private byte[] VerifyOffer(ClassicFileMetadata metadata, byte[] key)
+    {
         try
         {
             if (!Guid.TryParseExact(metadata.TransferId, "D", out var transfer) || transfer != Source.TransferId ||
@@ -65,22 +68,35 @@ internal sealed class AudioOriginalFileAdmission
         catch { CryptographicOperations.ZeroMemory(key); throw; }
     }
 
-    // The listener retains and awaits this actual producer during cancellation.
-    // No registered capability or network endpoint is implied by creating admission.
-    internal async Task<AudioOriginalFileArtifact> ReceiveAsync(Stream network, ClassicFileMetadata metadata,
-        IPAddress remoteAddress, string privateDirectory, CancellationToken token)
+    internal Task<Stream> OpenUsbAsync(ushort port, CancellationToken token)
+    {
+        RequireCurrent();
+        return _session.OpenUsbAudioReturnAsync(_inbox, port, token);
+    }
+
+    internal Task<AudioOriginalFileArtifact> ReceiveUsbAsync(Stream network, ClassicFileMetadata metadata,
+        string privateDirectory, CancellationToken token) =>
+        ReceiveWithDeadlineAsync(network, metadata, privateDirectory, token, () =>
+            VerifyOffer(metadata, _session.AuthorizeUsbAudioMetadata(_inbox, metadata)));
+
+    internal Task<AudioOriginalFileArtifact> ReceiveAsync(Stream network, ClassicFileMetadata metadata,
+        IPAddress remoteAddress, string privateDirectory, CancellationToken token) =>
+        ReceiveWithDeadlineAsync(network, metadata, privateDirectory, token, () => AuthorizeMetadata(metadata, remoteAddress));
+
+    private async Task<AudioOriginalFileArtifact> ReceiveWithDeadlineAsync(Stream network, ClassicFileMetadata metadata,
+        string privateDirectory, CancellationToken token, Func<byte[]> authorize)
     {
         using var scope = CancellationTokenSource.CreateLinkedTokenSource(token, _session.Lifetime);
         scope.CancelAfter(_transferTimeout);
-        try { return await ReceiveCoreAsync(network, metadata, remoteAddress, privateDirectory, scope.Token).ConfigureAwait(false); }
+        try { return await ReceiveCoreAsync(network, metadata, privateDirectory, scope.Token, authorize).ConfigureAwait(false); }
         catch (OperationCanceledException error) when (!token.IsCancellationRequested && !_session.Lifetime.IsCancellationRequested && scope.IsCancellationRequested)
         { throw new TimeoutException("The original audio file exceeded its transfer deadline.", error); }
     }
     private async Task<AudioOriginalFileArtifact> ReceiveCoreAsync(Stream network, ClassicFileMetadata metadata,
-        IPAddress remoteAddress, string privateDirectory, CancellationToken token)
+        string privateDirectory, CancellationToken token, Func<byte[]> authorize)
     {
         token.ThrowIfCancellationRequested(); RequireCurrent();
-        var key = AuthorizeMetadata(metadata, remoteAddress);
+        var key = authorize();
         AudioOriginalFileArtifact? artifact = null;
         try
         {

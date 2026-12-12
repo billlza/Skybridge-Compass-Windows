@@ -39,7 +39,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     private LanProductControlListener? _mainListener;
     private RemoteControlNetworkInterface? _mainNetwork;
     private LanProductControlListener? _audioFileListener;
-    internal Audio.AudioOriginalFileReceiveRegistry OriginalAudioFiles { get; } = new();
+    internal Audio.AudioOriginalFileReceiveRegistry OriginalAudioFiles { get; }
     private WindowsRemoteControlAdvertisement? _mainAdvertisement, _transferAdvertisement;
     private Task<Exception?> _mainObservation = Task.FromResult<Exception?>(null);
     private bool _mainStarting;
@@ -368,6 +368,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(stateDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         _stateDirectory = stateDirectory;
+        OriginalAudioFiles = new(Path.Combine(stateDirectory, "audio-playback"));
         _displayName = displayName;
     }
 

@@ -63,6 +63,7 @@ internal sealed record AudioStreamingOpusFormat
 
 internal abstract record AudioStreamingBody
 {
+    internal sealed record UsbFileRoute(ushort Port) : AudioStreamingBody;
     internal sealed record FileOffer(Guid TransferId, long Length, byte[] Sha256) : AudioStreamingBody;
     internal sealed record CaptureOffer(AudioStreamingPcmFormat Format) : AudioStreamingBody;
     internal sealed record SystemCaptureOffer(AudioStreamingPcmFormat Format) : AudioStreamingBody;
@@ -112,7 +113,7 @@ internal static class AudioStreamingWire
             AudioStreamingBody.PlaybackComplete => (9, 12), AudioStreamingBody.Stop => (10, 4),
             AudioStreamingBody.OpusOffer => (11, 16), AudioStreamingBody.OpusConfiguration => (12, 4),
             AudioStreamingBody.OpusData data => (13, 8 + data.Bytes.Length), AudioStreamingBody.OpusEnd => (14, 56),
-            AudioStreamingBody.OpusOutputReady => (15, 0),
+            AudioStreamingBody.OpusOutputReady => (15, 0), AudioStreamingBody.UsbFileRoute => (17, 4),
             AudioStreamingBody.SystemCaptureOffer => (20, 16), AudioStreamingBody.SystemOutputReady => (21, 16),
             _ => throw new InvalidDataException("Unknown audio message.")
         };
@@ -121,6 +122,7 @@ internal static class AudioStreamingWire
         writer.Id(message.StreamId); writer.U32((uint)size);
         switch (message.Body)
         {
+            case AudioStreamingBody.UsbFileRoute m: writer.U16(m.Port); writer.U16(0); break;
             case AudioStreamingBody.FileOffer m: writer.Id(m.TransferId); writer.Counter(m.Length); writer.Bytes(m.Sha256); break;
             case AudioStreamingBody.CaptureOffer m: writer.Format(m.Format); break;
             case AudioStreamingBody.SystemCaptureOffer m: writer.Format(m.Format); break;
@@ -188,6 +190,10 @@ internal static class AudioStreamingWire
             case 14:
                 body = new AudioStreamingBody.OpusEnd(reader.Counter(), reader.Counter(), reader.Counter(), reader.Bytes(32)); break;
             case 15: body = new AudioStreamingBody.OpusOutputReady(); break;
+            case 17:
+                body = new AudioStreamingBody.UsbFileRoute(reader.U16());
+                if (reader.U16() != 0) throw new InvalidDataException("Nonzero USB file route reserved bits.");
+                break;
             case 20: body = new AudioStreamingBody.SystemCaptureOffer(reader.Format()); break;
             case 21: body = new AudioStreamingBody.SystemOutputReady(reader.Format()); break;
             default: throw new InvalidDataException("Unknown audio opcode.");
@@ -202,6 +208,9 @@ internal static class AudioStreamingWire
         if (message.StreamId == Guid.Empty) throw new InvalidDataException("Empty stream ID.");
         switch (message.Body)
         {
+            case AudioStreamingBody.UsbFileRoute m:
+                if (m.Port == 0) throw new InvalidDataException("A USB file route requires a nonzero port.");
+                break;
             case AudioStreamingBody.FileOffer m:
                 if (m.TransferId == Guid.Empty || m.Length <= 0 || m.Length > MaximumFileBytes)
                     throw new InvalidDataException("Invalid audio file binding.");

@@ -47,6 +47,13 @@ internal sealed class AudioOriginalFileArtifact : IAsyncDisposable
         var artifact = new AudioOriginalFileArtifact(file, metadata, requireAuthorization);
         try
         {
+            // An approval-aware sender cannot start its first chunk until it
+            // authenticates this decision. A private file must already be held.
+            if (metadata.ApprovalProtocol is not null)
+            {
+                token.ThrowIfCancellationRequested(); requireAuthorization();
+                await ClassicFileTransferReceiver.SendApprovalAsync(network, metadata, null, key, token).ConfigureAwait(false);
+            }
             await ClassicFileTransferReceiver.ReceiveContentAsync(network, metadata, key,
                 (bytes, cancellation) => file.WriteAsync(bytes, cancellation), requireAuthorization, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested(); requireAuthorization();

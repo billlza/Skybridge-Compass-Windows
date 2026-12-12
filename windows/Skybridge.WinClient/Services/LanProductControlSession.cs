@@ -49,6 +49,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     private volatile bool _originalFileReceiverEnabled;
     private volatile bool _flacFileReceiverEnabled;
     internal const string CaptureReceiveCapability = "audio_capture_receive_v1";
+    internal const string UsbFileSendCapability = "audio_file_usb_return_send_v1";
+    internal const string UsbFileReceiveCapability = "audio_file_usb_return_receive_v1";
     internal const string OriginalFileReceiveCapability = "audio_file_receive_v1";
     internal const string FlacFileReceiveCapability = "audio_flac_file_receive_v1";
     internal ushort? LocalFileTransferPort => _localIdentity.FileTransferPort;
@@ -57,7 +59,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         ProductHandshakePeerContext peer, LanProductIdentity localIdentity, DiscoveryPeerEndpoint? controlEndpoint,
         IPAddress? remoteAddress, CancellationToken cancellationToken,
         ProductHandshakeProtocolIdentity localHandshakeIdentity, ProductHandshakeProtocolIdentity peerHandshakeIdentity,
-        ReadOnlyMemory<byte> initiatorExtensions, NativeUsbCable? cable = null,
+        ReadOnlyMemory<byte> initiatorExtensions, IUsbSessionLink? cable = null,
         ushort negotiatedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)
     {
         ArgumentNullException.ThrowIfNull(localHandshakeIdentity);
@@ -89,9 +91,17 @@ internal sealed class LanProductControlSession : IAsyncDisposable
 
     internal Task<Exception?> Completion => _completion;
     internal CancellationToken Lifetime { get; }
-    private readonly NativeUsbCable? _cable;
+    private readonly IUsbSessionLink? _cable;
     internal bool IsUsb => _cable is not null;
     internal ushort NegotiatedSuite { get; }
+    // Only the committed, signer-bound identity can grant this role. A
+    // heartbeat, nearby advertisement or an Android MAIN stream cannot.
+    internal bool SupportsUsbAudioReturn => IsReady && _cable?.ApplePeer is { } apple &&
+        NativeUsbCable.MatchesApple(apple, _peer.PeerDeviceId, PeerHandshakeIdentity.Fingerprint) &&
+        Volatile.Read(ref _remoteIdentity) is { Capabilities: { } caps } &&
+        caps.Contains(UsbFileSendCapability, StringComparer.Ordinal) &&
+        caps.Contains(FileTransfer.ClassicFileTransferWire.ApprovalCapability, StringComparer.Ordinal);
+    internal bool UsbAudioReturnReady => _originalFileReceiverEnabled && SupportsUsbAudioReturn;
     private IPAddress? RemoteAddress { get; }
 
     internal async Task<Stream> OpenFileChannelAsync(LanFileRecipient recipient, CancellationToken token)
@@ -259,9 +269,9 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         bool originalFile = fileSupport != Audio.AudioOriginalFileReceiveSupport.Unavailable;
         lock (_stateGate)
         {
-            if (originalFile && _localIdentity.FileTransferPort is null or 0)
-                throw new InvalidOperationException("Original-file reception requires its actual authenticated listener port.");
-            _audio.SetConsumerAdvertisement(capture || originalFile, systemPcm: capture);
+            if (originalFile && (IsUsb ? !SupportsUsbAudioReturn : _localIdentity.FileTransferPort is null or 0))
+                throw new InvalidOperationException("Original-file reception requires its authenticated return path.");
+            _audio.SetConsumerAdvertisement(capture || originalFile, systemPcm: capture, usbFileReturn: originalFile && IsUsb);
             _captureReceiverEnabled = capture; _originalFileReceiverEnabled = originalFile;
             _flacFileReceiverEnabled = fileSupport == Audio.AudioOriginalFileReceiveSupport.WaveAndFlac;
         }
@@ -288,11 +298,48 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             }
         }, cancellationToken).ConfigureAwait(false);
     }
-    private string[] CurrentCapabilities() => (_localIdentity.Capabilities ?? [])
-        .Where(value => value != CaptureReceiveCapability && value != Audio.AudioStreamingWire.SystemPcmReceiveCapability && value != OriginalFileReceiveCapability && value != FlacFileReceiveCapability)
-        .Concat(_captureReceiverEnabled ? [CaptureReceiveCapability, Audio.AudioStreamingWire.SystemPcmReceiveCapability] : Array.Empty<string>())
-        .Concat(_originalFileReceiverEnabled ? [OriginalFileReceiveCapability] : Array.Empty<string>())
-        .Concat(_flacFileReceiverEnabled ? [FlacFileReceiveCapability] : Array.Empty<string>()).ToArray();
+    private string[] CurrentCapabilities()
+    {
+        bool files = _originalFileReceiverEnabled && (!IsUsb || SupportsUsbAudioReturn);
+        return (_localIdentity.Capabilities ?? [])
+            .Where(value => value is not (CaptureReceiveCapability or Audio.AudioStreamingWire.SystemPcmReceiveCapability
+                or OriginalFileReceiveCapability or FlacFileReceiveCapability or UsbFileReceiveCapability))
+            .Concat(_captureReceiverEnabled ? [CaptureReceiveCapability, Audio.AudioStreamingWire.SystemPcmReceiveCapability] : Array.Empty<string>())
+            .Concat(files ? [OriginalFileReceiveCapability] : Array.Empty<string>())
+            .Concat(files && _flacFileReceiverEnabled ? [FlacFileReceiveCapability] : Array.Empty<string>())
+            // iOS admits a USB return only with receiver approval as well
+            // as the dedicated return role. No general service is published.
+            .Concat(files && IsUsb ? [UsbFileReceiveCapability, FileTransfer.ClassicFileTransferWire.ApprovalCapability]
+                : Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    internal Task<Stream> OpenUsbAudioReturnAsync(Audio.ILanAudioStreamInbox inbox, ushort port, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (_stateGate)
+        {
+            if (_cable is null || !UsbAudioReturnReady)
+                throw new InvalidOperationException("The approved USB return channel has ended.");
+            _audio.ClaimUsbFileRoute(inbox, port);
+            // File open is bounded to five seconds by UsbLink::open. Cancelling
+            // the bootstrap primitive would also destroy MAIN. The ticket takes
+            // ownership of the returned stream and rechecks scope before any I/O.
+            return _cable.OpenAsync(port, CancellationToken.None);
+        }
+    }
+
+    internal byte[] AuthorizeUsbAudioMetadata(Audio.ILanAudioStreamInbox inbox, FileTransfer.ClassicFileMetadata metadata)
+    {
+        lock (_stateGate)
+        {
+            _audio.RequireClaimedUsbFileRoute(inbox);
+            if (!UsbAudioReturnReady || inbox.Source is not Audio.AudioPlaybackSource.OriginalFile ||
+                metadata.ApprovalProtocol != FileTransfer.ClassicFileTransferWire.ApprovalProtocol ||
+                metadata.SenderDeviceId is null || RemoteControlHandshakeBinding.CanonicalDeviceId(metadata.SenderDeviceId) != _peer.PeerDeviceId)
+                throw new InvalidDataException("Missing metadata approval or a different USB audio owner.");
+            return VerifyTransferKey(metadata.TransferId, key => FileTransfer.ClassicFileTransferWire.Verify(metadata, key));
+        }
+    }
 
     private async Task DeclineUnattendedAudioOfferAsync(Guid streamId)
     {
@@ -490,18 +537,15 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             if (!IsReady || RemoteAddress is null || !RemoteAddress.MapToIPv6().Equals(remoteAddress.MapToIPv6()) || senderDeviceId is null ||
                 RemoteControlHandshakeBinding.CanonicalDeviceId(senderDeviceId) != _peer.PeerDeviceId)
                 throw new InvalidDataException("The incoming transfer has no matching live authenticated peer session.");
-            var key = FileTransfer.ClassicFileTransferWire.DeriveTransferKey(_keys, transferId);
-            try
-            {
-                verify(key);
-                return key;
-            }
-            catch
-            {
-                CryptographicOperations.ZeroMemory(key);
-                throw;
-            }
+            return VerifyTransferKey(transferId, verify);
         }
+    }
+
+    private byte[] VerifyTransferKey(string transferId, Action<byte[]> verify)
+    {
+        var key = FileTransfer.ClassicFileTransferWire.DeriveTransferKey(_keys, transferId);
+        try { verify(key); return key; }
+        catch { CryptographicOperations.ZeroMemory(key); throw; }
     }
 
     private async Task SendAsync<T>(LanControlMessageKind kind, T message, CancellationToken cancellationToken)
@@ -561,6 +605,12 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                                 _fileRouteLifetime = new();
                             }
                             Volatile.Write(ref _remoteIdentity, identity);
+                            if (IsUsb && _originalFileReceiverEnabled && !SupportsUsbAudioReturn)
+                            {
+                                _originalFileReceiverEnabled = false;
+                                _flacFileReceiverEnabled = false;
+                                _audio.WithdrawUsbFileReturn();
+                            }
                             if (GeneralFilePort(identity) is not null) _initialFileOffer.TrySetResult();
                         }
                         if (retiredRoute is not null)

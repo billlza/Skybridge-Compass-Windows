@@ -41,6 +41,7 @@ internal sealed class LanAudioReceiver : IDisposable
     private volatile bool _identityInvalidated;
     private bool _declineUnattendedOffers;
     private bool _systemPcmReceiver;
+    private bool _usbFileReturn;
     internal const int SystemMessageCapacity = 128;
 
     internal LanAudioReceiver(Func<bool> isReady, CancellationToken lifetime, TimeSpan? offerTimeout = null)
@@ -120,6 +121,7 @@ internal sealed class LanAudioReceiver : IDisposable
                 }
                 var waiting = _waiting;
                 var inbox = new StreamInbox(this, message.StreamId, waiting.Binding, AudioPlaybackSource.FromOffer(message));
+                inbox.UsbReturn = _usbFileReturn && inbox.Source is AudioPlaybackSource.OriginalFile;
                 inbox.Enqueue(message); // First offer is visible before the inbox is published.
                 _active = inbox;
                 waiting.Inbox = inbox;
@@ -135,6 +137,16 @@ internal sealed class LanAudioReceiver : IDisposable
             {
                 Retire(_active, stop.Reason, "The peer stopped this audio stream.");
                 return LanAudioReceiveDisposition.Retired;
+            }
+            if (_active.UsbReturn || message.Body is AudioStreamingBody.UsbFileRoute)
+            {
+                if (!_active.UsbReturn || !_active.FileAccepted || _active.UsbPort != 0 ||
+                    message.Body is not AudioStreamingBody.UsbFileRoute { Port: > 0 } route)
+                {
+                    Retire(_active, AudioStreamingStopReason.ProtocolViolation, "Unexpected or repeated USB audio file route.");
+                    return LanAudioReceiveDisposition.Retired;
+                }
+                _active.UsbPort = route.Port;
             }
             if (_active.Source is AudioPlaybackSource.CapturedPcm { Mode: AudioPcmMode.SystemMixer } && !_active.SystemReady)
             {
@@ -211,6 +223,12 @@ internal sealed class LanAudioReceiver : IDisposable
             {
                 if (body is AudioStreamingBody.SystemOutputReady)
                     throw new InvalidDataException("File playback cannot accept system capture.");
+                if (body is AudioStreamingBody.Accept file)
+                {
+                    if (file.ReceiveWindowBytes != 0 || inbox.FileAccepted || inbox.Messages.Count != 0)
+                        throw new InvalidDataException("Unexpected original-file window or duplicate approval.");
+                    inbox.FileAccepted = true;
+                }
                 return;
             }
             if (body is AudioStreamingBody.OutputReady or AudioStreamingBody.SystemOutputReady)
@@ -327,7 +345,37 @@ internal sealed class LanAudioReceiver : IDisposable
             RequireCurrent(inbox);
         }
     }
-    internal void SetConsumerAdvertisement(bool enabled, bool systemPcm = false)
+    internal void ClaimUsbFileRoute(ILanAudioStreamInbox handle, ushort port)
+    {
+        lock (_gate)
+        {
+            if (handle is not StreamInbox inbox || !ReferenceEquals(inbox.Owner, this) ||
+                !_usbFileReturn || !inbox.UsbReturn || !inbox.FileAccepted || inbox.UsbClaimed ||
+                port == 0 || inbox.UsbPort != port)
+                throw new InvalidDataException("The USB file route was not offered to this stream or has already been claimed.");
+            RequireCurrent(inbox);
+            inbox.UsbClaimed = true;
+        }
+    }
+    internal void RequireClaimedUsbFileRoute(ILanAudioStreamInbox handle)
+    {
+        lock (_gate)
+        {
+            if (handle is not StreamInbox { UsbClaimed: true } inbox || !ReferenceEquals(inbox.Owner, this) || !_usbFileReturn)
+                throw new InvalidDataException("No USB file route was claimed by this audio stream.");
+            RequireCurrent(inbox);
+        }
+    }
+    internal void WithdrawUsbFileReturn()
+    {
+        lock (_gate)
+        {
+            _usbFileReturn = false;
+            if (_active is { UsbReturn: true } active)
+                Retire(active, AudioStreamingStopReason.SessionReplaced, "USB file return was withdrawn.");
+        }
+    }
+    internal void SetConsumerAdvertisement(bool enabled, bool systemPcm = false, bool usbFileReturn = false)
     {
         lock (_gate)
         {
@@ -340,6 +388,8 @@ internal sealed class LanAudioReceiver : IDisposable
             if (systemPcm && !enabled) throw new InvalidOperationException("System playback requires an installed capture owner.");
             _declineUnattendedOffers = enabled;
             _systemPcmReceiver = systemPcm;
+            if (_usbFileReturn && !usbFileReturn) WithdrawUsbFileReturn();
+            _usbFileReturn = enabled && usbFileReturn;
         }
     }
 
@@ -358,6 +408,8 @@ internal sealed class LanAudioReceiver : IDisposable
         internal readonly Queue<AudioStreamingMessage> Messages = new(MessageCapacity);
         internal int SystemWindow;
         internal bool SystemReady;
+        internal bool UsbReturn, FileAccepted, UsbClaimed;
+        internal ushort UsbPort;
         private int _queuedBytes, _queuedControls;
         internal bool CanQueue(AudioStreamingBody body)
         {

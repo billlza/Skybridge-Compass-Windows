@@ -349,6 +349,22 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         PhaseIs(AudioCaptureReceivePhase.ReceivingFile);
         var waiting = _fileTicket.WaitForArtifactAsync();
         long start = _time.GetTimestamp();
+        if (_fileTicket.IsUsb)
+        {
+            while (!_read!.IsCompleted)
+            {
+                RequireEffect(); _fileTicket.RequireCurrent();
+                Deadline(start, TimeSpan.FromSeconds(60));
+                Task.WhenAny(_read, Task.Delay(25, Token)).GetAwaiter().GetResult();
+            }
+            var route = TakeRead();
+            Deadline(start, TimeSpan.FromSeconds(60));
+            _read = _inbox!.ReadAsync(Token);
+            if (route.Body is not AudioStreamingBody.UsbFileRoute path || route.StreamId != _inbox.StreamId)
+                throw new StreamFailure(AudioStreamingStopReason.ProtocolViolation, "Missing authenticated USB return port.");
+            RequireFileEffect();
+            _fileTicket.StartUsbReturn(path.Port, Token);
+        }
         while (!waiting.IsCompleted)
         {
             RequireFileEffect(); _fileTicket.RequireCurrent();

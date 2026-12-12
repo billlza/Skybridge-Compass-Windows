@@ -12,6 +12,8 @@ internal enum AudioOriginalFileReceiveSupport { Unavailable, Wave, WaveAndFlac }
 internal sealed class AudioOriginalFileReceiveRegistry
 {
     private readonly object _gate = new();
+    private readonly string? _usbDirectory;
+    internal AudioOriginalFileReceiveRegistry(string? usbDirectory = null) => _usbDirectory = usbDirectory;
     private Binding? _binding;
     private Ticket? _current;
     private sealed record Binding(LanProductControlListener Listener, ushort Port, string Directory);
@@ -28,12 +30,20 @@ internal sealed class AudioOriginalFileReceiveRegistry
     }
     internal bool CanReceiveFor(LanProductControlSession session)
     {
+        if (session.IsUsb) return _usbDirectory is not null && session.SupportsUsbAudioReturn;
         Binding? binding; lock (_gate) binding = _binding;
         return binding is not null && binding.Listener.IsListening && session.IsReady && session.LocalFileTransferPort == binding.Port;
     }
     internal AudioOriginalFileReceiveSupport ReceiveSupportFor(LanProductControlSession session)
     {
         if (!CanReceiveFor(session)) return AudioOriginalFileReceiveSupport.Unavailable;
+        if (session.IsUsb)
+        {
+            // Provision only for a verified Apple sender with a receiving
+            // consumer. There is no LAN listener in this mode.
+            Directory.CreateDirectory(_usbDirectory!);
+            ClassicFileTransferReceiver.ValidateReceiveDirectory(_usbDirectory!);
+        }
         if (!AudioFlacNative.IsPackaged) return AudioOriginalFileReceiveSupport.Wave;
         AudioFlacNative.RequireCompatible();
         return AudioOriginalFileReceiveSupport.WaveAndFlac;
@@ -44,7 +54,7 @@ internal sealed class AudioOriginalFileReceiveRegistry
         lock (_gate)
         {
             if (!ReferenceEquals(_binding?.Listener, listener)) return;
-            _binding = null; ticket = _current;
+            _binding = null; ticket = _current is { IsUsb: false } ? _current : null;
         }
         ticket?.Cancel();
     }
@@ -53,18 +63,26 @@ internal sealed class AudioOriginalFileReceiveRegistry
         admission.RequireCurrent();
         lock (_gate)
         {
+            if (_current is not null) throw new InvalidOperationException("Another file playback owner has not released its resources.");
+            if (admission.Session.IsUsb)
+            {
+                if (_usbDirectory is null || !admission.Session.UsbAudioReturnReady)
+                    throw new InvalidOperationException("The current MAIN session has no approved USB file return.");
+                return _current = new(this, null, admission, ClassicFileTransferReceiver.ValidateReceiveDirectory(_usbDirectory));
+            }
             var binding = _binding ?? throw new InvalidOperationException("Original-file reception is unavailable.");
             if (!binding.Listener.IsListening || admission.Session.LocalFileTransferPort != binding.Port)
                 throw new InvalidOperationException("The exact MAIN file endpoint is unavailable.");
-            if (_current is not null) throw new InvalidOperationException("Another file playback owner has not released its resources.");
             return _current = new(this, binding.Listener, admission, binding.Directory);
         }
     }
-    private void RequireCurrent(Ticket ticket, LanProductControlListener listener)
+    private void RequireCurrent(Ticket ticket, LanProductControlListener? listener, LanProductControlSession session)
     {
         lock (_gate)
-            if (!ReferenceEquals(_current, ticket) || !ReferenceEquals(_binding?.Listener, listener) || !listener.IsListening)
-                throw new InvalidOperationException("The original-file listener or offer changed.");
+            if (!ReferenceEquals(_current, ticket) || (session.IsUsb
+                ? listener is not null || !session.UsbAudioReturnReady
+                : listener is null || !ReferenceEquals(_binding?.Listener, listener) || !listener.IsListening))
+                throw new InvalidOperationException("The original-file route or offer changed.");
     }
     private void Remove(Ticket ticket)
     { lock (_gate) if (ReferenceEquals(_current, ticket)) _current = null; }
@@ -74,10 +92,7 @@ internal sealed class AudioOriginalFileReceiveRegistry
     internal async Task ReceiveAsync(TcpClient client, Func<string, LanProductControlSession> resolveSession, CancellationToken token)
     {
         var network = client.GetStream();
-        var first = await ClassicFileTransferOperation.ReadAsync(network, TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
-        if (first.Type != ClassicFileFrameType.Metadata) throw new InvalidDataException("An audio file connection must start with metadata.");
-        var metadata = ClassicFileTransferWire.Decode<ClassicFileMetadata>(first.Payload);
-        ClassicFileTransferWire.ValidateMetadata(metadata);
+        var metadata = await ReadMetadataAsync(network, token).ConfigureAwait(false);
         var session = resolveSession(metadata.SenderDeviceId ?? throw new InvalidDataException("Audio file metadata has no sender."));
         var address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address ?? throw new IOException("Audio file peer address is unavailable.");
         Ticket ticket; lock (_gate) ticket = _current ?? throw new InvalidOperationException("No approved original-file offer exists.");
@@ -85,10 +100,21 @@ internal sealed class AudioOriginalFileReceiveRegistry
         catch (AudioOriginalFileCleanupException error) { throw new LanIncomingPeerCleanupException(ticket, error); }
     }
 
+    private static async Task<ClassicFileMetadata> ReadMetadataAsync(Stream network, CancellationToken token)
+    {
+        var first = await ClassicFileTransferOperation.ReadAsync(network, TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+        if (first.Type != ClassicFileFrameType.Metadata) throw new InvalidDataException("An audio file connection must start with metadata.");
+        var metadata = ClassicFileTransferWire.Decode<ClassicFileMetadata>(first.Payload);
+        ClassicFileTransferWire.ValidateMetadata(metadata);
+        return metadata;
+    }
+
     internal sealed class Ticket
     {
         private readonly AudioOriginalFileReceiveRegistry _registry;
-        private readonly LanProductControlListener _listener;
+        private readonly LanProductControlListener? _listener;
+        private Stream? _usbStream;
+        internal bool IsUsb => _admission.Session.IsUsb;
         private readonly AudioOriginalFileAdmission _admission;
         private readonly string _directory;
         private readonly object _gate = new();
@@ -102,7 +128,7 @@ internal sealed class AudioOriginalFileReceiveRegistry
         internal bool ReleaseConfirmed { get; private set; }
         internal bool ReceiveCancelled { get; private set; }
         internal bool HasStarted { get { lock (_gate) return _receiving is not null; } }
-        internal Ticket(AudioOriginalFileReceiveRegistry registry, LanProductControlListener listener,
+        internal Ticket(AudioOriginalFileReceiveRegistry registry, LanProductControlListener? listener,
             AudioOriginalFileAdmission admission, string directory)
         { _registry = registry; _listener = listener; _admission = admission; _directory = directory; }
         internal Task<AudioOriginalFileArtifact> WaitForArtifactAsync()
@@ -113,36 +139,66 @@ internal sealed class AudioOriginalFileReceiveRegistry
         internal void RequireCurrent()
         {
             _stop.Token.ThrowIfCancellationRequested();
-            _registry.RequireCurrent(this, _listener); _admission.RequireCurrent();
+            _registry.RequireCurrent(this, _listener, _admission.Session); _admission.RequireCurrent();
         }
         internal Task ReceiveAsync(LanProductControlSession session, Stream network, ClassicFileMetadata metadata,
             IPAddress address, CancellationToken token)
         {
             RequireCurrent();
-            if (!ReferenceEquals(session, _admission.Session)) throw new InvalidDataException("The file came from a different MAIN owner.");
+            if (IsUsb || !ReferenceEquals(session, _admission.Session)) throw new InvalidDataException("The file came from a different MAIN owner.");
             // Invalid metadata cannot poison the pending approved offer.
             _admission.ValidateIncomingMetadata(metadata, address);
+            return StartAsync(scope => _admission.ReceiveAsync(network, metadata, address, _directory, scope), token);
+        }
+        internal void StartUsbReturn(ushort port, CancellationToken token)
+        {
+            RequireCurrent();
+            if (!IsUsb || port == 0) throw new InvalidDataException("No approved USB audio route.");
+            // Both the worker and CloseAsync observe the producer through the
+            // ticket, even if the stream closes during the bounded cable open.
+            _ = StartAsync(async scope =>
+            {
+                _usbStream = await _admission.OpenUsbAsync(port, scope).ConfigureAwait(false);
+                scope.ThrowIfCancellationRequested(); RequireCurrent();
+                var metadata = await ReadMetadataAsync(_usbStream, scope).ConfigureAwait(false);
+                return await _admission.ReceiveUsbAsync(_usbStream, metadata, _directory, scope).ConfigureAwait(false);
+            }, token);
+        }
+        private Task StartAsync(Func<CancellationToken, Task<AudioOriginalFileArtifact>> receive, CancellationToken token)
+        {
             lock (_gate)
             {
                 if (_closed || _receiving is not null) throw new InvalidOperationException("This original-file producer is already claimed or closed.");
-                return _receiving = ReceiveCoreAsync(network, metadata, address, token);
+                return _receiving = ReceiveCoreAsync(receive, token);
             }
         }
-        private async Task ReceiveCoreAsync(Stream network, ClassicFileMetadata metadata, IPAddress address, CancellationToken token)
+        private async Task ReceiveCoreAsync(Func<CancellationToken, Task<AudioOriginalFileArtifact>> receive, CancellationToken token)
         {
             await Task.Yield();
             using var scope = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
             try
             {
-                RequireCurrent();
-                _artifact = await _admission.ReceiveAsync(network, metadata, address, _directory, scope.Token).ConfigureAwait(false);
-                RequireCurrent(); _ready.TrySetResult(_artifact);
+                Exception? failure = null;
+                try
+                {
+                    RequireCurrent();
+                    _artifact = await receive(scope.Token).ConfigureAwait(false);
+                }
+                catch (Exception error)
+                {
+                    if (error is AudioOriginalFileCleanupException cleanup) _unreleased = cleanup;
+                    failure = error;
+                }
+                if (_usbStream is not null)
+                {
+                    try { await _usbStream.DisposeAsync().ConfigureAwait(false); _usbStream = null; }
+                    catch (Exception cleanup) when (failure is not null) { throw new AggregateException(failure, cleanup); }
+                }
+                if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+                scope.Token.ThrowIfCancellationRequested(); RequireCurrent();
+                _ready.TrySetResult(_artifact ?? throw new InvalidDataException("Missing verified private audio file."));
             }
-            catch (Exception error)
-            {
-                if (error is AudioOriginalFileCleanupException cleanup) _unreleased = cleanup;
-                _ready.TrySetException(error); throw;
-            }
+            catch (Exception error) { _ready.TrySetException(error); throw; }
         }
         internal void Cancel()
         {
@@ -175,7 +231,7 @@ internal sealed class AudioOriginalFileReceiveRegistry
             if (_artifact is not null)
                 try { await _artifact.DisposeAsync().ConfigureAwait(false); }
                 catch (Exception error) { failures.Add(error); }
-            ReleaseConfirmed = _unreleased is null && (_artifact is null || _artifact.IsReleased);
+            ReleaseConfirmed = _usbStream is null && _unreleased is null && (_artifact is null || _artifact.IsReleased);
             if (ReleaseConfirmed)
             {
                 lock (_gate) { _stop.Dispose(); _stopDisposed = true; }
