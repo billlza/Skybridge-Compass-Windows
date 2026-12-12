@@ -59,7 +59,11 @@ public sealed partial class MainWindow : Window
 
         var settings = new SettingsService();
         _operatorSettings = settings;
-        _remoteControlWorkspace = new WindowsDeviceWorkspace(settings);
+        _remoteControlWorkspace = new WindowsDeviceWorkspace(settings)
+        {
+            RemoteClipboard = new(new RemoteControl.WindowsRemoteClipboard(action => DispatcherQueue.TryEnqueue(() => action())), false,
+                () => Volatile.Read(ref _clipboardOwner)?.IsCurrent == true)
+        };
         var selection = new NativeFileTransferSelection(this);
         _liveCodes = new(_remoteControlWorkspace, GetCodeAccountAsync,
             Path.Combine(AppContext.BaseDirectory, "WebRTC", "skybridge-webrtc-helper.exe"),
@@ -85,6 +89,8 @@ public sealed partial class MainWindow : Window
         }
         ViewModel.PropertyChanged += OnFileTransferAccountChanged;
         ViewModel.AccountSession.IdentityChanged += OnDesktopIdentityChanged;
+        _operatorSettings.SettingsChanged += OnRemoteClipboardSettingChanged;
+        RefreshClipboardPermission();
         RootShell.DataContext = ViewModel;
         InstallLanShareActions();
         RemoteControlHost = new RemoteControlHostViewModel(
@@ -161,6 +167,26 @@ public sealed partial class MainWindow : Window
     private void CompleteIncomingWebRtc(Services.FileTransfer.ClassicFileMetadata metadata, Services.FileTransfer.ClassicFileTransferResult? result, Exception? failure) =>
         _fileTransferWorkspace.CompleteIncomingWebRtc(metadata, result, failure);
 
+    private Services.Audio.AccountAudioAuthorization? _clipboardOwner;
+
+    private void OnRemoteClipboardSettingChanged(object? sender, SettingsChangedEventArgs args)
+    {
+        if (args.PropertyName is "" or nameof(SettingsService.EnableClipboardSync)) RefreshClipboardPermission();
+    }
+
+    private void RefreshClipboardPermission()
+    {
+        var owner = ReadFileAccountOwner();
+        if (!ReferenceEquals(Volatile.Read(ref _clipboardOwner), owner))
+        {
+            // Retire the prior consent before publishing the next account.
+            _remoteControlWorkspace.RemoteClipboard?.SetEnabled(false);
+            Volatile.Write(ref _clipboardOwner, owner);
+        }
+        _remoteControlWorkspace.RemoteClipboard?.SetEnabled(owner?.IsCurrent == true &&
+            _operatorSettings.RuntimeTruth.Trusted && _operatorSettings.EnableClipboardSync);
+    }
+
     private Services.Audio.AccountAudioAuthorization? ReadFileAccountOwner() => ViewModel.AccountSession.ReadAudioAuthorization();
 
     private Task<AccountDeviceAuthentication?> GetCodeAccountAsync(CancellationToken token) =>
@@ -213,6 +239,8 @@ public sealed partial class MainWindow : Window
         _fileTransferWorkspace.TransferCompleted -= OnTerminalFileTransfer;
         ViewModel.PropertyChanged -= OnFileTransferAccountChanged;
         ViewModel.AccountSession.IdentityChanged -= OnDesktopIdentityChanged;
+        _operatorSettings.SettingsChanged -= OnRemoteClipboardSettingChanged;
+        _remoteControlWorkspace.RemoteClipboard?.SetEnabled(false);
         DisposeShellActions();
         // Keep the save-error listener until the coordinator flushes pending edits.
         try { ViewModel.Dispose(); }

@@ -456,9 +456,8 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     // (on) or stops re-fetching (off).
     private void OnWeatherEnabledChanged(bool enabled) => _sinks.SetWeatherEnabled?.Invoke(enabled);
 
-    // 剪贴板同步 → flip the clipboard-sync gate the session-start path consults before starting
-    // the WindowsClipboardSyncService. Observable: a session started with this off never spins up
-    // the clipboard pump (and an active one is stopped).
+    // Keep the settings projection current. The window also listens to the
+    // underlying setting so that a bulk import can retire an existing grant.
     private void OnClipboardSyncChanged(bool enabled) => _sinks.SetClipboardSyncEnabled?.Invoke(enabled);
 
     // 详细日志 + 日志级别 → set the process logger minimum level live. Observable: emits below the

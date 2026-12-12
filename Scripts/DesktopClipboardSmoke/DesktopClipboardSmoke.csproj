@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../windows/Skybridge.WinClient/Services/RemoteControl/RemoteClipboardPayload.cs" Link="RemoteClipboardPayload.cs" />
+    <Compile Include="../../windows/Skybridge.WinClient/RemoteControl/WindowsRemoteClipboard.cs" Link="WindowsRemoteClipboard.cs" />
+  </ItemGroup>
+</Project>

@@ -427,6 +427,12 @@ jobs:
           $navigation = 'artifacts/desktop-layout/active-navigation.json'
           .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/navigation" -NavigationReport $navigation
           .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/idle" -NavigationReport 'artifacts/desktop-layout/idle-navigation.json' -IdleReference $navigation
+      - name: Verify consented text and bitmap delivery on the isolated Windows clipboard
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          dotnet run --configuration Release --project Scripts/DesktopClipboardSmoke/DesktopClipboardSmoke.csproj -- "$env:GITHUB_WORKSPACE/artifacts/desktop-layout/clipboard.json"
+          if ($LASTEXITCODE) { throw 'Native remote clipboard verification failed' }
       - name: Verify localized language picker focus and persisted keyboard changes across five launches
         if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
         shell: pwsh

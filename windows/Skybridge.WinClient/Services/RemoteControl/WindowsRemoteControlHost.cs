@@ -37,9 +37,12 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
     private int? _localPort;
     private bool _completionObserved;
 
-    internal WindowsRemoteControlHost(RemoteControlIdentityStore identity)
+    private readonly RemoteClipboardHub? _clipboard;
+
+    internal WindowsRemoteControlHost(RemoteControlIdentityStore identity, RemoteClipboardHub? clipboard = null)
     {
         _identity = identity;
+        _clipboard = clipboard;
         _access.Changed += _ => RefreshSessionStatus();
     }
     public event Action<WindowsRemoteControlHostStatus>? StatusChanged;
@@ -186,7 +189,7 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
                 ?? throw new InvalidDataException("The remote-control socket has no IP peer endpoint.");
             session = new RemoteControlHostSession(transport, handshake.Keys, endpoint.Address,
                 (configuration, video, audio) => new WindowsRemoteControlStream(configuration, video, audio),
-                (frames, packets) => _access.ReportCounters(entry.Id, frames, packets), _access, entry.Id);
+                (frames, packets) => _access.ReportCounters(entry.Id, frames, packets), _access, entry.Id, _clipboard);
             phase = "desktop-stream";
             await session.RunAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -229,11 +232,11 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
         }
     }
 
-    internal Task ApproveSessionAsync(Guid id, bool allowInput, CancellationToken cancellationToken) =>
-        _access.ApproveAsync(id, allowInput, cancellationToken);
+    internal Task ApproveSessionAsync(Guid id, bool allowInput, bool shareClipboard, CancellationToken cancellationToken) =>
+        _access.ApproveAsync(id, allowInput, cancellationToken, shareClipboard);
 
-    internal Task TransferInputAsync(Guid id, CancellationToken cancellationToken) =>
-        _access.TransferInputAsync(id, cancellationToken);
+    internal Task TransferInputAsync(Guid id, bool shareClipboard, CancellationToken cancellationToken) =>
+        _access.TransferInputAsync(id, cancellationToken, shareClipboard);
 
     internal void DisconnectSession(Guid id) => _access.Disconnect(id);
 

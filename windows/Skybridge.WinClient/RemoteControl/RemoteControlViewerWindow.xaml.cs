@@ -45,6 +45,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         AppWindow.MoveAndResize(bounds);
         PeerPicker.ItemsSource = _peers;
         _sourcePeers.CollectionChanged += OnPeersChanged;
+        if (_workspace.RemoteClipboard is { } clipboard) clipboard.Changed += OnClipboardChanged;
         AppWindow.Closing += OnClosing;
         Closed += OnClosed;
         StatusText.Text = text("RemoteViewerChoose");
@@ -112,7 +113,22 @@ public sealed partial class RemoteControlViewerWindow : Window
         finally { _refreshing = false; if (!_closing) UpdateActions(); }
     }
 
-    private void OnPeerChanged(object sender, SelectionChangedEventArgs args) => UpdateActions();
+    private void OnClipboardChanged()
+    {
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closing) return;
+            ShareClipboard.IsChecked = false;
+            UpdateActions();
+        }) && !_closing) throw new InvalidOperationException("The viewer could not display the clipboard permission change.");
+    }
+
+    private void OnPeerChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (ShareClipboard is not null) ShareClipboard.IsChecked = false;
+        UpdateActions();
+    }
+
     private async void OnConnectClicked(object sender, RoutedEventArgs args)
     {
         if (_connectOperation is { IsCompleted: false } || _connection is not null || PeerPicker.SelectedItem is not PeerChoice peer) return;
@@ -130,12 +146,17 @@ public sealed partial class RemoteControlViewerWindow : Window
         PeerPicker.IsEnabled = false;
         ConnectButton.IsEnabled = false;
         RefreshButton.IsEnabled = false;
+        ShareClipboard.IsEnabled = false;
         StatusText.Text = _text("RemoteViewerAuthenticating");
         try
         {
             var account = _currentAccount() ?? throw new InvalidOperationException(_text("RemoteViewerSignInRequired"));
+            var clipboard = ShareClipboard.IsChecked == true
+                ? _workspace.RemoteClipboard?.Request() ?? throw new InvalidOperationException(_text("RemoteViewerClipboardUnavailable.Text"))
+                : null;
+            ShareClipboard.IsChecked = false;
             using var authority = await _workspace.PrepareViewerAuthenticationAsync(candidate, account, token);
-            var connection = await WindowsRemoteControlViewer.ConnectAsync(authority, token);
+            var connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, token);
             _connection = connection;
             StartInput(connection, token);
             _accessHandler = access => OnAccessChanged(connection, access);
@@ -168,7 +189,8 @@ public sealed partial class RemoteControlViewerWindow : Window
         {
             if (_closing || _connection != owner || _stopOperation is not null) return;
             if (_inputGrant != access) { ClearInputState(); _inputGrant = access; }
-            StatusText.Text = _text(access.AllowsInput ? "RemoteViewerControlling" : "RemoteViewerObserving");
+            StatusText.Text = _text(!access.AllowsInput ? "RemoteViewerObserving" :
+                owner.SharesClipboard ? "RemoteClipboardActive" : "RemoteViewerControlling");
         }) && !_closing)
             throw new InvalidOperationException("The viewer window could not receive the host's input ownership update.");
     }
@@ -227,6 +249,9 @@ public sealed partial class RemoteControlViewerWindow : Window
     {
         if (_closing) return;
         var idle = _connection is null && !_refreshing && _connectOperation is not { IsCompleted: false };
+        var clipboardEnabled = _workspace.RemoteClipboard?.Enabled == true;
+        ShareClipboard.IsEnabled = idle && clipboardEnabled && PeerPicker.SelectedItem is PeerChoice;
+        ClipboardHint.Visibility = idle && !clipboardEnabled ? Visibility.Visible : Visibility.Collapsed;
         PeerPicker.IsEnabled = idle;
         RefreshButton.IsEnabled = idle;
         ConnectButton.IsEnabled = idle && PeerPicker.SelectedItem is PeerChoice;
@@ -265,6 +290,7 @@ public sealed partial class RemoteControlViewerWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _sourcePeers.CollectionChanged -= OnPeersChanged;
+        if (_workspace.RemoteClipboard is { } clipboard) clipboard.Changed -= OnClipboardChanged;
         AppWindow.Closing -= OnClosing;
         Closed -= OnClosed;
         _lifetime.Dispose();

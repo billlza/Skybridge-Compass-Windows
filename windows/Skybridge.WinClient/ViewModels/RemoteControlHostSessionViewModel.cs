@@ -13,14 +13,14 @@ public sealed class RemoteControlHostSessionViewModel : INotifyPropertyChanged
 
     internal RemoteControlHostSessionViewModel(
         RemoteControlHostSessionStatus status, Func<string, string> text, Func<bool> isBusy,
-        Func<Guid, bool, Task> approve, Func<Guid, Task> transfer, Func<Guid, Task> disconnect)
+        Func<Guid, bool, bool, Task> approve, Func<Guid, bool, Task> transfer, Func<Guid, Task> disconnect)
     {
         _status = status;
         _text = text;
         _isBusy = isBusy;
-        ApproveViewingCommand = new AsyncRelayCommand(() => approve(Id, false), () => CanApprove && _status.SupportsSharedAccess);
-        ApproveControlCommand = new AsyncRelayCommand(() => approve(Id, true), () => CanApprove);
-        TransferInputCommand = new AsyncRelayCommand(() => transfer(Id), () => !_isBusy() && _status.Phase == RemoteControlHostSessionPhase.Viewing && _status.SupportsSharedAccess);
+        ApproveViewingCommand = new AsyncRelayCommand(() => approve(Id, false, false), () => CanApprove && _status.SupportsSharedAccess);
+        ApproveControlCommand = new AsyncRelayCommand(() => approve(Id, true, ShareClipboard), () => CanApprove && CanGrantControl);
+        TransferInputCommand = new AsyncRelayCommand(() => transfer(Id, ShareClipboard), () => CanGrantControl && !_isBusy() && _status.Phase == RemoteControlHostSessionPhase.Viewing && _status.SupportsSharedAccess);
         DisconnectCommand = new AsyncRelayCommand(() => disconnect(Id), () => !_isBusy() && _status.Phase is not (RemoteControlHostSessionPhase.Disconnecting or RemoteControlHostSessionPhase.Failed));
     }
 
@@ -30,12 +30,30 @@ public sealed class RemoteControlHostSessionViewModel : INotifyPropertyChanged
     public string DeviceId => _status.DeviceId;
     public string ErrorMessage => _status.Error;
     public bool HasError => _status.Error.Length > 0;
+    private bool _shareClipboard;
+    public bool ShowClipboardDecision => _status.ClipboardRequested &&
+        _status.Phase is RemoteControlHostSessionPhase.AwaitingApproval or RemoteControlHostSessionPhase.Viewing;
+    public bool ShareClipboard
+    {
+        get => _shareClipboard;
+        set
+        {
+            var allowed = value && ShowClipboardDecision;
+            if (_shareClipboard == allowed) return;
+            _shareClipboard = allowed;
+            Notify(nameof(ShareClipboard));
+            RefreshCommands();
+        }
+    }
+
+    private bool CanGrantControl => !_status.ClipboardRequested || ShareClipboard;
     private bool CanApprove => !_isBusy() && _status.Phase == RemoteControlHostSessionPhase.AwaitingApproval;
     public string StatusText => _text(_status.Phase switch
     {
         RemoteControlHostSessionPhase.AwaitingApproval => "RemoteControlHostSessionAwaitingApproval",
         RemoteControlHostSessionPhase.Preparing => "RemoteControlHostSessionPreparing",
         RemoteControlHostSessionPhase.Viewing => "RemoteControlHostSessionViewing",
+        RemoteControlHostSessionPhase.Controlling when _status.ClipboardActive => "RemoteClipboardActive",
         RemoteControlHostSessionPhase.Controlling => "RemoteControlHostSessionControlling",
         RemoteControlHostSessionPhase.Disconnecting => "RemoteControlHostSessionDisconnecting",
         RemoteControlHostSessionPhase.Failed => "RemoteControlHostStatusFailed",
@@ -53,13 +71,19 @@ public sealed class RemoteControlHostSessionViewModel : INotifyPropertyChanged
         _status = status;
         if (previous.DeviceName != status.DeviceName) Notify(nameof(DeviceName));
         if (previous.DeviceId != status.DeviceId) Notify(nameof(DeviceId));
-        if (previous.Phase != status.Phase) Notify(nameof(StatusText));
+        if (previous.Phase != status.Phase || previous.ClipboardRequested != status.ClipboardRequested)
+        {
+            ShareClipboard = false;
+            Notify(nameof(ShowClipboardDecision));
+            Notify(nameof(StatusText));
+        }
+        else if (previous.ClipboardActive != status.ClipboardActive) Notify(nameof(StatusText));
         if (previous.Error != status.Error)
         {
             Notify(nameof(ErrorMessage));
             if ((previous.Error.Length == 0) != (status.Error.Length == 0)) Notify(nameof(HasError));
         }
-        if (previous.Phase != status.Phase || previous.SupportsSharedAccess != status.SupportsSharedAccess)
+        if (previous.Phase != status.Phase || previous.ClipboardRequested != status.ClipboardRequested || previous.SupportsSharedAccess != status.SupportsSharedAccess)
             RefreshCommands();
     }
 

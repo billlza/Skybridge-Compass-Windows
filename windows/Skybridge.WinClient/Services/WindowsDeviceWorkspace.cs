@@ -353,6 +353,8 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
 
     private readonly Func<string>? _readPqcMode;
 
+    internal RemoteClipboardHub? RemoteClipboard { get; init; }
+
     internal WindowsDeviceWorkspace(SettingsService settings) : this()
     {
         _readPqcMode = settings.RequirePqcMode;
@@ -740,7 +742,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                 throw new InvalidOperationException("The selected network is no longer available. Refresh and select the connected network again.");
             }
 
-            var host = new WindowsRemoteControlHost(identity);
+            var host = new WindowsRemoteControlHost(identity, RemoteClipboard);
             var generation = Interlocked.Increment(ref _generation);
             Action<WindowsRemoteControlHostStatus> handler = status =>
             {
@@ -809,11 +811,11 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         }
     }
 
-    public Task ApproveSessionAsync(Guid sessionId, bool allowInput, CancellationToken cancellationToken = default) =>
-        RunHostOperationAsync(host => host.ApproveSessionAsync(sessionId, allowInput, cancellationToken), cancellationToken);
+    internal Task ApproveSessionAsync(Guid sessionId, bool allowInput, bool shareClipboard, CancellationToken cancellationToken = default) =>
+        RunHostOperationAsync(host => host.ApproveSessionAsync(sessionId, allowInput, shareClipboard, cancellationToken), cancellationToken);
 
-    public Task TransferInputAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
-        RunHostOperationAsync(host => host.TransferInputAsync(sessionId, cancellationToken), cancellationToken);
+    internal Task TransferInputAsync(Guid sessionId, bool shareClipboard, CancellationToken cancellationToken = default) =>
+        RunHostOperationAsync(host => host.TransferInputAsync(sessionId, shareClipboard, cancellationToken), cancellationToken);
 
     public Task DisconnectSessionAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
         RunHostOperationAsync(host =>

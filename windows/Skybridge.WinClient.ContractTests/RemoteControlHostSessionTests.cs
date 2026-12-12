@@ -740,6 +740,43 @@ internal static class RemoteControlHostSessionTests
             "Old queued input was rebound to the new controller or held input was not released.");
     }
 
+    internal static async Task ClipboardLeases()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var token = deadline.Token;
+        var access = new RemoteControlHostAccessCoordinator();
+        var port = new RemoteClipboardTests.Port();
+        var hub = new RemoteClipboardHub(port, true);
+        await using var first = new SessionFixture("controller", access, false, hub);
+        await using var second = new SessionFixture("other", access, false, hub);
+        var configuration = Configuration() with { RemoteControlAccessVersion = 1, ClipboardSyncEnabled = true };
+        await first.Send("streamConfiguration", configuration);
+        await first.ApprovalRequested.Task.WaitAsync(token);
+        await access.ApproveAsync(first.AdmissionId, true, token, true);
+        var original = (await first.ReadAcknowledgement()).ControlAccess!;
+        await second.Send("streamConfiguration", configuration with { StreamConfigurationTransaction = new(Guid.NewGuid()) });
+        await second.ApprovalRequested.Task.WaitAsync(token);
+        await access.ApproveAsync(second.AdmissionId, false, token);
+        _ = await second.ReadAcknowledgement();
+        await access.TransferInputAsync(second.AdmissionId, token, true);
+        _ = await first.ReadMessage();
+        var other = RemoteControlWire.Decode<RemoteControlAccess>((await second.ReadMessage()).Payload);
+        await access.TransferInputAsync(first.AdmissionId, token, true);
+        _ = await second.ReadMessage();
+        var grant = RemoteControlWire.Decode<RemoteControlAccess>((await first.ReadMessage()).Payload);
+        Require(grant.Lease.HasValue && grant.Lease != original.Lease && grant.Lease != other.Lease,
+            "A handoff reused another clipboard grant.");
+        foreach (var denied in new[] { null, Guid.Empty, original.Lease, other.Lease })
+        {
+            using var invalid = RemoteClipboardPayload.Create("text/plain", "not authorized"u8.ToArray());
+            await first.Send("clipboard", invalid, denied);
+        }
+        using var allowed = RemoteClipboardPayload.Create("text/plain", "new controller"u8.ToArray());
+        await first.Send("clipboard", allowed, grant.Lease);
+        await port.Expect(allowed.Data, token);
+        Require(port.Writes == 1, "A stale controller wrote the local clipboard.");
+    }
+
     private static async Task ManagedSessionDowngrade()
     {
         await using var fixture = new SessionFixture();
@@ -944,7 +981,7 @@ internal static class RemoteControlHostSessionTests
         internal Channel<FakeStream> Created { get; } = Channel.CreateBounded<FakeStream>(4);
         internal TaskCompletionSource ApprovalRequested { get; } = NewSignal();
         internal Guid AdmissionId => _admissionId;
-        internal SessionFixture(string sessionId = "test-session", RemoteControlHostAccessCoordinator? access = null, bool autoApprove = true)
+        internal SessionFixture(string sessionId = "test-session", RemoteControlHostAccessCoordinator? access = null, bool autoApprove = true, RemoteClipboardHub? clipboard = null)
         {
             _access = access ?? new RemoteControlHostAccessCoordinator();
             _admissionId = _access.Reserve(_cancel.Cancel);
@@ -968,7 +1005,7 @@ internal static class RemoteControlHostSessionTests
                 LastStream = new FakeStream(Prepare, sendVideo, sendAudio);
                 if (!Created.Writer.TryWrite(LastStream)) throw new InvalidOperationException("Too many test streams.");
                 return LastStream;
-            }, (_, _) => { }, _access, _admissionId);
+            }, (_, _) => { }, _access, _admissionId, clipboard);
             _run = Session.RunAsync(_cancel.Token);
         }
         internal ValueTask Send<T>(string type, T payload, Guid? inputControlLease = null) => Transport.Incoming.Writer.WriteAsync(
@@ -1041,7 +1078,7 @@ internal static class RemoteControlHostSessionTests
             finally { Interlocked.Decrement(ref _activeReads); }
         }
     }
-    private sealed class FakeStream(Task prepare,
+    internal sealed class FakeStream(Task prepare,
         Func<WindowsDesktopEncodedFrame, CancellationToken, Task> sendVideo,
         Func<WindowsOpusAudioFrame, CancellationToken, ValueTask> sendAudio) : IRemoteControlHostStream
     {
@@ -1080,7 +1117,7 @@ internal static class RemoteControlHostSessionTests
             _disposed = true;
         }
     }
-    private sealed class FakeInput : IWindowsRemoteInput
+    internal sealed class FakeInput : IWindowsRemoteInput
     {
         internal List<string> Actions { get; } = [];
         internal List<(double X, double Y)> Points { get; } = [];

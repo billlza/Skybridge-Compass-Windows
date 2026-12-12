@@ -9,6 +9,8 @@ internal sealed class RemoteControlViewerSession : IDisposable
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(77);
     private readonly IProductHandshakeTransport _transport;
     private readonly RemoteControlSecureSession _secure;
+    private readonly RemoteClipboardSession _clipboard;
+    private readonly RemoteClipboardRequest? _request;
     private readonly Func<RemoteH264ScreenFrame, CancellationToken, Task> _receiveFrame;
     private readonly Action<RemoteControlAccess> _accessChanged;
     private readonly object _accessGate = new();
@@ -19,13 +21,14 @@ internal sealed class RemoteControlViewerSession : IDisposable
     private bool _receivedSyncFrame;
     private ulong _lastSequence;
     private ulong _lastTimestamp;
+    private ulong _lastClipboardBoundary;
     private int _running;
     private bool _stopped;
     private bool _disposed;
 
     internal RemoteControlViewerSession(IProductHandshakeTransport transport, ProductSessionKeys keys,
         RemoteControlSecurityIdentity localIdentity, Func<RemoteH264ScreenFrame, CancellationToken, Task> receiveFrame,
-        Action<RemoteControlAccess> accessChanged)
+        Action<RemoteControlAccess> accessChanged, RemoteClipboardRequest? clipboard = null)
     {
         ArgumentNullException.ThrowIfNull(localIdentity);
         localIdentity.Validate();
@@ -34,11 +37,13 @@ internal sealed class RemoteControlViewerSession : IDisposable
         _accessChanged = accessChanged ?? throw new ArgumentNullException(nameof(accessChanged));
         ArgumentNullException.ThrowIfNull(keys);
         _secure = new RemoteControlSecureSession(keys);
+        _request = clipboard;
+        _clipboard = new(transport, _secure, WithClipboardAuthority);
         _configuration = new RemoteStreamConfiguration
         {
             Width = 1280, Height = 720, TargetFrameRate = 30, KeyFrameInterval = 30,
             PreferredCodec = "h264", SupportedVideoFormats = ["h264"], LowLatencyMode = true,
-            EnableHardwareAcceleration = true, EnableAppleSiliconOptimization = true, ClipboardSyncEnabled = false,
+            EnableHardwareAcceleration = true, EnableAppleSiliconOptimization = true, ClipboardSyncEnabled = clipboard is not null,
             // MediaPlayer presents complete decoded frames, so the host must not enable its optional damage-report channel.
             DamageTrackingEnabled = false,
             SeparateCursorChannelEnabled = false, InteractionOverlayChannelEnabled = false,
@@ -52,14 +57,37 @@ internal sealed class RemoteControlViewerSession : IDisposable
     internal Task<RemoteControlAccess> Ready => _ready.Task;
     internal RemoteControlAccess? Access { get { lock (_accessGate) return _acknowledged ? _access : null; } }
 
-    internal async Task RunAsync(CancellationToken cancellationToken)
+    private bool WithClipboardAuthority(Guid lease, Action? apply)
+    {
+        lock (_accessGate)
+        {
+            if (!_acknowledged || _disposed || _stopped || _access is not { AllowsInput: true } access ||
+                access.Lease != lease) return false;
+            apply?.Invoke();
+            return true;
+        }
+    }
+
+    internal Task RunAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (Interlocked.Exchange(ref _running, 1) != 0) throw new InvalidOperationException("A viewer session can only be run once.");
+        return RunAndJoinAsync(cancellationToken);
+    }
+
+    private async Task RunAndJoinAsync(CancellationToken cancellationToken)
+    {
+        try { await _clipboard.RunAsync(ReceiveAsync, cancellationToken).ConfigureAwait(false); }
+        finally { Volatile.Write(ref _stopped, true); }
+    }
+
+    private async Task ReceiveAsync(CancellationToken cancellationToken)
+    {
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         startup.CancelAfter(StartupTimeout);
         try
         {
+            if (_request is not null) _clipboard.Request(_request);
             await SendControlAsync(RemoteControlWire.EncodeMessage("streamConfiguration", _configuration), startup.Token).ConfigureAwait(false);
             while (true)
             {
@@ -70,7 +98,18 @@ internal sealed class RemoteControlViewerSession : IDisposable
                 {
                     if (opened.PacketType == RemoteControlSecurePacketType.Control)
                     {
-                        HandleControl(RemoteControlWire.Decode<RemoteControlMessage>(opened.Payload));
+                        var message = RemoteControlWire.Decode<RemoteControlMessage>(opened.Payload);
+                        try
+                        {
+                            if (message.Type == "clipboard")
+                                await ReceiveHostClipboardAsync(message, opened.Counter, token).ConfigureAwait(false);
+                            else
+                            {
+                                HandleControl(message);
+                                _lastClipboardBoundary = Math.Max(_lastClipboardBoundary, opened.Counter);
+                            }
+                        }
+                        finally { CryptographicOperations.ZeroMemory(message.Payload); }
                     }
                     else
                     {
@@ -104,7 +143,18 @@ internal sealed class RemoteControlViewerSession : IDisposable
             _ready.TrySetException(failure);
             throw;
         }
-        finally { Volatile.Write(ref _stopped, true); }
+    }
+
+    private Task ReceiveHostClipboardAsync(RemoteControlMessage message, ulong counter, CancellationToken token)
+    {
+        // Mac's authenticated host sends a control notification without an input
+        // lease. Only controllers sending to a host must supply that field. Bind
+        // host notifications to the local, acknowledged grant and to a control
+        // counter newer than the last grant or delivery, including after handoff.
+        if (counter <= _lastClipboardBoundary || Access is not { AllowsInput: true, Lease: { } lease } ||
+            (message.InputControlLease is { } claimed && claimed != lease)) return Task.CompletedTask;
+        _lastClipboardBoundary = counter;
+        return _clipboard.ReceiveAsync(message.Payload, lease, token);
     }
 
     private void HandleControl(RemoteControlMessage message)
@@ -120,8 +170,13 @@ internal sealed class RemoteControlViewerSession : IDisposable
                     acknowledgement.ControlAccess is null)
                     throw new InvalidDataException("The host acknowledgement does not match this viewer's stream transaction and capabilities.");
                 ApplyAccess(acknowledgement.ControlAccess);
-                lock (_accessGate) _acknowledged = true;
-                _ready.TrySetResult(acknowledgement.ControlAccess);
+                if (!_acknowledged)
+                {
+                    lock (_accessGate) _acknowledged = true;
+                    UpdateClipboard(acknowledgement.ControlAccess);
+                    _accessChanged(acknowledgement.ControlAccess);
+                    _ready.TrySetResult(acknowledgement.ControlAccess);
+                }
                 break;
             case "controlAccess":
                 ApplyAccess(RemoteControlWire.Decode<RemoteControlAccess>(message.Payload));
@@ -147,7 +202,15 @@ internal sealed class RemoteControlViewerSession : IDisposable
             if (access == _access) return;
             _access = access;
         }
+        if (!_acknowledged) return;
+        UpdateClipboard(access);
         _accessChanged(access);
+    }
+
+    private void UpdateClipboard(RemoteControlAccess access)
+    {
+        if (access is { AllowsInput: true, Lease: { } lease }) _clipboard.Activate(lease);
+        else _clipboard.Suspend();
     }
 
     internal Task SendInputAsync<T>(string type, T payload, RemoteControlAccess expectedAccess, CancellationToken cancellationToken)

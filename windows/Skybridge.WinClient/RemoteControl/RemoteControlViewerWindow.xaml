@@ -13,8 +13,16 @@
                     AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Connect" Click="OnConnectClicked"/>
             <Button x:Name="DisconnectButton" x:Uid="RemoteViewerDisconnect" Grid.Column="3" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDisconnectClicked"/>
         </Grid>
-        <TextBlock x:Name="StatusText" Grid.Row="1" Margin="16,0,16,12" TextWrapping="Wrap"
-                   AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Status"/>
+        <StackPanel Grid.Row="1" Margin="16,0,16,12" Spacing="6">
+            <CheckBox x:Name="ShareClipboard" IsChecked="False" IsEnabled="False"
+                      AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Clipboard">
+                <TextBlock x:Uid="RemoteViewerClipboard" TextWrapping="Wrap"/>
+            </CheckBox>
+            <TextBlock x:Name="ClipboardHint" x:Uid="RemoteViewerClipboardUnavailable" TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Status"/>
+        </StackPanel>
         <Grid Grid.Row="2" Background="Black">
             <MediaPlayerElement x:Name="VideoElement" AreTransportControlsEnabled="False" Stretch="Uniform"
                                 IsHitTestVisible="False" IsTabStop="False"/>

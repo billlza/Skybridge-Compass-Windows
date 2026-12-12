@@ -6,6 +6,24 @@ using System.Text.Json;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.ViewModels;
 
+if (args.SequenceEqual(["--clipboard-wire"]))
+{
+    foreach (var message in RemoteClipboardTests.EncodeReplies())
+        Console.WriteLine(Encoding.UTF8.GetString(message));
+    return;
+}
+
+if (args.SequenceEqual(["--remote-clipboard"]))
+{
+    foreach (var test in RemoteClipboardTests.Cases.Concat(RemoteControlHostAccessTests.Cases)
+        .Concat(RemoteControlHostSessionTests.Cases).Concat(RemoteControlViewerSessionTests.Cases))
+    {
+        await test.Run();
+        Console.WriteLine("PASS " + test.Name);
+    }
+    return;
+}
+
 if (args.SequenceEqual(["--native-desktop-connections"]))
 {
     await TestAdvertisedSignal();
@@ -610,6 +628,7 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
     .Concat(LanAudioReceiverTests.Cases)
     .Concat(TcpProductControlTransportTests.Cases)
     .Concat(RemoteControlViewerSessionTests.Cases)
+    .Concat(RemoteClipboardTests.Cases)
     .Concat(WindowsPowerKeepAwakeTests.Cases)
     .Concat(WeatherGlassGeometryTests.Cases)
     .Concat(WindowLifetimeTests.Cases)

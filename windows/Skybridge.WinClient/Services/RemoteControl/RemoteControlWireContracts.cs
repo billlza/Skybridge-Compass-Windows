@@ -82,7 +82,7 @@ internal sealed record RemoteStreamConfiguration
     [JsonRequired] public double SentAt { get; init; }
     public bool IsStop => TargetFrameRate <= 0 || ScreenFrameTransport == "stopped" || RefreshStrategy == "stop";
 
-    public void Validate(IPAddress authenticatedPeer, string authenticatedSessionId)
+    public void Validate(IPAddress authenticatedPeer, string authenticatedSessionId, bool clipboardAvailable = false)
     {
         if (StreamConfigurationTransaction is null || StreamConfigurationTransaction.Id == Guid.Empty ||
             !double.IsFinite(SentAt) || SentAt <= 0)
@@ -103,8 +103,10 @@ internal sealed record RemoteStreamConfiguration
             throw new NotSupportedException("This host requires SBRF with H.264 in the supported video formats.");
         if (CaptureDisplayId.HasValue)
             throw new NotSupportedException("Apple display identifiers cannot select a Windows display.");
-        if (ClipboardSyncEnabled || SeparateCursorChannelEnabled == true || InteractionOverlayChannelEnabled == true)
-            throw new NotSupportedException("This host includes the pointer in video and does not expose clipboard or separate overlay channels.");
+        if (ClipboardSyncEnabled && (!clipboardAvailable || RemoteControlAccessVersion != RemoteControlAccess.CurrentVersion))
+            throw new NotSupportedException("Clipboard sharing requires explicit permission and a managed input lease.");
+        if (SeparateCursorChannelEnabled == true || InteractionOverlayChannelEnabled == true)
+            throw new NotSupportedException("This host includes the pointer in video and does not expose separate overlay channels.");
         if (FramePresentationAckVersion is not null and not 1)
             throw new NotSupportedException("Unknown frame presentation acknowledgement version.");
         if (CompatibilityAudioFallbackEnabled == true)
@@ -161,9 +163,12 @@ internal static class RemoteControlWire
         JsonSerializer.Deserialize<T>(bytes.Span, JsonOptions)
             ?? throw new InvalidDataException("The remote-control payload cannot be null.");
 
-    public static byte[] EncodeMessage<T>(string type, T payload, Guid? inputControlLease = null) =>
-        JsonSerializer.SerializeToUtf8Bytes(
-            new RemoteControlMessage(type, JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions), inputControlLease), JsonOptions);
+    public static byte[] EncodeMessage<T>(string type, T payload, Guid? inputControlLease = null)
+    {
+        var inner = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions);
+        try { return JsonSerializer.SerializeToUtf8Bytes(new RemoteControlMessage(type, inner, inputControlLease), JsonOptions); }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(inner); }
+    }
 
     public static RemoteH264ScreenFrame DecodeH264Frame(ReadOnlySpan<byte> bytes)
     {

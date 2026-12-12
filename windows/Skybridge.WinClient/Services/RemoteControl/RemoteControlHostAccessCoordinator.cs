@@ -4,11 +4,12 @@ internal enum RemoteControlHostSessionPhase { Authenticating, AwaitingApproval, 
 
 internal sealed record RemoteControlHostSessionStatus(
     Guid Id, string DeviceName, string DeviceId, RemoteControlHostSessionPhase Phase,
-    bool SupportsSharedAccess, string Error = "", long FramesSent = 0, long AudioPacketsSent = 0);
+    bool SupportsSharedAccess, string Error = "", long FramesSent = 0, long AudioPacketsSent = 0, bool ClipboardRequested = false, bool ClipboardActive = false);
 
 internal sealed record RemoteControlHostAccessOperations(
     Func<CancellationToken, Task> ReleaseInput,
-    Func<RemoteControlAccess, CancellationToken, Task> PublishAccess);
+    Func<RemoteControlAccess, CancellationToken, Task> PublishAccess,
+    Action<RemoteControlAccess>? CommitAccess = null);
 
 internal sealed class RemoteControlHostCapacityException()
     : InvalidOperationException("Two controller connections already occupy this desktop. Disconnect one before connecting another.");
@@ -70,15 +71,17 @@ internal sealed class RemoteControlHostAccessCoordinator
         PublishSnapshot();
     }
 
-    internal async Task RequestApprovalAsync(Guid id, bool managed, RemoteControlHostAccessOperations operations, CancellationToken cancellationToken)
+    internal async Task RequestApprovalAsync(Guid id, bool managed, RemoteControlHostAccessOperations operations, CancellationToken cancellationToken,
+        bool clipboardRequested = false)
     {
+        if (clipboardRequested && !managed) throw new NotSupportedException("Clipboard sharing requires managed input access.");
         Entry entry;
         lock (_gate)
         {
             entry = Require(id);
             if (entry.Managed is { } existing)
             {
-                if (existing != managed) throw new InvalidDataException("Remote-control access negotiation cannot change within a session.");
+                if (existing != managed || entry.Status.ClipboardRequested != clipboardRequested) throw new InvalidDataException("Remote-control access negotiation cannot change within a session.");
             }
             else
             {
@@ -87,14 +90,14 @@ internal sealed class RemoteControlHostAccessCoordinator
                     throw new NotSupportedException("A legacy controller requires exclusive desktop access. Disconnect the other session first.");
                 entry.Managed = managed;
                 entry.Operations = operations;
-                entry.Status = entry.Status with { Phase = RemoteControlHostSessionPhase.AwaitingApproval, SupportsSharedAccess = managed };
+                entry.Status = entry.Status with { Phase = RemoteControlHostSessionPhase.AwaitingApproval, SupportsSharedAccess = managed, ClipboardRequested = clipboardRequested };
             }
         }
         PublishSnapshot();
         await entry.Approval.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task ApproveAsync(Guid id, bool allowInput, CancellationToken cancellationToken)
+    internal async Task ApproveAsync(Guid id, bool allowInput, CancellationToken cancellationToken, bool shareClipboard = false)
     {
         await BeginHandoffAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -106,6 +109,7 @@ internal sealed class RemoteControlHostAccessCoordinator
                 target = Require(id);
                 if (target.Status.Phase != RemoteControlHostSessionPhase.AwaitingApproval)
                     throw new InvalidOperationException("This exact session is no longer awaiting approval.");
+                RequireClipboardDecision(target, allowInput, shareClipboard);
                 if (target.Managed == false && !allowInput)
                     throw new NotSupportedException("This legacy controller cannot present a viewing-only session.");
                 previous = allowInput ? ResolveInputOwner() : null;
@@ -127,7 +131,13 @@ internal sealed class RemoteControlHostAccessCoordinator
         finally { FinishHandoff(); }
     }
 
-    internal async Task TransferInputAsync(Guid id, CancellationToken cancellationToken)
+    private static void RequireClipboardDecision(Entry entry, bool allowInput, bool shareClipboard)
+    {
+        if (shareClipboard != (allowInput && entry.Status.ClipboardRequested))
+            throw new InvalidOperationException("Clipboard sharing requires a fresh host decision for this input grant.");
+    }
+
+    internal async Task TransferInputAsync(Guid id, CancellationToken cancellationToken, bool shareClipboard = false)
     {
         await BeginHandoffAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -139,6 +149,7 @@ internal sealed class RemoteControlHostAccessCoordinator
                 target = Require(id);
                 if (target.Managed != true || target.Status.Phase != RemoteControlHostSessionPhase.Viewing)
                     throw new InvalidOperationException("Only an approved viewing session can receive input control.");
+                RequireClipboardDecision(target, true, shareClipboard);
                 previous = ResolveInputOwner();
                 if (previous?.Status.Phase == RemoteControlHostSessionPhase.Preparing)
                     throw new InvalidOperationException("Wait for the initial desktop stream to finish preparing.");
@@ -158,6 +169,14 @@ internal sealed class RemoteControlHostAccessCoordinator
                 target.Access = grant;
                 _inputOwner = id;
                 target.Status = target.Status with { Phase = RemoteControlHostSessionPhase.Controlling };
+            }
+            // Publish the grant only after the ordered control write succeeded.
+            // A failed local activation must retire the already-notified peer.
+            try { RequireOperations(target).CommitAccess?.Invoke(grant); }
+            catch
+            {
+                Disconnect(id);
+                throw;
             }
             PublishSnapshot();
         }
@@ -200,7 +219,7 @@ internal sealed class RemoteControlHostAccessCoordinator
             _releaseBlockedOwners.Add(previous.Id);
             revocation = NextAccess(previous, false);
             previous.Access = revocation;
-            previous.Status = previous.Status with { Phase = RemoteControlHostSessionPhase.Viewing };
+            previous.Status = previous.Status with { Phase = RemoteControlHostSessionPhase.Viewing, ClipboardActive = false };
         }
         PublishSnapshot();
         await RequireOperations(previous).ReleaseInput(cancellationToken).ConfigureAwait(false);
@@ -266,12 +285,44 @@ internal sealed class RemoteControlHostAccessCoordinator
         finally { _transitions.Release(); }
     }
 
+    internal async Task<bool> CheckClipboardGrantAsync(Guid id, Guid lease, CancellationToken token)
+    {
+        await _transitions.WaitAsync(token).ConfigureAwait(false);
+        try { return WithClipboardAuthority(id, lease, null); }
+        finally { _transitions.Release(); }
+    }
+
+    internal bool WithClipboardAuthority(Guid id, Guid lease, Action? apply)
+    {
+        lock (_gate)
+        {
+            if (_inputOwner != id || _releaseBlockedOwners.Count != 0 || !_entries.TryGetValue(id, out var entry) ||
+                entry.Managed != true || !entry.Status.ClipboardRequested ||
+                entry.Status.Phase != RemoteControlHostSessionPhase.Controlling ||
+                entry.Access is not { AllowsInput: true } access || access.Lease != lease) return false;
+            apply?.Invoke();
+            return true;
+        }
+    }
+
     internal void MarkReady(Guid id)
     {
         lock (_gate)
         {
             var entry = Require(id);
             entry.Status = entry.Status with { Phase = _inputOwner == id ? RemoteControlHostSessionPhase.Controlling : RemoteControlHostSessionPhase.Viewing };
+        }
+        PublishSnapshot();
+    }
+
+    internal void ReportClipboard(Guid id, Guid? lease)
+    {
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(id, out var entry)) return;
+            if (lease is { } active && !WithClipboardAuthority(id, active, null)) return;
+            if (entry.Status.ClipboardActive == lease.HasValue) return;
+            entry.Status = entry.Status with { ClipboardActive = lease.HasValue };
         }
         PublishSnapshot();
     }
@@ -298,7 +349,7 @@ internal sealed class RemoteControlHostAccessCoordinator
     {
         if (entry.Status.Phase is RemoteControlHostSessionPhase.Disconnecting or RemoteControlHostSessionPhase.Failed) return null;
         if (_inputOwner == entry.Id) { _inputOwner = null; _releaseBlockedOwners.Add(entry.Id); }
-        entry.Status = entry.Status with { Phase = RemoteControlHostSessionPhase.Disconnecting, Error = error };
+        entry.Status = entry.Status with { Phase = RemoteControlHostSessionPhase.Disconnecting, Error = error, ClipboardActive = false };
         entry.Approval.TrySetCanceled();
         return entry.Disconnect;
     }
@@ -318,7 +369,7 @@ internal sealed class RemoteControlHostAccessCoordinator
             else
             {
                 _releaseBlockedOwners.Add(id);
-                entry.Status = entry.Status with { Phase = RemoteControlHostSessionPhase.Failed, Error = cleanupFailure.Message };
+                entry.Status = entry.Status with { Phase = RemoteControlHostSessionPhase.Failed, Error = cleanupFailure.Message, ClipboardActive = false };
             }
         }
         PublishSnapshot();

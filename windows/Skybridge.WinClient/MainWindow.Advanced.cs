@@ -27,6 +27,7 @@ public sealed partial class MainWindow
 
     private void OnDesktopIdentityChanged(object? sender, AccountIdentity identity)
     {
+        RefreshClipboardPermission();
         // A token refresh may preserve the exact owner. A replacement sign-in cannot.
         if (_desktopOwner is not null && (!identity.IsSignedIn || !_desktopOwner.IsCurrent ||
             !ReferenceEquals(_desktopOwner, ReadFileAccountOwner()))) CancelAdvancedDesktops();

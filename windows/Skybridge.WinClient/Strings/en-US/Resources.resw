@@ -1776,6 +1776,10 @@
   <data name="RemoteViewerNoPeers" xml:space="preserve"><value>No remote desktops found on this network.</value></data>
   <data name="RemoteViewerAuthenticating" xml:space="preserve"><value>Verifying the paired device…</value></data>
   <data name="RemoteViewerWaitingApproval" xml:space="preserve"><value>Waiting for the host to approve remote viewing…</value></data>
+  <data name="RemoteHostClipboard.Text" xml:space="preserve"><value>When I give control, share newly copied text and images both ways. Only allow devices you trust.</value></data>
+  <data name="RemoteViewerClipboard.Text" xml:space="preserve"><value>Share newly copied text and images both ways while I have control</value></data>
+  <data name="RemoteViewerClipboardUnavailable.Text" xml:space="preserve"><value>Sign in and enable clipboard sync in Remote Desktop settings to use this option.</value></data>
+  <data name="RemoteClipboardActive" xml:space="preserve"><value>Control granted · Sharing newly copied text and images both ways</value></data>
   <data name="RemoteViewerControlling" xml:space="preserve"><value>Connected · Keyboard and mouse control granted</value></data>
   <data name="RemoteViewerObserving" xml:space="preserve"><value>Connected · View only</value></data>
   <data name="RemoteViewerDisconnected" xml:space="preserve"><value>Remote viewing ended.</value></data>

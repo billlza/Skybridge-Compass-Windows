@@ -1350,9 +1350,8 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     public Func<Task<string?>>? ImportSettingsPathRequested;
 
     /// <summary>
-    /// Live clipboard-sync gate (远程桌面 > 交互 > 剪贴板同步). The session-start path that spins up
-    /// the WindowsClipboardSyncService consults this before starting — when off, the clipboard pump
-    /// is never started (fail-closed gate; no fabricated effect). Pushed by the SettingsCoordinator.
+    /// Mirrors the user's preference. RemoteClipboardHub separately checks the
+    /// trusted profile, account, per-session consent and current input grant.
     /// </summary>
     public bool IsClipboardSyncEnabled { get; private set; } = true;
 

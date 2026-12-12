@@ -1732,6 +1732,10 @@
   <data name="RemoteViewerNoPeers" xml:space="preserve"><value>このネットワークにリモートデスクトップが見つかりません。</value></data>
   <data name="RemoteViewerAuthenticating" xml:space="preserve"><value>ペアリング済みデバイスを確認中…</value></data>
   <data name="RemoteViewerWaitingApproval" xml:space="preserve"><value>相手側のリモート表示の承認を待っています…</value></data>
+  <data name="RemoteHostClipboard.Text" xml:space="preserve"><value>操作を許可すると、新しくコピーしたテキストと画像を双方向で共有します。信頼できる端末にのみ許可してください。</value></data>
+  <data name="RemoteViewerClipboard.Text" xml:space="preserve"><value>操作権がある間、新しくコピーしたテキストと画像を双方向で共有する</value></data>
+  <data name="RemoteViewerClipboardUnavailable.Text" xml:space="preserve"><value>サインインし、リモートデスクトップ設定でクリップボードの同期を有効にしてください。</value></data>
+  <data name="RemoteClipboardActive" xml:space="preserve"><value>操作を許可しました · 新しくコピーしたテキストと画像を双方向で共有中</value></data>
   <data name="RemoteViewerControlling" xml:space="preserve"><value>接続済み · キーボードとマウスの操作が許可されました</value></data>
   <data name="RemoteViewerObserving" xml:space="preserve"><value>接続済み · 表示のみ</value></data>
   <data name="RemoteViewerDisconnected" xml:space="preserve"><value>リモート表示が終了しました。</value></data>

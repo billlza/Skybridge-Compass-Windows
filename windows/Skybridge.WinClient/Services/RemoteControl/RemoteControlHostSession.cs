@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Skybridge.WinClient.Services.RemoteControl;
@@ -32,6 +33,9 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
     private readonly Action<long, long> _reportCounters;
     private readonly RemoteControlHostAccessCoordinator _access;
     private readonly Guid _admissionId;
+    private readonly RemoteClipboardHub? _clipboardHub;
+    private readonly RemoteClipboardSession _clipboard;
+    private bool _clipboardRequested;
     private readonly SemaphoreSlim _configurationGate = new(1, 1);
     private readonly SemaphoreSlim _videoBoundary = new(1, 1);
     private bool _accessNegotiated;
@@ -53,7 +57,7 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
 
     internal RemoteControlHostSession(IProductHandshakeTransport transport, ProductSessionKeys keys,
         IPAddress peerAddress, RemoteControlHostStreamFactory createStream, Action<long, long> reportCounters,
-        RemoteControlHostAccessCoordinator access, Guid admissionId)
+        RemoteControlHostAccessCoordinator access, Guid admissionId, RemoteClipboardHub? clipboardHub = null)
     {
         _transport = transport;
         _secure = new RemoteControlSecureSession(keys);
@@ -64,16 +68,23 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
         _reportCounters = reportCounters;
         _access = access;
         _admissionId = admissionId;
+        _clipboardHub = clipboardHub;
+        _clipboard = new(transport, _secure, (lease, apply) => _access.WithClipboardAuthority(_admissionId, lease, apply));
     }
 
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public Task RunAsync(CancellationToken cancellationToken) => _clipboard.RunAsync(ReceiveAsync, cancellationToken);
+
+    private async Task ReceiveAsync(CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         using var initialConfigurationDeadline = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
         initialConfigurationDeadline.CancelAfter(TimeSpan.FromSeconds(30));
         while (true)
         {
-            var read = _transport.ReadAsync(_configuration is null ? initialConfigurationDeadline.Token : linked.Token);
+            var token = _configuration is null ? initialConfigurationDeadline.Token : linked.Token;
+            var read = _transport is TcpProductControlTransport tcp && _clipboardRequested
+                ? tcp.ReadDesktopAsync(() => _clipboard.Active, token)
+                : _transport.ReadAsync(token);
             if (_stream is { } stream && await Task.WhenAny(read, stream.Completion).ConfigureAwait(false) == stream.Completion)
             {
                 await linked.CancelAsync().ConfigureAwait(false);
@@ -94,25 +105,44 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
                 throw new TimeoutException("No desktop configuration arrived within thirty seconds.", failure);
             }
             var opened = _secure.Open(frame.Span, [RemoteControlSecurePacketType.Control]);
-            var message = RemoteControlWire.Decode<RemoteControlMessage>(opened.Payload);
-            switch (message.Type)
+            RemoteControlMessage? message = null;
+            try
             {
-                case "streamConfiguration":
-                    await ApplyConfigurationAsync(message.Payload, linked.Token).ConfigureAwait(false);
-                    initialConfigurationDeadline.CancelAfter(Timeout.InfiniteTimeSpan);
-                    break;
-                case "mouseEvent":
-                    RequireActiveStream();
-                    var pointer = RemoteControlWire.Decode<RemotePointerEvent>(message.Payload);
-                    await _access.ApplyInputAsync(_admissionId, message.InputControlLease, () => HandlePointer(pointer), linked.Token).ConfigureAwait(false);
-                    break;
-                case "keyboardEvent":
-                    RequireActiveStream();
-                    var key = RemoteControlWire.Decode<RemoteKeyEvent>(message.Payload);
-                    await _access.ApplyInputAsync(_admissionId, message.InputControlLease, () => HandleKey(key), linked.Token).ConfigureAwait(false);
-                    break;
-                case "framePresentationAck": HandlePresentation(RemoteControlWire.Decode<RemoteFrameAcknowledgement>(message.Payload)); break;
-                default: throw new InvalidDataException($"Unsupported remote-control message type: {message.Type}.");
+                message = RemoteControlWire.Decode<RemoteControlMessage>(opened.Payload);
+                if (frame.Length > RemoteControlWire.MaximumInboundFrameBytes && message.Type != "clipboard")
+                    throw new InvalidDataException("Only an admitted clipboard transfer can use a large control frame.");
+                switch (message.Type)
+                {
+                    case "streamConfiguration":
+                        await ApplyConfigurationAsync(message.Payload, linked.Token).ConfigureAwait(false);
+                        initialConfigurationDeadline.CancelAfter(Timeout.InfiniteTimeSpan);
+                        break;
+                    case "mouseEvent":
+                        RequireActiveStream();
+                        var pointer = RemoteControlWire.Decode<RemotePointerEvent>(message.Payload);
+                        await _access.ApplyInputAsync(_admissionId, message.InputControlLease, () => HandlePointer(pointer), linked.Token).ConfigureAwait(false);
+                        break;
+                    case "keyboardEvent":
+                        RequireActiveStream();
+                        var key = RemoteControlWire.Decode<RemoteKeyEvent>(message.Payload);
+                        await _access.ApplyInputAsync(_admissionId, message.InputControlLease, () => HandleKey(key), linked.Token).ConfigureAwait(false);
+                        break;
+                    case "clipboard":
+                        RequireActiveStream();
+                        // A handoff receipt can arrive before the host's send resumes.
+                        // Wait behind its commit barrier, then recheck at the UI write.
+                        if (_clipboardRequested && message.InputControlLease is { } lease &&
+                            await _access.CheckClipboardGrantAsync(_admissionId, lease, linked.Token).ConfigureAwait(false))
+                            await _clipboard.ReceiveAsync(message.Payload, lease, linked.Token).ConfigureAwait(false);
+                        break;
+                    case "framePresentationAck": HandlePresentation(RemoteControlWire.Decode<RemoteFrameAcknowledgement>(message.Payload)); break;
+                    default: throw new InvalidDataException($"Unsupported remote-control message type: {message.Type}.");
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(opened.Payload);
+                if (message?.Payload is { } content) CryptographicOperations.ZeroMemory(content);
             }
         }
     }
@@ -184,11 +214,16 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
 
     private async Task EnsureAccessApprovedAsync(RemoteStreamConfiguration configuration, CancellationToken cancellationToken)
     {
-        configuration.Validate(_peerAddress, _sessionId);
+        configuration.Validate(_peerAddress, _sessionId, _clipboardHub?.Enabled == true);
+        if (_accessNegotiated && !configuration.IsStop && _clipboardRequested != configuration.ClipboardSyncEnabled)
+            throw new InvalidDataException("Changing clipboard sharing requires a new remote session.");
         if (_accessNegotiated && _accessVersion != configuration.RemoteControlAccessVersion)
             throw new InvalidDataException("Remote input access negotiation cannot change within an authenticated session.");
         if (!_accessNegotiated)
         {
+            _clipboardRequested = configuration.ClipboardSyncEnabled && !configuration.IsStop;
+            if (_clipboardRequested)
+                _clipboard.Request((_clipboardHub ?? throw new NotSupportedException("Clipboard sharing is unavailable.")).Request());
             // Match the existing cross-platform approval budget. Capture preparation
             // receives its own deadline only after the local host grants access.
             using var approval = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -198,8 +233,8 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
                 await _access.RequestApprovalAsync(
                     _admissionId,
                     configuration.RemoteControlAccessVersion == RemoteControlAccess.CurrentVersion,
-                    new RemoteControlHostAccessOperations(ReleaseInputAsync, PublishAccessAsync),
-                    approval.Token).ConfigureAwait(false);
+                    new RemoteControlHostAccessOperations(ReleaseInputAsync, PublishAccessAsync, ActivateClipboard),
+                    approval.Token, _clipboardRequested).ConfigureAwait(false);
             }
             catch (OperationCanceledException failure) when (approval.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
@@ -269,14 +304,28 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
             else if (configuration.StreamRefreshToken is not null && configuration.StreamRefreshToken != previous?.StreamRefreshToken)
                 (_stream ?? throw new InvalidOperationException("The refresh lost its active desktop stream.")).RequestKeyFrame();
             _access.MarkReady(_admissionId);
+            if (_clipboardRequested && _access.AccessForReceipt(_admissionId) is { } grant) ActivateClipboard(grant);
         }
         finally { _videoBoundary.Release(); }
+    }
+
+    private void ActivateClipboard(RemoteControlAccess grant)
+    {
+        if (_configuration is { IsStop: false, ClipboardSyncEnabled: true } && grant is { AllowsInput: true, Lease: { } lease })
+        {
+            _clipboard.Activate(lease);
+            _access.ReportClipboard(_admissionId, lease);
+        }
     }
 
     private async Task ReleaseInputAsync(CancellationToken cancellationToken)
     {
         await _configurationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { _stream?.Input.ReleaseAll(); }
+        try
+        {
+            _clipboard.Suspend();
+            _stream?.Input.ReleaseAll();
+        }
         finally { _configurationGate.Release(); }
     }
 
@@ -386,6 +435,8 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
 
     private async Task StopStreamAsync()
     {
+        _clipboard.Suspend();
+        if (_clipboardRequested) _access.ReportClipboard(_admissionId, null);
         var stream = _stream;
         try
         {

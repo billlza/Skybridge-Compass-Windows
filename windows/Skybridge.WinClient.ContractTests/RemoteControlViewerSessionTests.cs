@@ -228,6 +228,39 @@ internal static class RemoteControlViewerSessionTests
         await ThrowsAsync<OperationCanceledException>(() => run);
     }
 
+    internal static async Task ClipboardFromMac()
+    {
+        using var fixture = new Fixture();
+        var port = new RemoteClipboardTests.Port();
+        var hub = new RemoteClipboardHub(port, true);
+        using var session = fixture.Session((_, _) => throw new InvalidOperationException("Unexpected video."), clipboard: hub.Request());
+        var run = session.RunAsync(fixture.Token);
+        try
+        {
+            var configuration = await fixture.ReadConfiguration();
+            Require(configuration.ClipboardSyncEnabled, "Clipboard consent was not requested.");
+            var grant = new RemoteControlAccess(1, 1, "controller", Guid.NewGuid());
+            using var retired = RemoteClipboardPayload.Create("text/plain", "earlier grant"u8.ToArray());
+            var bytes = RemoteControlWire.EncodeMessage("clipboard", retired);
+            var delayed = fixture.PeerSecure.Seal(bytes, RemoteControlSecurePacketType.Control);
+            await fixture.Acknowledge(configuration, grant);
+            Require(await session.Ready == grant, "The initial grant was not accepted.");
+            await fixture.Peer.SendAsync(delayed, fixture.Token);
+            await fixture.Send(RemoteControlWire.EncodeMessage("clipboard", retired, Guid.NewGuid()), RemoteControlSecurePacketType.Control);
+            await fixture.Send(RemoteControlWire.EncodeMessage("controlAccess", new RemoteControlAccess(1, 2, "observer", null)), RemoteControlSecurePacketType.Control);
+            await fixture.Send(bytes, RemoteControlSecurePacketType.Control);
+            await fixture.Send(RemoteControlWire.EncodeMessage("controlAccess", new RemoteControlAccess(1, 3, "controller", Guid.NewGuid())), RemoteControlSecurePacketType.Control);
+            await fixture.Send(System.Text.Encoding.UTF8.GetBytes(RemoteClipboardTests.AppleHostNotice), RemoteControlSecurePacketType.Control);
+            await port.Expect("SkyBridge 共享 📎"u8.ToArray(), fixture.Token);
+            Require(port.Writes == 1 && port.Reads == 0, "An observer or delayed host update reached the viewer.");
+        }
+        finally
+        {
+            fixture.Cancel();
+            await ThrowsAsync<OperationCanceledException>(() => run);
+        }
+    }
+
     private static async Task RejectDifferentTransaction()
     {
         using var fixture = new Fixture();
@@ -277,7 +310,8 @@ internal static class RemoteControlViewerSessionTests
             (Local, Peer) = Transport.Pair();
         }
         internal RemoteControlViewerSession Session(Func<RemoteH264ScreenFrame, CancellationToken, Task> frame,
-            Action<RemoteControlAccess>? access = null) => new(Local, _keys, ViewerIdentity, frame, access ?? (_ => { }));
+            Action<RemoteControlAccess>? access = null, RemoteClipboardRequest? clipboard = null) =>
+            new(Local, _keys, ViewerIdentity, frame, access ?? (_ => { }), clipboard);
         internal async Task<RemoteStreamConfiguration> ReadConfiguration()
         {
             var packet = PeerSecure.Open((await Peer.ReadAsync(Token)).Span, [RemoteControlSecurePacketType.Control]);

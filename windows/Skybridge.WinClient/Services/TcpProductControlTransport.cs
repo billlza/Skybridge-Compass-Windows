@@ -69,7 +69,15 @@ internal sealed class TcpProductControlTransport : IProductHandshakeTransport, I
 
     // A handshake may impose a smaller bound on this same carrier before MAIN
     // takes over its sole reader. Reject the prefix before allocating a body.
-    internal async Task<ReadOnlyMemory<byte>> ReadBoundedAsync(int maximumFrameBytes, CancellationToken cancellationToken)
+    internal Task<ReadOnlyMemory<byte>> ReadBoundedAsync(int maximumFrameBytes, CancellationToken cancellationToken) =>
+        ReadCoreAsync(maximumFrameBytes, null, cancellationToken);
+
+    // The ordinary inbound limit still applies during handshake, consent and observer mode.
+    // Evaluate the live grant after reading the prefix, as input may have changed hands.
+    internal Task<ReadOnlyMemory<byte>> ReadDesktopAsync(Func<bool> sharesClipboard, CancellationToken cancellationToken) =>
+        ReadCoreAsync(_maximumInboundFrameBytes, sharesClipboard, cancellationToken);
+
+    private async Task<ReadOnlyMemory<byte>> ReadCoreAsync(int maximumFrameBytes, Func<bool>? sharesClipboard, CancellationToken cancellationToken)
     {
         if (maximumFrameBytes <= 0 || maximumFrameBytes > _maximumInboundFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(maximumFrameBytes));
@@ -79,6 +87,8 @@ internal sealed class TcpProductControlTransport : IProductHandshakeTransport, I
             var header = new byte[4];
             await _stream.ReadExactlyAsync(header, linked.Token).ConfigureAwait(false);
             var length = BinaryPrimitives.ReadUInt32BigEndian(header);
+            if (length > maximumFrameBytes && sharesClipboard?.Invoke() == true)
+                maximumFrameBytes = Math.Min(_maximumOutboundFrameBytes, RemoteControlSecureEnvelope.MaximumPayloadBytes);
             if (length == 0 || length > maximumFrameBytes)
                 throw new InvalidDataException("Remote-control frame length exceeds the inbound limit.");
             var payload = new byte[checked((int)length)];

@@ -2,7 +2,11 @@
 <UserControl
     x:Class="Skybridge.WinClient.RemoteControl.RemoteControlHostBanner"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Skybridge.WinClient.ViewModels">
+    <UserControl.Resources>
+        <vm:BooleanToVisibilityConverter x:Key="ClipboardDecisionVisibility" />
+    </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <InfoBar
         x:Uid="RemoteControlHostActiveBanner"
@@ -23,6 +27,11 @@
                             <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding DeviceId}" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <CheckBox IsChecked="{Binding ShareClipboard, Mode=TwoWay}"
+                                      Visibility="{Binding ShowClipboardDecision, Converter={StaticResource ClipboardDecisionVisibility}}"
+                                      AutomationProperties.AutomationId="Skybridge.RemoteControl.Host.Clipboard">
+                                <TextBlock x:Uid="RemoteHostClipboard" TextWrapping="Wrap" />
+                            </CheckBox>
                             <CommandBar DefaultLabelPosition="Right" Background="Transparent" HorizontalAlignment="Stretch">
                                 <AppBarButton x:Uid="RemoteControlHostSessionApproveViewing" Icon="View" Label="Allow viewing" Command="{Binding ApproveViewingCommand}" />
                                 <AppBarButton x:Uid="RemoteControlHostSessionApproveControl" Icon="Accept" Label="Allow control" Command="{Binding ApproveControlCommand}" />

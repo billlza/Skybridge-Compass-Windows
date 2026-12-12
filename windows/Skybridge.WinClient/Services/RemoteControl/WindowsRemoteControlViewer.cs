@@ -16,14 +16,16 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
     private bool _lifetimeDisposed;
 
     private WindowsRemoteControlViewer(TcpProductControlTransport transport, ProductSessionKeys keys,
-        RemoteControlSecurityIdentity localIdentity, CancellationToken cancellationToken)
+        RemoteControlSecurityIdentity localIdentity, RemoteClipboardRequest? clipboard, CancellationToken cancellationToken)
     {
         _transport = transport;
+        SharesClipboard = clipboard is not null;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _session = new(transport, keys, localIdentity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access));
+        _session = new(transport, keys, localIdentity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard);
         Completion = ObserveAsync(_session.RunAsync(_lifetime.Token));
     }
 
+    internal bool SharesClipboard { get; }
     internal event Action<RemoteControlAccess>? AccessChanged;
     internal RemoteControlAccess? Access => _session.Access;
     internal Task<MediaPlayer> Player => _video.Available;
@@ -31,7 +33,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
     internal (int Width, int Height) VideoDimensions => _video.Dimensions;
     internal Task<RemoteControlViewerOutcome> Completion { get; }
 
-    internal static async Task<WindowsRemoteControlViewer> ConnectAsync(ProductPeerAuthentication authentication, CancellationToken cancellationToken)
+    internal static async Task<WindowsRemoteControlViewer> ConnectAsync(ProductPeerAuthentication authentication, RemoteClipboardRequest? clipboard, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(authentication);
         using var authority = authentication;
@@ -49,7 +51,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
             { throw new TimeoutException("The selected remote desktop host did not accept a TCP connection within 10 seconds.", failure); }
             transport = new(client, RemoteControlWire.MaximumOutboundFrameBytes, RemoteControlWire.MaximumOutboundFrameBytes);
             using var authenticated = await new ProductHandshakeCore(authority.Crypto).StartInitiatorAsync(transport, authority.Peer, cancellationToken).ConfigureAwait(false);
-            var viewer = new WindowsRemoteControlViewer(transport, authenticated.Keys, authority.LocalIdentity, cancellationToken);
+            var viewer = new WindowsRemoteControlViewer(transport, authenticated.Keys, authority.LocalIdentity, clipboard, cancellationToken);
             transport = null;
             return viewer;
         }

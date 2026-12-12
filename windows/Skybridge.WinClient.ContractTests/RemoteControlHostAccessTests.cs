@@ -337,8 +337,13 @@ internal static class RemoteControlHostAccessTests
         var calls = new List<(Guid, bool)>();
         var row = new RemoteControlHostSessionViewModel(new(id, "Viewer", "device", RemoteControlHostSessionPhase.AwaitingApproval, true),
             key => key, () => false,
-            (session, input) => { calls.Add((session, input)); return Task.CompletedTask; },
-            _ => Task.CompletedTask, _ => Task.CompletedTask);
+            (session, input, clipboard) =>
+            {
+                Require(!clipboard, "Viewing-only approval must not grant clipboard access.");
+                calls.Add((session, input));
+                return Task.CompletedTask;
+            },
+            (_, _) => Task.CompletedTask, _ => Task.CompletedTask);
         Require(row.ApproveViewingCommand.CanExecute(null) && row.ApproveControlCommand.CanExecute(null) && !row.TransferInputCommand.CanExecute(null), "Pending UI command gates do not match the role.");
         row.ApproveViewingCommand.Execute(null);
         Require(calls.SequenceEqual([(id, false)]), "UI approval changed the reviewed session identity or grant mode.");

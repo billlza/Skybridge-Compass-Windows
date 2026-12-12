@@ -286,6 +286,8 @@
     <Compile Include="..\Skybridge.WinClient\Services\NativeUsbCable.cs" Link="Services\NativeUsbCable.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlHostSession.cs" Link="Services\RemoteControl\RemoteControlHostSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlViewerSession.cs" Link="Services\RemoteControl\RemoteControlViewerSession.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteClipboardSession.cs" Link="Services\RemoteControl\RemoteClipboardSession.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteClipboardPayload.cs" Link="Services\RemoteControl\RemoteClipboardPayload.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlVideoFrameBuffer.cs" Link="Services\RemoteControl\RemoteControlVideoFrameBuffer.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlVideoTimeline.cs" Link="Services\RemoteControl\RemoteControlVideoTimeline.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\ProductPeerAuthentication.cs" Link="Services\ProductPeerAuthentication.cs" />
@@ -309,6 +311,7 @@
     <Compile Include="RemoteControlIdentityContractTests.cs" />
     <Compile Include="RemoteControlHostSessionTests.cs" />
     <Compile Include="RemoteControlViewerSessionTests.cs" />
+    <Compile Include="RemoteClipboardTests.cs" />
     <Compile Include="WindowsPowerKeepAwakeTests.cs" />
     <Compile Include="RemoteControlHostAccessTests.cs" />
     <Compile Include="WindowsRemoteControlAudioAdvertisementTests.cs" />
