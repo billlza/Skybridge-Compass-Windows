@@ -76,7 +76,6 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
                     ["deviceId"] = material.DeviceId,
                     ["version"] = "2",
                     ["platform"] = "windows",
-                    ["osVersion"] = QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
                     ["pubKeyFP"] = material.ProtocolPublicKeyFingerprint
                 };
                 var options = new WindowsRemoteControlAdvertisementOptions(

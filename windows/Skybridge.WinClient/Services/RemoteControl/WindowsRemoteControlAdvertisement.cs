@@ -76,18 +76,15 @@ public sealed class WindowsRemoteControlAdvertisementOptions
         }
 
         var expectedKeys = new HashSet<string>(StringComparer.Ordinal) { "version", "deviceId", "pubKeyFP", "platform" };
-        if (properties.ContainsKey("osVersion"))
-        {
-            expectedKeys.Add("osVersion");
-            var version = RequireProperty(properties, "osVersion");
-            if (!version.StartsWith("Windows ", StringComparison.Ordinal) || !QPeriaptPeerPlatform.IsEligible(version))
-            { throw new InvalidDataException("Windows Q-Periapt discovery requires the canonical supported kernel version."); }
-        }
         if (!expectedKeys.SetEquals(properties.Keys) ||
             RequireProperty(properties, "version") != "2" || RequireProperty(properties, "platform") != "windows")
         {
-            throw new InvalidDataException("Version-2 remote-control discovery requires version, deviceId, pubKeyFP, lowercase windows platform and an optional validated osVersion.");
+            throw new InvalidDataException("Windows v2 discovery requires the four canonical base fields.");
         }
+        // The Mac v2 contract advertises SOA on control records only.
+        // The signed refresh and authenticated identity carry platform data.
+        if (service == WindowsProductAdvertisementService.MainControl)
+            properties.Add("hs_soa", "1");
 
         var deviceId = RequireProperty(properties, "deviceId");
         if (deviceId.Length is < 16 or > 128 ||

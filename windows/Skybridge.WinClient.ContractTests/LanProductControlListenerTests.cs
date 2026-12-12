@@ -196,6 +196,23 @@ internal static class LanProductControlListenerTests
         using var fileSocket = new TcpListener(IPAddress.Any, 0); fileSocket.Start();
         var fileOptions = new WindowsRemoteControlAdvertisementOptions("Fixture", "fixture.local", IPAddress.Parse("192.0.2.10"),
             ((IPEndPoint)fileSocket.LocalEndpoint).Port, 1, properties, WindowsProductAdvertisementService.FileTransfer);
+        Require(options.TxtProperties.Count == 5 && options.TxtProperties.TryGetValue("hs_soa", out var soa) && soa == "1" &&
+            !options.TxtProperties.ContainsKey("osVersion"), "The MAIN record cannot pass the Mac v2 control TXT contract.");
+        Require(fileOptions.TxtProperties.Count == 4 && !fileOptions.TxtProperties.ContainsKey("hs_soa") &&
+            !fileOptions.TxtProperties.ContainsKey("osVersion") && properties.Count == 4,
+            "The file service must carry only the four base keys.");
+        foreach (var extra in new[] { "osVersion", "hs_soa" })
+        {
+            var extended = new Dictionary<string, string>(properties)
+                { [extra] = extra == "osVersion" ? "Windows 10.0.22621" : "1" };
+            try
+            {
+                _ = new WindowsRemoteControlAdvertisementOptions("Fixture", "fixture.local", IPAddress.Parse("192.0.2.10"),
+                    fileOptions.Port, 1, extended, WindowsProductAdvertisementService.FileTransfer);
+            }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("A noncanonical v2 file advertisement was accepted.");
+        }
         var fileBackend = new Backend(); await using var fileAdvertisement = new WindowsRemoteControlAdvertisement(fileBackend);
         await fileAdvertisement.StartAsync(fileSocket, fileOptions);
         Require(fileBackend.Options?.ServiceName == "Fixture._skybridge-xfer._tcp.local" &&

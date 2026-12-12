@@ -146,12 +146,14 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                 listener.Start(selected.Address, token);
                 var socket = listener.RequireLiveListener();
                 var port = ((IPEndPoint)socket.LocalEndpoint).Port;
+                var baseFields = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["version"] = "2", ["deviceId"] = material.DeviceId,
+                    ["pubKeyFP"] = material.ProtocolPublicKeyFingerprint, ["platform"] = "windows"
+                };
                 var options = new WindowsRemoteControlAdvertisementOptions(material.DeviceName,
                     WindowsDnsSdAdvertisementBackend.GetLocalHostName(), selected.Address, port, selected.InterfaceIndex,
-                    new Dictionary<string, string>(StringComparer.Ordinal) {
-                        ["version"] = "2", ["deviceId"] = material.DeviceId, ["pubKeyFP"] = material.ProtocolPublicKeyFingerprint,
-                        ["platform"] = "windows", ["osVersion"] = osVersion
-                    }, WindowsProductAdvertisementService.MainControl);
+                    baseFields, WindowsProductAdvertisementService.MainControl);
                 await advertisement.StartAsync(socket, options, token).ConfigureAwait(false);
                 WindowsRemoteControlAdvertisement? fileAdvertisement = null;
                 if (transferListener != null)
@@ -159,7 +161,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                     fileAdvertisement = new WindowsRemoteControlAdvertisement();
                     lock (_stateGate) _transferAdvertisement = fileAdvertisement;
                     var fileOptions = new WindowsRemoteControlAdvertisementOptions(options.InstanceName, options.HostName,
-                        selected.Address, filePort, selected.InterfaceIndex, options.TxtProperties, WindowsProductAdvertisementService.FileTransfer);
+                        selected.Address, filePort, selected.InterfaceIndex, baseFields, WindowsProductAdvertisementService.FileTransfer);
                     await fileAdvertisement.StartAsync(transferListener, fileOptions, token).ConfigureAwait(false);
                 }
                 authorization.RequireCurrent(); token.ThrowIfCancellationRequested();
