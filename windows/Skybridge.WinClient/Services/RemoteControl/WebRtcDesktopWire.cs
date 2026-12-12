@@ -12,19 +12,16 @@ internal static class WebRtcDesktopWire
     internal const string Transport = "webrtc";
     private static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d;
 
-    internal static RemoteStreamConfiguration Request(RemoteControlSecurityIdentity identity, bool clipboard)
+    internal static RemoteStreamConfiguration Request(RemoteControlSecurityIdentity identity, bool clipboard,
+        DesktopStreamPreferences? preferences = null)
     {
         identity.Validate();
-        return new RemoteStreamConfiguration
+        return (preferences ?? DesktopStreamPreferences.Default).VideoRequest() with
         {
-            Width = 1280, Height = 720, TargetFrameRate = 30, KeyFrameInterval = 30,
-            PreferredCodec = "h264", SupportedVideoFormats = ["h264"], LowLatencyMode = true,
-            EnableHardwareAcceleration = true, ClipboardSyncEnabled = clipboard, DamageTrackingEnabled = false,
-            SeparateCursorChannelEnabled = false, InteractionOverlayChannelEnabled = false, KeyboardCodeNamespace = Keyboard,
+            ClipboardSyncEnabled = clipboard, KeyboardCodeNamespace = Keyboard,
             ScreenFrameTransport = Transport, ScreenDataChannelEnabled = false, NativeVideoTrackReady = false,
-            NativeAudioTrackEnabled = false, AudioRedirectionEnabled = false, AudioTransport = "disabled",
-            CompatibilityAudioFallbackEnabled = false, RemoteControlSecurityIdentity = identity,
-            StreamConfigurationTransaction = new(Guid.NewGuid()), SentAt = Now
+            NativeAudioTrackEnabled = false, CompatibilityAudioFallbackEnabled = false,
+            RemoteControlSecurityIdentity = identity
         };
     }
 

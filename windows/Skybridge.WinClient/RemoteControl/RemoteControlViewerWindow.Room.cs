@@ -49,9 +49,10 @@ public sealed partial class RemoteControlViewerWindow
                 ? _workspace.RemoteClipboard?.Request() ?? throw new InvalidOperationException(_text("RemoteViewerClipboardUnavailable.Text"))
                 : null;
             ShareClipboard.IsChecked = false;
+            var preferences = _workspace.DesktopPreferences();
             var link = _codes.OpenDesktop(choice.Peer);
             var host = new WebRtcDesktopHost(link,
-                (config, video, audio) => new WindowsRemoteControlStream(config, video, audio),
+                (config, video, audio) => new WindowsRemoteControlStream(config, video, audio, preferences),
                 (prompt, token) => ConfirmRoomShareAsync(prompt, account, token), clipboard,
                 (access, enabled) => PresentRoomShare(choice.Peer, access, enabled));
             var operation = new RoomShare(host, _lifetime.Token);

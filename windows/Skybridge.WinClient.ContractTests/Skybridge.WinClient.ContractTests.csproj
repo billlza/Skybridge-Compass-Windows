@@ -291,6 +291,8 @@
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WebRtcDesktopWire.cs" Link="Services\RemoteControl\WebRtcDesktopWire.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WebRtcDesktopSession.cs" Link="Services\RemoteControl\WebRtcDesktopSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WebRtcDesktopHost.cs" Link="Services\RemoteControl\WebRtcDesktopHost.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\DesktopStreamPreferences.cs" Link="Services\RemoteControl\DesktopStreamPreferences.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\DesktopFrameDelivery.cs" Link="Services\RemoteControl\DesktopFrameDelivery.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlViewerSession.cs" Link="Services\RemoteControl\RemoteControlViewerSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteClipboardSession.cs" Link="Services\RemoteControl\RemoteClipboardSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteClipboardPayload.cs" Link="Services\RemoteControl\RemoteClipboardPayload.cs" />

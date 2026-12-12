@@ -5,36 +5,12 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Skybridge.WinClient.ViewModels;
+using Skybridge.WinClient.Services.RemoteControl;
 
 namespace Skybridge.WinClient.Settings;
 
 // =====================================================================================
-//  SettingsRemoteDesktopView — Tab 5 (远程桌面 / Remote Desktop) code-behind.
-//
-//  Most controls are declarative two-way {Binding Settings.<Prop>} to the SettingsCoordinator.
-//  This code-behind adds the two pieces the Mac 画质与性能 block has that cannot be expressed as a
-//  single bound key, doing REAL work against the EXISTING coordinator props (no new persisted key,
-//  no fabricated data, no <Button> — only a RadioButtons group + read-only computed TextBlocks):
-//
-//   1) 预设方案 (平衡/高性能/高质量/低延迟) — a selectable RadioButtons group. OnPresetSelectionChanged
-//      applies the SAME multi-key combo the Mac VideoTransferSettingsManager.applyPresetConfiguration
-//      applies, writing the four existing coordinator props (VideoResolution / VideoFrameRate /
-//      VideoCompressionQuality / EnableAdaptiveBitrate, plus EnableHardwareAcceleration=true). Those
-//      setters persist + raise PropertyChanged exactly like the bound resolution / fps / compression
-//      controls, so the cards above stay in sync.
-//
-//   2) Status header — 当前配置 summary · 已优化/需调整 badge · 预估传输率 (MB/s) · 负载 tier. All four
-//      are recomputed by UpdateStatusHeader from the LIVE coordinator selection. The rate uses the
-//      exact Mac formula (VideoTransferConfiguration.estimatedDataRate): base-rate(resolution) ×
-//      fps/30 × compression-ratio, divided by 1024² to MB/s. 已优化/需调整 and the load tier mirror
-//      the Mac thresholds (updateOptimalStatus / status.load.*). No fabricated numbers.
-//
-//  The header is kept current by subscribing to the coordinator's PropertyChanged (re-emitted from
-//  the SettingsService) for the five source keys — so a manual resolution / fps / compression /
-//  hardware-accel / adaptive-bitrate edit, a preset apply, or a bulk Import/Reset all refresh it.
-//
-//  DataContext inherits the SessionViewModel from SettingsView (the MainWindow RootShell).
-// =====================================================================================
+// Presets update all linked settings before notifying the live summary.
 public sealed partial class SettingsRemoteDesktopView : UserControl
 {
     private readonly SettingsStatusText _status = new();
@@ -129,52 +105,9 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
             return;
         }
 
-        ApplyPreset(coordinator, presetTag);
-        // UpdateStatusHeader is driven by the coordinator PropertyChanged the setters raise.
+        coordinator.ApplyDesktopPreset(presetTag);
     }
 
-    // Mirrors VideoTransferSettingsManager.applyPresetConfiguration (macSpec line 143 / the Mac
-    // applyPresetConfiguration switch). Each preset sets resolution + frameRate + compression +
-    // adaptiveBitrate, and forces hardware acceleration on (Apple-Silicon optimization is the
-    // OMIT-APPLE-ONLY row and is not represented on Windows).
-    private static void ApplyPreset(SettingsCoordinator coordinator, string presetTag)
-    {
-        switch (presetTag)
-        {
-            case "balanced":
-                coordinator.VideoResolution = "hd1080p";
-                coordinator.VideoFrameRate = "fps30";
-                coordinator.VideoCompressionQuality = "balanced";
-                coordinator.EnableAdaptiveBitrate = true;
-                break;
-            case "highPerformance":
-                coordinator.VideoResolution = "apple5k";
-                coordinator.VideoFrameRate = "fps120";
-                coordinator.VideoCompressionQuality = "fast";
-                coordinator.EnableAdaptiveBitrate = true;
-                break;
-            case "highQuality":
-                coordinator.VideoResolution = "uhd4k";
-                coordinator.VideoFrameRate = "fps60";
-                coordinator.VideoCompressionQuality = "maximum";
-                coordinator.EnableAdaptiveBitrate = false;
-                break;
-            case "lowLatency":
-                coordinator.VideoResolution = "hd1080p";
-                coordinator.VideoFrameRate = "fps60";
-                coordinator.VideoCompressionQuality = "fast";
-                coordinator.EnableAdaptiveBitrate = true;
-                break;
-            default:
-                return;
-        }
-
-        coordinator.EnableHardwareAcceleration = true;
-    }
-
-    // Highlight the preset whose combo exactly matches the current selection (so the group reflects
-    // a preset chosen earlier or restored from disk, and clears when the user diverges). Guarded so
-    // the programmatic selection does not re-trigger ApplyPreset.
     private void SyncPresetSelectionToCurrentConfig()
     {
         if (PresetGroup is null)
@@ -211,47 +144,10 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
         }
     }
 
-    // Return the preset tag whose combo matches the current coordinator selection, or null.
-    private static string? MatchPreset(SettingsCoordinator c)
-    {
-        var res = c.VideoResolution;
-        var fps = c.VideoFrameRate;
-        var comp = c.VideoCompressionQuality;
-        var adaptive = c.EnableAdaptiveBitrate;
-        var hwOn = c.EnableHardwareAcceleration;
+    private static string? MatchPreset(SettingsCoordinator c) =>
+        DesktopVideoPreset.Match(c.VideoResolution, c.VideoFrameRate, c.VideoCompressionQuality,
+            c.EnableAdaptiveBitrate, c.EnableHardwareAcceleration);
 
-        // Hardware acceleration is on for every preset; a divergent value means "custom".
-        if (!hwOn)
-        {
-            return null;
-        }
-
-        if (res == "hd1080p" && fps == "fps30" && comp == "balanced" && adaptive)
-        {
-            return "balanced";
-        }
-
-        if (res == "apple5k" && fps == "fps120" && comp == "fast" && adaptive)
-        {
-            return "highPerformance";
-        }
-
-        if (res == "uhd4k" && fps == "fps60" && comp == "maximum" && !adaptive)
-        {
-            return "highQuality";
-        }
-
-        if (res == "hd1080p" && fps == "fps60" && comp == "fast" && adaptive)
-        {
-            return "lowLatency";
-        }
-
-        return null;
-    }
-
-    // =================================================================================
-    //  Status header — computed read-only summary / badge / estimated rate / load tier.
-    // =================================================================================
     private void UpdateStatusHeader()
     {
         var coordinator = Settings;
@@ -354,6 +250,7 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
 
     private static string ResolutionDisplayName(string tag) => tag switch
     {
+        "hd720p" => "720P (HD)",
         "hd1080p" => "1080P (Full HD)",
         "qhd2k" => "2K (QHD)",
         "uhd4k" => "4K (Ultra HD)",
@@ -364,6 +261,7 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
     // Base data rate in bytes/sec (VideoTransferConfiguration.estimatedDataRate baseRate switch).
     private static double ResolutionBaseRate(string tag) => tag switch
     {
+        "hd720p" => 5_000_000d * 720 * 1280 / (1080 * 1920),
         "hd1080p" => 5_000_000d,
         "qhd2k" => 12_000_000d,
         "uhd4k" => 25_000_000d,
@@ -373,6 +271,7 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
 
     private static string FrameRateDisplayName(string tag) => tag switch
     {
+        "fps15" => "15 fps",
         "fps30" => "30 fps",
         "fps60" => "60 fps",
         "fps120" => "120 fps",
@@ -382,6 +281,7 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
     // VideoFrameRate.dataRateMultiplier = rawValue / 30.
     private static double FrameRateMultiplier(string tag) => tag switch
     {
+        "fps15" => 15d / 30d,
         "fps30" => 30d / 30d,
         "fps60" => 60d / 30d,
         "fps120" => 120d / 30d,

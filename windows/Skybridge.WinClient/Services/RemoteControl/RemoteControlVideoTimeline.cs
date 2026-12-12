@@ -3,8 +3,15 @@ namespace Skybridge.WinClient.Services.RemoteControl;
 /// <summary>Presentation clock for the negotiated video-only live stream.</summary>
 internal sealed class RemoteControlVideoTimeline
 {
-    internal static readonly TimeSpan FrameDuration = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 30);
-    private long _lastTicks = -FrameDuration.Ticks;
+    internal TimeSpan FrameDuration { get; }
+    private long _lastTicks;
+
+    internal RemoteControlVideoTimeline(int framesPerSecond)
+    {
+        if (framesPerSecond is < 1 or > 120) throw new ArgumentOutOfRangeException(nameof(framesPerSecond));
+        FrameDuration = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / framesPerSecond);
+        _lastTicks = -FrameDuration.Ticks;
+    }
 
     internal TimeSpan Next(TimeSpan playbackPosition)
     {

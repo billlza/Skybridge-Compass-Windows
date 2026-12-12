@@ -353,12 +353,16 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     }
 
     private readonly Func<string>? _readPqcMode;
+    private readonly Func<DesktopStreamPreferences> _desktopPreferences = () => DesktopStreamPreferences.Default;
+
+    internal DesktopStreamPreferences DesktopPreferences() => _desktopPreferences();
 
     internal RemoteClipboardHub? RemoteClipboard { get; init; }
 
     internal WindowsDeviceWorkspace(SettingsService settings) : this()
     {
         _readPqcMode = settings.RequirePqcMode;
+        _desktopPreferences = settings.RequireDesktopPreferences;
     }
 
     public WindowsDeviceWorkspace()
@@ -787,7 +791,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                 throw new InvalidOperationException("The selected network is no longer available. Refresh and select the connected network again.");
             }
 
-            var host = new WindowsRemoteControlHost(identity, RemoteClipboard);
+            var host = new WindowsRemoteControlHost(identity, RemoteClipboard, DesktopPreferences);
             var generation = Interlocked.Increment(ref _generation);
             Action<WindowsRemoteControlHostStatus> handler = status =>
             {

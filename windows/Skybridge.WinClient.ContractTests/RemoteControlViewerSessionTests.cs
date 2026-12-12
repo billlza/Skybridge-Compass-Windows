@@ -9,6 +9,9 @@ internal static class RemoteControlViewerSessionTests
         "Test account", "NEBULA-TEST", "id:11111111-1111-4111-8111-111111111111", "Test Windows device");
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
+        ("LAN desktop sends the selected profile without changing identity or access", SelectedProfile),
+        ("viewer applies pointer gain once per movement and resets it with the grant", PointerGain),
+        ("desktop video delivery enforces local budget and adapts without idle credit", DeliveryBudget),
         ("viewer SBRF decoding validates framing, codec, geometry and keyframe metadata", DecodeScreen),
         ("viewer and host share one physical-key mapping with a canonical keypad Enter", PhysicalKeyMapping),
         ("viewer pointer uses frame pixels and excludes letterbox bars", ViewerPointerMapping),
@@ -30,6 +33,86 @@ internal static class RemoteControlViewerSessionTests
     // Structural access-unit fixture; native decoding is a separate platform test.
     private static readonly byte[] AccessUnit = [0, 0, 0, 1, 0x67, 0x42, 1, 0, 0, 0, 1, 0x68, 1, 0, 0, 0, 1, 0x65, 1];
     private static byte[] Frame(ulong sequence = 1) => RemoteControlWire.EncodeH264Frame(AccessUnit, 1280, 720, 1_788_860_000 + sequence, true, sequence);
+
+    private static async Task SelectedProfile()
+    {
+        var model = new SkyBridgeSettings
+        {
+            VideoResolution = "apple5k", VideoFrameRate = "fps120", VideoCompressionQuality = "none",
+            RdCompressionLevelDisplay = 50.5, EnableHardwareAcceleration = false, RdFullScreenMode = true,
+            RdBufferSize = 65536, ConnectionTimeout = 17, MouseSensitivity = 1.5
+        };
+        var profile = DesktopStreamPreferences.From(model);
+        model.VideoResolution = "hd720p";
+        using var fixture = new Fixture();
+        using var session = fixture.Session((_, _) => Task.CompletedTask, preferences: profile);
+        var run = session.RunAsync(fixture.Token);
+        var config = await fixture.ReadConfiguration();
+        config.Validate(System.Net.IPAddress.Loopback, "lan");
+        Require(config is { Width: 5120, Height: 2880, TargetFrameRate: 120, KeyFrameInterval: 120,
+            QualityPreset: "ultra", VideoCompressionLevel: 51, EnableHardwareAcceleration: false,
+            AudioRedirectionEnabled: false, ClipboardSyncEnabled: false, ScreenFrameTransport: "sbrf-v1" } &&
+            config.RemoteControlSecurityIdentity == ViewerIdentity && config.SupportedVideoFormats.SequenceEqual(["h264"]) &&
+            config.RemoteControlAccessVersion == RemoteControlAccess.CurrentVersion && session.Access is null,
+            "The encrypted LAN request lost its profile, identity or permissions.");
+        Require(profile.FullScreen && profile.MouseSensitivity == 1.5 && profile.SocketBufferBytes == 64 * 1024 * 1024 &&
+            profile.ConnectionTimeout == TimeSpan.FromSeconds(17), "Local presentation or network settings drifted.");
+        await fixture.Acknowledge(config, new RemoteControlAccess(1, 1, "observer", null));
+        Require(!(await session.Ready).AllowsInput, "A display preset granted input.");
+        fixture.Cancel();
+        await ThrowsAsync<OperationCanceledException>(() => run);
+    }
+
+    private static Task PointerGain()
+    {
+        var gain = new RemotePointerGain();
+        Require(gain.Move(1, (10, 10), 100, 100, 2) == (10, 10) &&
+            gain.Move(1, (15, 8), 100, 100, 2) == (20, 6) && gain.Move(1, (15, 8), 100, 100, 2) == (20, 6),
+            "Button replay, or incorrect motion gain.");
+        Require(gain.Move(1, (90, 0), 100, 100, 2) == (99, 0) && gain.Move(1, (0, 99), 100, 100, 0.1) == (0, 99),
+            "An edge was inaccessible.");
+        Require(gain.Move(2, (20, 20), 100, 100, 2) == (20, 20) &&
+            gain.Move(2, (30, 30), 200, 100, 2) == (30, 30), "A new device or video size reused the previous origin.");
+        gain.Reset();
+        Require(gain.Move(2, (10, 10), 200, 100, 2) == (10, 10), "A grant inherited the old pointer.");
+        Throws<ArgumentOutOfRangeException>(() => gain.Move(2, (0, 10), 1, 100, 2));
+        Throws<ArgumentOutOfRangeException>(() => gain.Move(2, (double.NaN, 0), 100, 100, 2));
+        Throws<ArgumentOutOfRangeException>(() => gain.Move(2, (100, 0), 100, 100, 2));
+        Throws<ArgumentOutOfRangeException>(() => gain.Move(2, (25, 25), 100, 100, double.NaN));
+        return Task.CompletedTask;
+    }
+
+    private static Task DeliveryBudget()
+    {
+        static TimeSpan Ms(int value) => TimeSpan.FromMilliseconds(value);
+        var profile = DesktopStreamPreferences.From(new SkyBridgeSettings
+            { RdBandwidthLimit = 2, EnableAdaptiveBitrate = true, RdEnableAdaptiveQuality = true });
+        var delivery = new DesktopFrameDelivery(profile, 30, 8_000_000);
+        Require(delivery.Bitrate == 2_000_000 && delivery.Delay(Ms(0)) == TimeSpan.Zero, "Wrong initial budget.");
+        delivery.Delivered(Ms(0), Ms(800), 20_000);
+        Require(delivery.Delay(Ms(800)) == Ms(250), "Slow receiver received another frame immediately.");
+        delivery.Delivered(Ms(1050), Ms(1850), 20_000);
+        delivery.Delivered(Ms(2100), Ms(2900), 20_000);
+        Require(delivery.Bitrate == 1_500_000, "Sustained delivery pressure left video bitrate unchanged.");
+        for (int window = 0; window < 3; window++)
+        {
+            for (int sample = 0; sample < 3; sample++)
+            {
+                var now = 3200 + 3000 * window + 1000 * sample;
+                delivery.Delivered(Ms(now), Ms(now + 1), 25_000);
+                Require(delivery.Delay(Ms(now + 1)) == Ms(99), "Idle time accumulated video credit.");
+            }
+            Require(delivery.Bitrate == Math.Min(2_000_000, 1_750_000 + window * 250_000), "Recovery overshot the local ceiling.");
+        }
+        var fixedRate = new DesktopFrameDelivery(DesktopStreamPreferences.From(new SkyBridgeSettings
+            { RdBandwidthLimit = 0.064, EnableAdaptiveBitrate = false, RdEnableAdaptiveQuality = false }), 60, 800_000);
+        for (int n = 0; n < 3; n++) fixedRate.Delivered(Ms(1000 * n), Ms(1000 * n + 900), 8_000);
+        Require(fixedRate.Bitrate == 64_000 && fixedRate.Delay(Ms(2950)) == Ms(50), "Low bandwidth floor was not respected.");
+        Throws<InvalidDataException>(() => delivery.Delivered(Ms(18000), Ms(17999), 5));
+        Throws<InvalidDataException>(() => delivery.Delivered(Ms(18000), Ms(18001), 0));
+        Throws<ArgumentOutOfRangeException>(() => new DesktopFrameDelivery(profile, 121, 400_000));
+        return Task.CompletedTask;
+    }
 
     private static Task PointerMotion()
     {
@@ -163,13 +246,22 @@ internal static class RemoteControlViewerSessionTests
 
     private static Task VideoPresentationClock()
     {
-        var timeline = new RemoteControlVideoTimeline();
+        foreach (var fps in new[] { 15, 30, 60, 120 })
+        {
+            var clock = new RemoteControlVideoTimeline(fps);
+            Require(clock.Next(TimeSpan.Zero) == TimeSpan.Zero &&
+                clock.Next(TimeSpan.Zero).Ticks == TimeSpan.TicksPerSecond / fps, "Presentation ignored the requested frame rate.");
+        }
+        Throws<ArgumentOutOfRangeException>(() => new RemoteControlVideoTimeline(0));
+        Throws<ArgumentOutOfRangeException>(() => new RemoteControlVideoTimeline(121));
+        var timeline = new RemoteControlVideoTimeline(30);
+        Require(timeline.FrameDuration == TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 30), "The 30 fps interval changed.");
         Require(timeline.Next(TimeSpan.Zero) == TimeSpan.Zero, "Initial live video must start immediately.");
-        Require(timeline.Next(TimeSpan.Zero) == RemoteControlVideoTimeline.FrameDuration,
+        Require(timeline.Next(TimeSpan.Zero) == timeline.FrameDuration,
             "The decoder's buffered samples must preserve order.");
         Require(timeline.Next(TimeSpan.FromSeconds(5)) == TimeSpan.FromSeconds(5),
             "Resuming after a stall must catch up to the player's current clock.");
-        Require(timeline.Next(TimeSpan.FromSeconds(5)) == TimeSpan.FromSeconds(5) + RemoteControlVideoTimeline.FrameDuration,
+        Require(timeline.Next(TimeSpan.FromSeconds(5)) == TimeSpan.FromSeconds(5) + timeline.FrameDuration,
             "A clock paused for buffering must not introduce a remote capture-time gap.");
         Throws<ArgumentOutOfRangeException>(() => timeline.Next(TimeSpan.FromTicks(-1)));
         return Task.CompletedTask;
@@ -412,8 +504,9 @@ internal static class RemoteControlViewerSessionTests
             (Local, Peer) = Transport.Pair();
         }
         internal RemoteControlViewerSession Session(Func<RemoteH264ScreenFrame, CancellationToken, Task> frame,
-            Action<RemoteControlAccess>? access = null, RemoteClipboardRequest? clipboard = null) =>
-            new(Local, _keys, ViewerIdentity, frame, access ?? (_ => { }), clipboard);
+            Action<RemoteControlAccess>? access = null, RemoteClipboardRequest? clipboard = null,
+            DesktopStreamPreferences? preferences = null) =>
+            new(Local, _keys, ViewerIdentity, frame, access ?? (_ => { }), clipboard, preferences);
         internal async Task<RemoteStreamConfiguration> ReadConfiguration()
         {
             var packet = PeerSecure.Open((await Peer.ReadAsync(Token)).Span, [RemoteControlSecurePacketType.Control]);

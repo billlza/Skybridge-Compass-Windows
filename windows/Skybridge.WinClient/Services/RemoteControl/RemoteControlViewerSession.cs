@@ -57,7 +57,8 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
 
     internal RemoteControlViewerSession(IProductHandshakeTransport transport, ProductSessionKeys keys,
         RemoteControlSecurityIdentity localIdentity, Func<RemoteH264ScreenFrame, CancellationToken, Task> receiveFrame,
-        Action<RemoteControlAccess> accessChanged, RemoteClipboardRequest? clipboard = null)
+        Action<RemoteControlAccess> accessChanged, RemoteClipboardRequest? clipboard = null,
+        DesktopStreamPreferences? preferences = null)
     {
         ArgumentNullException.ThrowIfNull(localIdentity);
         localIdentity.Validate();
@@ -68,19 +69,13 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
         _secure = new RemoteControlSecureSession(keys);
         _request = clipboard;
         _clipboard = new(transport, _secure, WithClipboardAuthority);
-        _configuration = new RemoteStreamConfiguration
+        _configuration = (preferences ?? DesktopStreamPreferences.Default).VideoRequest() with
         {
-            Width = 1280, Height = 720, TargetFrameRate = 30, KeyFrameInterval = 30,
-            PreferredCodec = "h264", SupportedVideoFormats = ["h264"], LowLatencyMode = true,
-            EnableHardwareAcceleration = true, EnableAppleSiliconOptimization = true, ClipboardSyncEnabled = clipboard is not null,
-            // MediaPlayer presents complete decoded frames, so the host must not enable its optional damage-report channel.
-            DamageTrackingEnabled = false,
-            SeparateCursorChannelEnabled = false, InteractionOverlayChannelEnabled = false,
-            ScreenFrameTransport = "sbrf-v1", AudioRedirectionEnabled = false, AudioTransport = "disabled",
+            EnableAppleSiliconOptimization = true, ClipboardSyncEnabled = clipboard is not null,
+            ScreenFrameTransport = "sbrf-v1",
             RemoteControlAccessVersion = RemoteControlAccess.CurrentVersion,
             SessionTerminationVersion = RemoteStreamTermination.CurrentVersion,
-            RemoteControlSecurityIdentity = localIdentity,
-            StreamConfigurationTransaction = new(Guid.NewGuid()), SentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d
+            RemoteControlSecurityIdentity = localIdentity
         };
     }
 

@@ -145,13 +145,13 @@ internal sealed class WebRtcDesktopViewer : WebRtcDesktopSession, IRemoteDesktop
 
     internal WebRtcDesktopViewer(WebRtcDesktopLink link, RemoteControlSecurityIdentity identity,
         Func<RemoteH264ScreenFrame, CancellationToken, Task> receive, Action<RemoteControlAccess> changed,
-        RemoteClipboardRequest? clipboard) : base(link)
+        RemoteClipboardRequest? clipboard, DesktopStreamPreferences? preferences = null) : base(link)
     {
         if (identity.DeviceId != link.Local.DeviceId) throw new InvalidDataException("The viewer no longer owns this WebRTC session.");
         _receive = receive;
         _changed = changed;
         _clipboard = clipboard;
-        _config = WebRtcDesktopWire.Request(identity, clipboard is not null);
+        _config = WebRtcDesktopWire.Request(identity, clipboard is not null, preferences);
     }
 
     protected override async Task ExchangeAsync(CancellationToken token)

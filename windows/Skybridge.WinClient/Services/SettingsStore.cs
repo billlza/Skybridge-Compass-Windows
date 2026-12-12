@@ -351,17 +351,11 @@ public sealed class SettingsStore : ISettingsStore
             return "settings_file_transfer_invalid";
         }
 
-        if (!IsOneOf(settings.VideoResolution, "hd720p", "hd1080p", "qhd1440p", "uhd4k")
-            || !IsOneOf(settings.VideoFrameRate, "fps15", "fps30", "fps60")
-            || !IsOneOf(settings.VideoCompressionQuality, "speed", "balanced", "quality")
-            || settings.MouseSensitivity <= 0
+        if (!RemoteControl.DesktopStreamPreferences.IsSupported(settings)
             || settings.DoubleClickInterval < 100
             || settings.DoubleClickInterval > 2000
             || settings.RdNetworkCompressionLevel < 0
-            || settings.RdNetworkCompressionLevel > 9
-            || settings.RdBufferSize < 256
-            || settings.RdBufferSize > 65536
-            || settings.RdBandwidthLimit < 0)
+            || settings.RdNetworkCompressionLevel > 9)
         {
             return "settings_remote_desktop_invalid";
         }

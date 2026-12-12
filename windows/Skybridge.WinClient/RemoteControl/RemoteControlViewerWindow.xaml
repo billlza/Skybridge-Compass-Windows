@@ -5,12 +5,14 @@
     <Grid x:Name="ViewerRoot" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Loaded="OnLoaded">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <Grid Padding="16" ColumnSpacing="10">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <ComboBox x:Name="PeerPicker" x:Uid="RemoteViewerPeers" DisplayMemberPath="Label" HorizontalAlignment="Stretch"
                       AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Peer" SelectionChanged="OnPeerChanged"/>
             <Button x:Name="RefreshButton" x:Uid="RemoteViewerRefresh" Grid.Column="1" VerticalAlignment="Bottom" Click="OnRefreshClicked"/>
             <Button x:Name="ConnectButton" x:Uid="RemoteViewerConnect" Grid.Column="2" VerticalAlignment="Bottom" IsEnabled="False"
                     AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Connect" Click="OnConnectClicked"/>
+            <Button x:Name="PresentationButton" Grid.Column="4" VerticalAlignment="Bottom" Visibility="Collapsed"
+                    AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.FullScreen" Click="OnPresentationClicked"/>
             <Button x:Name="DisconnectButton" x:Uid="RemoteViewerDisconnect" Grid.Column="3" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDisconnectClicked"/>
         </Grid>
         <StackPanel Grid.Row="1" Margin="16,0,16,12" Spacing="6">

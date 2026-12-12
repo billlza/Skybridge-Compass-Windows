@@ -111,6 +111,8 @@ internal sealed record RemoteStreamConfiguration
         if (SessionTerminationVersion is not null and not RemoteStreamTermination.CurrentVersion)
             throw new NotSupportedException("Unknown desktop session termination version.");
         if (IsStop) return;
+        if (VideoCompressionLevel is < 0 or > 100)
+            throw new InvalidDataException("Desktop video compression must be between 0 and 100 percent.");
         if (TargetFrameRate is < 1 or > 120 || KeyFrameInterval is < 1 or > 600)
             throw new InvalidDataException("Frame rate or keyframe interval is outside the supported range.");
         if ((Width is null) != (Height is null) || Width is < 2 or > 8192 || Height is < 2 or > 8192)

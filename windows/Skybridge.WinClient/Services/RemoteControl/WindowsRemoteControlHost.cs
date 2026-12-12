@@ -40,8 +40,11 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
 
     private readonly RemoteClipboardHub? _clipboard;
 
-    internal WindowsRemoteControlHost(RemoteControlIdentityStore identity, RemoteClipboardHub? clipboard = null)
+    private readonly Func<DesktopStreamPreferences> _readPreferences;
+    internal WindowsRemoteControlHost(RemoteControlIdentityStore identity, RemoteClipboardHub? clipboard,
+        Func<DesktopStreamPreferences> readPreferences)
     {
+        _readPreferences = readPreferences;
         _identity = identity;
         _clipboard = clipboard;
         _access.Changed += _ => RefreshSessionStatus();
@@ -198,7 +201,7 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
             var endpoint = client.Client.RemoteEndPoint as IPEndPoint
                 ?? throw new InvalidDataException("The remote-control socket has no IP peer endpoint.");
             session = new RemoteControlHostSession(transport, handshake.Keys, endpoint.Address,
-                (configuration, video, audio) => new WindowsRemoteControlStream(configuration, video, audio),
+                (configuration, video, audio) => new WindowsRemoteControlStream(configuration, video, audio, _readPreferences()),
                 (frames, packets) => _access.ReportCounters(entry.Id, frames, packets), _access, entry.Id, _clipboard);
             Volatile.Write(ref entry.Active, session);
             phase = "desktop-stream";

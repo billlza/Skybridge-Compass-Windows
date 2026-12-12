@@ -1,9 +1,13 @@
 using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.RemoteControl;
 
 internal static class SettingsPersistenceTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("desktop presets publish complete settings and the active profile stays isolated", DesktopPresets),
+        ("invalid desktop budgets, sizes and gains cannot start a session", InvalidDesktopChoices),
+        ("every selectable desktop size, frame rate and compression profile survives a restart", DesktopChoices),
         ("unreadable or newer settings survive debounce and shutdown until explicit recovery", PreserveUntrusted),
         ("an idle or export-only instance cannot overwrite settings from another instance", IdleAndExport),
         ("settings import commits before publishing changes and fails if the target is locked", DurableImport),
@@ -30,6 +34,91 @@ internal static class SettingsPersistenceTests
         return store;
     }
 
+    private static Task DesktopPresets()
+    {
+        var root = Directory.CreateTempSubdirectory("video-presets-");
+        try
+        {
+            var store = NewStore(root);
+            using (var service = new SettingsService(store))
+            {
+                service.EnableHardwareAcceleration = false;
+                var before = service.RequireDesktopPreferences();
+                var updates = new List<DesktopStreamPreferences>();
+                service.SettingsChanged += (_, _) => updates.Add(service.RequireDesktopPreferences());
+                foreach (var (name, width, height, rate, quality, adaptive) in new[]
+                {
+                    ("highPerformance", 5120, 2880, 120, "low", true),
+                    ("balanced", 1920, 1080, 30, "medium", true),
+                    ("lowLatency", 1920, 1080, 60, "low", true),
+                    ("highQuality", 3840, 2160, 60, "high", false)
+                })
+                {
+                    updates.Clear();
+                    service.ApplyDesktopPreset(name);
+                    Require(updates.Count > 0 && updates.All(item => item.Width == width && item.Height == height &&
+                        item.FramesPerSecond == rate && item.Quality == quality && item.HardwareScaling &&
+                        item.AdaptiveBitrate == adaptive), "A subscriber saw an intermediate desktop preset.");
+                    Require(DesktopVideoPreset.Match(service.VideoResolution, service.VideoFrameRate, service.VideoCompressionQuality,
+                        service.EnableAdaptiveBitrate, service.EnableHardwareAcceleration) == name, "Picker and preset disagree.");
+                    updates.Clear();
+                    service.ApplyDesktopPreset(name);
+                    Require(updates.Count == 0, "An unchanged preset notified observers.");
+                }
+                Require(!before.HardwareScaling && before.Width == 1920 && before.FramesPerSecond == 30,
+                    "A running desktop inherited a later preference change.");
+            }
+            var persisted = store.Load();
+            Require(persisted.Trusted && persisted.Settings.VideoResolution == "uhd4k" &&
+                !persisted.Settings.EnableAdaptiveBitrate && persisted.Settings.Language == "ja", "Preset was not durable.");
+            Require(DesktopStreamPreferences.ResolutionTag("qhd1440p") == "qhd2k" &&
+                DesktopStreamPreferences.CompressionTag("quality") == "maximum" &&
+                DesktopStreamPreferences.CompressionTag("speed") == "fast", "Legacy selections became invisible.");
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
+    }
+
+    private static Task InvalidDesktopChoices()
+    {
+        foreach (var invalid in new SkyBridgeSettings[]
+        {
+            new() { MouseSensitivity = double.NaN }, new() { MouseSensitivity = 3.1 },
+            new() { RdBandwidthLimit = double.PositiveInfinity }, new() { RdBandwidthLimit = 0.001 },
+            new() { RdCompressionLevelDisplay = -0.1 }, new() { RdCompressionLevelDisplay = 101 },
+            new() { RdBufferSize = 65537 }, new() { ConnectionTimeout = 0 }, new() { VideoResolution = "8k" },
+            new() { VideoCompressionQuality = "auto" }, new() { VideoFrameRate = "fps240" }
+        })
+        {
+            try { _ = DesktopStreamPreferences.From(invalid); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("Invalid preferences selected a usable desktop.");
+        }
+        return Task.CompletedTask;
+    }
+
+    private static Task DesktopChoices()
+    {
+        var root = Directory.CreateTempSubdirectory("video-choices-");
+        try
+        {
+            var store = NewStore(root);
+            foreach (var resolution in new[] { "qhd2k", "apple5k", "hd1080p", "uhd4k", "hd720p", "qhd1440p" })
+            foreach (var rate in new[] { "fps30", "fps60", "fps120", "fps15" })
+            foreach (var compression in new[] { "balanced", "none", "fast", "maximum", "speed", "quality" })
+            {
+                var model = new SkyBridgeSettings { VideoResolution = resolution, VideoFrameRate = rate,
+                    VideoCompressionQuality = compression, Language = "ja" };
+                Require(store.Save(model).Succeeded, $"Desktop selection was refused: {resolution}, {rate}, {compression}.");
+                var next = store.Load().Settings;
+                Require(next.Language == "ja" && next.VideoResolution == resolution && next.VideoFrameRate == rate &&
+                    next.VideoCompressionQuality == compression, "A desktop setting was dropped or changed during reload.");
+            }
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
+    }
+
     private static async Task PreserveUntrusted()
     {
         var root = Directory.CreateTempSubdirectory("desktop-settings-");
@@ -51,6 +140,10 @@ internal static class SettingsPersistenceTests
                 using (var untrusted = new SettingsService(store))
                 {
                     Require(!untrusted.RuntimeTruth.Trusted, "Bad profile was trusted.");
+                    bool refused = false;
+                    try { _ = untrusted.RequireDesktopPreferences(); }
+                    catch (InvalidDataException) { refused = true; }
+                    Require(refused, "A damaged profile must never select desktop defaults.");
                     untrusted.Language = "en-US";
                     await Task.Delay(550);
                     Require(File.ReadAllText(store.FilePath) == content, "Delayed save replaced an unreadable profile.");

@@ -18,6 +18,35 @@ internal sealed class RemotePointerMotionFilter
     internal void Reset() => _last = null;
 }
 
+/// Maintains a relative mouse gain within one grant and video geometry.
+/// A button event at the last position must not apply the movement twice.
+internal sealed class RemotePointerGain
+{
+    private (uint Pointer, int Width, int Height, double RawX, double RawY, double X, double Y)? _last;
+
+    internal (double X, double Y) Move(uint pointer, (double X, double Y) raw, int width, int height, double sensitivity)
+    {
+        if (sensitivity is not (>= 0.1 and <= 3) || width < 2 || height < 2 ||
+            !double.IsFinite(raw.X) || !double.IsFinite(raw.Y) ||
+            raw.X < 0 || raw.X > width - 1d || raw.Y < 0 || raw.Y > height - 1d)
+            throw new ArgumentOutOfRangeException(nameof(raw));
+        double Coordinate(double last, double previous, double next, double edge) =>
+            next == 0 || next == edge ? next : Math.Clamp(last + (next - previous) * sensitivity, 0, edge);
+
+        var (x, y) = raw;
+        if (sensitivity != 1 && _last is { } prior && prior.Pointer == pointer &&
+            prior.Width == width && prior.Height == height)
+        {
+            x = Coordinate(prior.X, prior.RawX, raw.X, width - 1d);
+            y = Coordinate(prior.Y, prior.RawY, raw.Y, height - 1d);
+        }
+        _last = (pointer, width, height, raw.X, raw.Y, x, y);
+        return (x, y);
+    }
+
+    internal void Reset() => _last = null;
+}
+
 [Flags]
 internal enum WindowsRemoteModifiers { None = 0, Shift = 1, Control = 2, Alt = 4, Command = 8 }
 internal enum WindowsRemoteMouseButton { Left, Right, Middle, Extra1, Extra2 }

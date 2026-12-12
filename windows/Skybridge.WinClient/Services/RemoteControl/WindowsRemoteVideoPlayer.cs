@@ -11,7 +11,13 @@ namespace Skybridge.WinClient.Services.RemoteControl;
 internal sealed class WindowsRemoteVideoPlayer : IAsyncDisposable
 {
     private readonly RemoteControlVideoFrameBuffer _frames = new();
-    private readonly RemoteControlVideoTimeline _timeline = new();
+    private readonly RemoteControlVideoTimeline _timeline;
+    private readonly uint _framesPerSecond;
+    internal WindowsRemoteVideoPlayer(int framesPerSecond)
+    {
+        _timeline = new RemoteControlVideoTimeline(framesPerSecond);
+        _framesPerSecond = checked((uint)framesPerSecond);
+    }
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TaskCompletionSource<MediaPlayer> _available = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<Exception> _failure = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -53,7 +59,7 @@ internal sealed class WindowsRemoteVideoPlayer : IAsyncDisposable
         var properties = VideoEncodingProperties.CreateH264();
         properties.Width = checked((uint)frame.Width);
         properties.Height = checked((uint)frame.Height);
-        properties.FrameRate.Numerator = 30;
+        properties.FrameRate.Numerator = _framesPerSecond;
         properties.FrameRate.Denominator = 1;
         _width = frame.Width;
         _height = frame.Height;
@@ -113,7 +119,7 @@ internal sealed class WindowsRemoteVideoPlayer : IAsyncDisposable
             var player = _player ?? throw new InvalidOperationException("A video sample was requested before its player was initialized.");
             var presentationTime = _timeline.Next(player.PlaybackSession.Position);
             request.Sample = MediaStreamSample.CreateFromBuffer(writer.DetachBuffer(), presentationTime);
-            request.Sample.Duration = RemoteControlVideoTimeline.FrameDuration;
+            request.Sample.Duration = _timeline.FrameDuration;
             request.Sample.KeyFrame = frame.IsKeyFrame;
             // The host may retire an overloaded GOP and resume at a refresh frame.
             // Tell the system decoder about that gap instead of promising continuity.

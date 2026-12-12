@@ -350,8 +350,13 @@ internal static partial class WindowsWebRtcFileSessionTests
         var first = new TaskCompletionSource<RemoteH264ScreenFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
         var current = new TaskCompletionSource<RemoteControlHostSessionTests.FakeStream>(TaskCreationOptions.RunContinuationsAsynchronously);
         Func<WindowsDesktopEncodedFrame, CancellationToken, Task>? emit = null;
-        using var host = new WebRtcDesktopHost(hostLink, (_, send, audio) =>
+        using var host = new WebRtcDesktopHost(hostLink, (config, send, audio) =>
         {
+            Require(config is { Width: 2560, Height: 1440, TargetFrameRate: 60, KeyFrameInterval: 60,
+                EnableHardwareAcceleration: false, QualityPreset: "high", VideoCompressionLevel: 22,
+                ScreenFrameTransport: "webrtc", KeyboardCodeNamespace: "usb-hid-keyboard-v1" } &&
+                config.RemoteControlSecurityIdentity?.DeviceId == viewerLink.Local.DeviceId,
+                "The approved WebRTC stream lost the viewer profile or identity.");
             emit = send;
             var owner = new RemoteControlHostSessionTests.FakeStream(Task.CompletedTask, send, audio);
             current.SetResult(owner);
@@ -359,7 +364,9 @@ internal static partial class WindowsWebRtcFileSessionTests
         }, (prompt, ct) => { presented.SetResult(prompt); return approve.Task.WaitAsync(ct); }, hostHub.Request(), (_, _) => { });
         using var viewer = new WebRtcDesktopViewer(viewerLink,
             new("Test", "account", viewerLink.Local.DeviceId, viewerLink.Local.DeviceName),
-            (frame, _) => { first.SetResult(frame); return Task.CompletedTask; }, _ => { }, viewerHub.Request());
+            (frame, _) => { first.SetResult(frame); return Task.CompletedTask; }, _ => { }, viewerHub.Request(),
+            DesktopStreamPreferences.From(new SkyBridgeSettings { VideoResolution = "qhd1440p", VideoFrameRate = "fps60",
+                VideoCompressionQuality = "quality", RdCompressionLevelDisplay = 22, EnableHardwareAcceleration = false }));
         using var leave = CancellationTokenSource.CreateLinkedTokenSource(token);
         var receive = host.RunAsync(token);
         var watch = viewer.RunAsync(leave.Token);

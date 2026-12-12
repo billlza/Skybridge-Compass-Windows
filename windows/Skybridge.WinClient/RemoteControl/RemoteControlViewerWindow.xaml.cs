@@ -164,16 +164,17 @@ public sealed partial class RemoteControlViewerWindow : Window
                 ? _workspace.RemoteClipboard?.Request() ?? throw new InvalidOperationException(_text("RemoteViewerClipboardUnavailable.Text"))
                 : null;
             ShareClipboard.IsChecked = false;
+            var preferences = _workspace.DesktopPreferences();
             WindowsRemoteControlViewer connection;
             if (peer is RoomChoice selected)
             {
                 token.ThrowIfCancellationRequested();
-                connection = new WindowsRemoteControlViewer(_codes.OpenDesktop(selected.Peer), account, clipboard, token);
+                connection = new WindowsRemoteControlViewer(_codes.OpenDesktop(selected.Peer), account, clipboard, preferences, token);
             }
             else if (peer is LanChoice lan)
             {
                 using var authority = await _workspace.PrepareViewerAuthenticationAsync(lan.Candidate, account, token);
-                connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, token);
+                connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, preferences, token);
             }
             else throw new InvalidOperationException("Select a verified desktop.");
             _connection = connection;
@@ -188,6 +189,8 @@ public sealed partial class RemoteControlViewerWindow : Window
             VideoElement.SetMediaPlayer(player);
             player.Play();
             _presenting = true;
+            PresentationButton.Visibility = Visibility.Visible;
+            SetFullScreen(preferences.FullScreen);
             InputSurface.IsEnabled = true;
             OnAccessChanged(connection, connection.Access ?? throw new InvalidOperationException("The host did not retain its approved viewing grant."));
             DisconnectButton.IsEnabled = true;
@@ -200,6 +203,24 @@ public sealed partial class RemoteControlViewerWindow : Window
             catch (Exception cleanup) { throw new AggregateException("Remote connection and cleanup failed.", failure, cleanup); }
         }
         finally { if (!_closing) UpdateActions(); }
+    }
+
+    private void SetFullScreen(bool enabled)
+    {
+        if ((AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen) != enabled)
+            AppWindow.SetPresenter(enabled ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
+        PresentationButton.Content = _text(enabled ? "ManualWindow" : "ManualFullScreen");
+    }
+
+    private void OnPresentationClicked(object sender, RoutedEventArgs args)
+    {
+        if (!_presenting || _closing) return;
+        try
+        {
+            SetFullScreen(AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen);
+            if (InputSurface.IsEnabled) InputSurface.Focus(FocusState.Programmatic);
+        }
+        catch (Exception failure) { StatusText.Text = failure.Message; }
     }
 
     private void OnAccessChanged(WindowsRemoteControlViewer owner, RemoteControlAccess access)
@@ -258,6 +279,7 @@ public sealed partial class RemoteControlViewerWindow : Window
     {
         InputSurface.IsEnabled = false;
         _presenting = false;
+        PresentationButton.Visibility = Visibility.Collapsed;
         _connectionLifetime?.Cancel();
         _inputs?.Writer.TryComplete();
         VideoElement.SetMediaPlayer(null);
@@ -270,7 +292,11 @@ public sealed partial class RemoteControlViewerWindow : Window
         _connection = null;
         _connectionLifetime?.Dispose();
         _connectionLifetime = null;
-        if (!_closing) { RebuildPeers(); UpdateActions(); }
+        if (!_closing)
+        {
+            RebuildPeers(); UpdateActions();
+            SetFullScreen(false);
+        }
     }
 
     private void UpdateActions()

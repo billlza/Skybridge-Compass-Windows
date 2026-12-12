@@ -1,9 +1,12 @@
+using System.Diagnostics;
+
 namespace Skybridge.WinClient.Services.RemoteControl;
 
 /// <summary>Owns the native resources of one accepted stream configuration; queues never outlive that configuration.</summary>
 internal sealed class WindowsRemoteControlStream : IRemoteControlHostStream
 {
     private readonly RemoteStreamConfiguration _configuration;
+    private readonly DesktopStreamPreferences _preferences;
     private readonly Func<WindowsDesktopEncodedFrame, CancellationToken, Task> _sendVideo;
     private readonly Func<WindowsOpusAudioFrame, CancellationToken, ValueTask> _sendAudio;
     private readonly TaskCompletionSource _prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -18,8 +21,10 @@ internal sealed class WindowsRemoteControlStream : IRemoteControlHostStream
 
     internal WindowsRemoteControlStream(RemoteStreamConfiguration configuration,
         Func<WindowsDesktopEncodedFrame, CancellationToken, Task> sendVideo,
-        Func<WindowsOpusAudioFrame, CancellationToken, ValueTask> sendAudio)
+        Func<WindowsOpusAudioFrame, CancellationToken, ValueTask> sendAudio,
+        DesktopStreamPreferences preferences)
     {
+        _preferences = preferences;
         _configuration = configuration;
         _sendVideo = sendVideo;
         _sendAudio = sendAudio;
@@ -75,23 +80,42 @@ internal sealed class WindowsRemoteControlStream : IRemoteControlHostStream
             var (width, height) = FitOutput(display.Width, display.Height, _configuration.Width, _configuration.Height);
             // Scale on the capture device before CPU readback when the viewer
             // explicitly enables acceleration. Input retains physical display coordinates.
-            using var capture = _configuration.EnableHardwareAcceleration
+            using var capture = _configuration.EnableHardwareAcceleration && _preferences.HardwareScaling
                 ? new WindowsDesktopCapture(display.Id, width, height)
                 : new WindowsDesktopCapture(display.Id);
             Width = width;
             Height = height;
-            var bitrate = CalculateBitrate(width, height, _configuration.TargetFrameRate, _configuration.VideoCompressionLevel);
+            var target = CalculateBitrate(width, height, _configuration.TargetFrameRate,
+                _configuration.VideoCompressionLevel ?? _preferences.CompressionPercent);
+            var budget = new DesktopFrameDelivery(_preferences, _configuration.TargetFrameRate, target);
             using var encoder = new WindowsDesktopEncoder(new WindowsDesktopEncodingOptions(
-                width, height, _configuration.TargetFrameRate, bitrate));
+                width, height, _configuration.TargetFrameRate, budget.Bitrate));
             _input = new WindowsRemoteInput(display);
             var firstFrames = await PrepareFirstFrameAsync(capture, encoder, cancellationToken).ConfigureAwait(false);
             _prepared.TrySetResult();
             await _started.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            foreach (var frame in firstFrames) await _sendVideo(frame, cancellationToken).ConfigureAwait(false);
+            var epoch = Stopwatch.GetTimestamp();
+            async Task PaceAsync()
+            {
+                // Avoid holding the transport writer or a capture lock during a delay.
+                while (budget.Delay(Stopwatch.GetElapsedTime(epoch)) is { Ticks: > 0 } wait)
+                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait.TotalMilliseconds)), cancellationToken).ConfigureAwait(false);
+            }
+            async Task DeliverAsync(WindowsDesktopEncodedFrame picture)
+            {
+                await PaceAsync().ConfigureAwait(false);
+                var start = Stopwatch.GetElapsedTime(epoch);
+                await _sendVideo(picture, cancellationToken).ConfigureAwait(false);
+                budget.Delivered(start, Stopwatch.GetElapsedTime(epoch), picture.H264Bytes.Length);
+                if (budget.Bitrate != encoder.Options.BitrateBitsPerSecond)
+                    encoder.UpdateBitrate(budget.Bitrate);
+            }
+            foreach (var frame in firstFrames) await DeliverAsync(frame).ConfigureAwait(false);
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1d / _configuration.TargetFrameRate));
             ulong encodedFrames = (ulong)firstFrames.Count;
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
+                await PaceAsync().ConfigureAwait(false);
                 var refresh = Interlocked.Exchange(ref _keyFrameRequested, 0) != 0;
                 using var frame = await capture.CaptureAsync(TimeSpan.FromMilliseconds(100), cancellationToken,
                     includeUnchangedFrame: refresh).ConfigureAwait(false);
@@ -99,7 +123,7 @@ internal sealed class WindowsRemoteControlStream : IRemoteControlHostStream
                 var forceKeyFrame = refresh || encodedFrames % (ulong)_configuration.KeyFrameInterval == 0;
                 foreach (var encoded in encoder.Encode(frame, forceKeyFrame))
                 {
-                    await _sendVideo(encoded, cancellationToken).ConfigureAwait(false);
+                    await DeliverAsync(encoded).ConfigureAwait(false);
                     encodedFrames++;
                 }
             }

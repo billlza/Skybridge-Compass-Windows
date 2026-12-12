@@ -201,6 +201,7 @@
                         MinWidth="200"
                         SelectedValue="{Binding Settings.VideoResolution, Mode=TwoWay}"
                         SelectedValuePath="Tag">
+                        <ComboBoxItem Tag="hd720p" Content="720P (HD)　1280×720" />
                         <ComboBoxItem x:Uid="SettingsRemoteDesktopResolution1080p" Tag="hd1080p" Content="1080P (Full HD)　1920×1080" />
                         <ComboBoxItem x:Uid="SettingsRemoteDesktopResolution2k" Tag="qhd2k" Content="2K (QHD)　2560×1440" />
                         <ComboBoxItem x:Uid="SettingsRemoteDesktopResolution4k" Tag="uhd4k" Content="4K (Ultra HD)　3840×2160" />
@@ -224,6 +225,7 @@
                         MinWidth="160"
                         SelectedValue="{Binding Settings.VideoFrameRate, Mode=TwoWay}"
                         SelectedValuePath="Tag">
+                        <ComboBoxItem Tag="fps15" Content="15 fps" />
                         <ComboBoxItem Tag="fps30" Content="30 fps" />
                         <ComboBoxItem Tag="fps60" Content="60 fps" />
                         <ComboBoxItem Tag="fps120" Content="120 fps" />
@@ -341,7 +343,7 @@
                             Foreground="{StaticResource SkyBridgeAccentBrush}" />
                     </Grid>
                     <Slider
-                        Minimum="1"
+                        Minimum="0"
                         Maximum="100"
                         StepFrequency="1"
                         Value="{Binding Settings.RdCompressionLevelDisplay, Mode=TwoWay}" />

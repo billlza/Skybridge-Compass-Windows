@@ -415,6 +415,41 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public string ScanLevel { get => _model.ScanLevel; set => Set(_model.ScanLevel, value, v => _model.ScanLevel = v); }
 
     // ---- Remote Desktop --------------------------------------------------------------
+    internal RemoteControl.DesktopStreamPreferences RequireDesktopPreferences()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_runtimeTruth.Trusted)
+                throw new InvalidDataException("Restore or import valid settings before starting remote desktop.");
+            return RemoteControl.DesktopStreamPreferences.From(_model);
+        }
+    }
+
+    // All subscribers, including a session starting on a worker thread, see one complete selection.
+    internal void ApplyDesktopPreset(string key)
+    {
+        var preset = RemoteControl.DesktopVideoPreset.Resolve(key);
+        var changes = new List<string>(5);
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_model.VideoResolution != preset.Resolution) changes.Add(nameof(VideoResolution));
+            if (_model.VideoFrameRate != preset.Rate) changes.Add(nameof(VideoFrameRate));
+            if (_model.VideoCompressionQuality != preset.Compression) changes.Add(nameof(VideoCompressionQuality));
+            if (_model.EnableAdaptiveBitrate != preset.Adaptive) changes.Add(nameof(EnableAdaptiveBitrate));
+            if (!_model.EnableHardwareAcceleration) changes.Add(nameof(EnableHardwareAcceleration));
+            if (changes.Count == 0) return;
+            _model.VideoResolution = preset.Resolution;
+            _model.VideoFrameRate = preset.Rate;
+            _model.VideoCompressionQuality = preset.Compression;
+            _model.EnableAdaptiveBitrate = preset.Adaptive;
+            _model.EnableHardwareAcceleration = true;
+            ScheduleSaveLocked();
+        }
+        foreach (var change in changes) RaiseChanged(change);
+    }
+
     public string VideoResolution { get => _model.VideoResolution; set => Set(_model.VideoResolution, value, v => _model.VideoResolution = v); }
     public string VideoFrameRate { get => _model.VideoFrameRate; set => Set(_model.VideoFrameRate, value, v => _model.VideoFrameRate = v); }
     public string VideoCompressionQuality { get => _model.VideoCompressionQuality; set => Set(_model.VideoCompressionQuality, value, v => _model.VideoCompressionQuality = v); }

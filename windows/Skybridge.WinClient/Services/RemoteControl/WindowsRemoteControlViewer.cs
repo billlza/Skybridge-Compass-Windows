@@ -9,30 +9,36 @@ internal sealed record RemoteControlViewerOutcome(Exception? Failure, IReadOnlyL
 internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
 {
     private readonly TcpProductControlTransport? _transport;
-    private readonly WindowsRemoteVideoPlayer _video = new();
+    private readonly WindowsRemoteVideoPlayer _video;
+    internal DesktopStreamPreferences Preferences { get; }
     private readonly IRemoteDesktopViewer _session;
     private readonly CancellationTokenSource _lifetime;
     private readonly object _lifetimeGate = new();
     private bool _lifetimeDisposed;
 
     private WindowsRemoteControlViewer(TcpProductControlTransport transport, ProductSessionKeys keys,
-        RemoteControlSecurityIdentity localIdentity, RemoteClipboardRequest? clipboard, CancellationToken cancellationToken)
+        RemoteControlSecurityIdentity localIdentity, RemoteClipboardRequest? clipboard, DesktopStreamPreferences preferences,
+        CancellationToken cancellationToken)
     {
+        Preferences = preferences;
+        _video = new(preferences.FramesPerSecond);
         _transport = transport;
         SharesClipboard = clipboard is not null;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _session = new RemoteControlViewerSession(transport, keys, localIdentity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard);
+        _session = new RemoteControlViewerSession(transport, keys, localIdentity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard, preferences);
         Completion = ObserveAsync(_session.RunAsync(_lifetime.Token));
     }
 
     internal WindowsRemoteControlViewer(WebRtcDesktopLink link, RemoteControlViewerAccount account,
-        RemoteClipboardRequest? clipboard, CancellationToken token)
+        RemoteClipboardRequest? clipboard, DesktopStreamPreferences preferences, CancellationToken token)
     {
         try
         {
+            Preferences = preferences;
+            _video = new(preferences.FramesPerSecond);
             var identity = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId,
                 link.Local.DeviceId, link.Local.DeviceName);
-            _session = new WebRtcDesktopViewer(link, identity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard);
+            _session = new WebRtcDesktopViewer(link, identity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard, preferences);
             SharesClipboard = clipboard is not null;
             _lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, link.RoomClosed);
             Completion = ObserveAsync(_session.RunAsync(_lifetime.Token));
@@ -49,7 +55,8 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
     internal (int Width, int Height) VideoDimensions => _video.Dimensions;
     internal Task<RemoteControlViewerOutcome> Completion { get; }
 
-    internal static async Task<WindowsRemoteControlViewer> ConnectAsync(ProductPeerAuthentication authentication, RemoteClipboardRequest? clipboard, CancellationToken cancellationToken)
+    internal static async Task<WindowsRemoteControlViewer> ConnectAsync(ProductPeerAuthentication authentication, RemoteClipboardRequest? clipboard,
+        DesktopStreamPreferences preferences, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(authentication);
         using var authority = authentication;
@@ -57,17 +64,18 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         if (endpoint.Service != SkyBridgeProtocolConstants.RemoteDesktopDnsSdService || string.IsNullOrWhiteSpace(endpoint.HostName) || endpoint.Port == 0)
             throw new InvalidDataException("Remote viewing requires a resolved remote-desktop service endpoint.");
         using var connectDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        connectDeadline.CancelAfter(TimeSpan.FromSeconds(10));
+        connectDeadline.CancelAfter(preferences.ConnectionTimeout);
         var client = new TcpClient();
         TcpProductControlTransport? transport = null;
         try
         {
+            client.ReceiveBufferSize = preferences.SocketBufferBytes;
             try { await client.ConnectAsync(endpoint.HostName, endpoint.Port, connectDeadline.Token).ConfigureAwait(false); }
             catch (OperationCanceledException failure) when (connectDeadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-            { throw new TimeoutException("The selected remote desktop host did not accept a TCP connection within 10 seconds.", failure); }
+            { throw new TimeoutException($"The selected host did not accept a TCP connection within {preferences.ConnectionTimeout.TotalSeconds:F0} seconds.", failure); }
             transport = new(client, RemoteControlWire.MaximumOutboundFrameBytes, RemoteControlWire.MaximumOutboundFrameBytes);
             using var authenticated = await new ProductHandshakeCore(authority.Crypto).StartInitiatorAsync(transport, authority.Peer, cancellationToken).ConfigureAwait(false);
-            var viewer = new WindowsRemoteControlViewer(transport, authenticated.Keys, authority.LocalIdentity, clipboard, cancellationToken);
+            var viewer = new WindowsRemoteControlViewer(transport, authenticated.Keys, authority.LocalIdentity, clipboard, preferences, cancellationToken);
             transport = null;
             return viewer;
         }

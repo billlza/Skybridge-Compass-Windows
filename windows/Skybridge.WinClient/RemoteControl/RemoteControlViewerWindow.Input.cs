@@ -18,6 +18,7 @@ public sealed partial class RemoteControlViewerWindow
     private bool _leftPressed, _rightPressed, _presenting;
     private double _pointerX, _pointerY;
     private readonly RemotePointerMotionFilter _pointerMotion = new();
+    private readonly RemotePointerGain _pointerGain = new();
     private int _wheelRemainder;
 
     private void AttachInput()
@@ -121,9 +122,8 @@ public sealed partial class RemoteControlViewerWindow
         var point = args.GetCurrentPoint(InputSurface).Position;
         var mapped = WindowsRemoteInputPolicy.MapViewerPointer(point.X, point.Y,
             InputSurface.ActualWidth, InputSurface.ActualHeight, width, height, clamp);
-        if (mapped is not { } pixel) return false;
-        _pointerX = pixel.X;
-        _pointerY = pixel.Y;
+        if (mapped is not { } pixel) { _pointerGain.Reset(); return false; }
+        (_pointerX, _pointerY) = _pointerGain.Move(args.Pointer.PointerId, pixel, width, height, _connection.Preferences.MouseSensitivity);
         return true;
     }
 
@@ -202,7 +202,7 @@ public sealed partial class RemoteControlViewerWindow
         }
         ClearInputState();
     }
-    private void ClearInputState() { _pressedKeys.Clear(); _leftPressed = false; _rightPressed = false; _wheelRemainder = 0; _pointerMotion.Reset(); }
+    private void ClearInputState() { _pressedKeys.Clear(); _leftPressed = false; _rightPressed = false; _wheelRemainder = 0; _pointerMotion.Reset(); _pointerGain.Reset(); }
 
     private abstract record InputCommand(RemoteControlAccess Access)
     {

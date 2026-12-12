@@ -80,6 +80,8 @@ internal static class RemoteControlHostSessionTests
         configuration.Validate(peer, "session");
         Throws<InvalidDataException>(() => (configuration with { Width = 8192, Height = 8192 }).Validate(peer, "session"));
         Throws<InvalidDataException>(() => (configuration with { TargetFrameRate = -1 }).Validate(peer, "session"));
+        foreach (var bad in new[] { -1, 101, int.MaxValue })
+            Throws<InvalidDataException>(() => (configuration with { VideoCompressionLevel = bad }).Validate(peer, "session"));
         Throws<NotSupportedException>(() => (configuration with { SupportedVideoFormats = ["hevc"] }).Validate(peer, "session"));
         Throws<NotSupportedException>(() => (configuration with { ClipboardSyncEnabled = true }).Validate(peer, "session"));
         var audio = configuration with { AudioRedirectionEnabled = true, AudioTransport = "pqc-media-v1",

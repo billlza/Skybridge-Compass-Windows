@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.RemoteControl;
 
 namespace Skybridge.WinClient.ViewModels;
 
@@ -269,9 +270,10 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     public string ScanLevel { get => _service.ScanLevel; set => _service.ScanLevel = value; }
 
     // ---- Remote Desktop --------------------------------------------------------------
-    public string VideoResolution { get => _service.VideoResolution; set => _service.VideoResolution = value; }
+    internal void ApplyDesktopPreset(string key) => _service.ApplyDesktopPreset(key);
+    public string VideoResolution { get => DesktopStreamPreferences.ResolutionTag(_service.VideoResolution); set => _service.VideoResolution = value; }
     public string VideoFrameRate { get => _service.VideoFrameRate; set => _service.VideoFrameRate = value; }
-    public string VideoCompressionQuality { get => _service.VideoCompressionQuality; set => _service.VideoCompressionQuality = value; }
+    public string VideoCompressionQuality { get => DesktopStreamPreferences.CompressionTag(_service.VideoCompressionQuality); set => _service.VideoCompressionQuality = value; }
     public bool EnableHardwareAcceleration { get => _service.EnableHardwareAcceleration; set => _service.EnableHardwareAcceleration = value; }
     public bool EnableAdaptiveBitrate { get => _service.EnableAdaptiveBitrate; set => _service.EnableAdaptiveBitrate = value; }
     public double RdCompressionLevelDisplay { get => _service.RdCompressionLevelDisplay; set => _service.RdCompressionLevelDisplay = value; }
