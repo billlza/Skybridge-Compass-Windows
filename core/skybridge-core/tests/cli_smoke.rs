@@ -269,6 +269,76 @@ fn cli_operator_contract_status_observes_replaced_expired_or_missing_runtime_bin
 }
 
 #[test]
+fn cli_file_history_rejections_preserve_query_identity_and_registry_bytes() {
+    let dir = make_operator_state_dir("history-read-failure");
+    let sessions = dir.join("runtime/sessions.json");
+    let requests = dir.join("runtime/file-transfer-requests.json");
+    let session = "history-filter-private";
+    let state = dir.to_str().unwrap();
+    for (case, expected) in [
+        (0, "file_transfer_session_registry_missing"),
+        (1, "file_transfer_session_registry_invalid"),
+        (2, "file_transfer_request_registry_invalid"),
+    ] {
+        match case {
+            0 => assert!(!sessions.exists()),
+            1 => std::fs::write(&sessions, b"malformed sessions").unwrap(),
+            _ => {
+                write_remote_desktop_session_registry(&dir, session, "established");
+                std::fs::write(&requests, b"unreadable-transfer-record").unwrap();
+            }
+        }
+        let before = [&sessions, &requests].map(std::fs::read);
+        for filtered in [false, true] {
+            let mut command = skybridge();
+            command.args(["file", "history", "--state-dir", state, "--json"]);
+            if filtered {
+                command.args(["--session-id", session]);
+            }
+            let output = command.output().unwrap();
+            assert_eq!(output.status.code(), Some(2));
+            assert!(output.stdout.is_empty());
+            let error = String::from_utf8(output.stderr).unwrap();
+            for value in [
+                session,
+                state,
+                "unreadable-transfer-record",
+                "malformed sessions",
+            ] {
+                assert!(!error.contains(value));
+            }
+            let report: serde_json::Value = serde_json::from_str(&error).unwrap();
+            assert_eq!(report["action"], "history");
+            assert_eq!(report["capability_id"], "file.transfer.history");
+            assert_eq!(report["error"]["code"], expected);
+            assert_eq!(report["session_id_provided"], filtered);
+            for flag in [
+                "accepted",
+                "request_registered",
+                "transfer_started",
+                "applied",
+                "receipt_verified",
+                "source_path_provided",
+                "destination_peer_provided",
+            ] {
+                assert_eq!(report[flag], false, "{flag}");
+            }
+            assert!(report.get("history").is_none());
+            assert!(!error.contains("request registration"));
+        }
+        for (path, previous) in [&sessions, &requests].into_iter().zip(before) {
+            match previous {
+                Ok(bytes) => assert_eq!(std::fs::read(path).unwrap(), bytes),
+                Err(error) => {
+                    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+                    assert!(!path.try_exists().unwrap());
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn cli_operator_history_keeps_expired_terminal_records_and_healthy_requests() {
     use skybridge_core::operator_state::{
         register_file_transfer_send_request_for_established_session,

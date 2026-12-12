@@ -2494,8 +2494,10 @@ fn execute_file_send(args: &[String], out: &mut impl Write) -> Result<(), String
         .map_err(|error| {
             file_transfer_operator_state_error(
                 as_json,
-                source_path_provided,
-                destination_peer_provided,
+                FileOperation::Send {
+                    source_path_provided,
+                    destination_peer_provided,
+                },
                 session_id_provided,
                 error,
             )
@@ -2580,8 +2582,7 @@ fn execute_file_history(args: &[String], out: &mut impl Write) -> Result<(), Str
             read_file_transfer_history(state_dir, parsed.session_id).map_err(|error| {
                 file_transfer_operator_state_error(
                     as_json,
-                    false,
-                    false,
+                    FileOperation::History,
                     parsed.session_id.is_some(),
                     error,
                 )
@@ -2839,19 +2840,39 @@ fn file_transfer_request_report(
     })
 }
 
+enum FileOperation {
+    History,
+    Send {
+        source_path_provided: bool,
+        destination_peer_provided: bool,
+    },
+}
+
 fn file_transfer_operator_state_error(
     as_json: bool,
-    source_path_provided: bool,
-    destination_peer_provided: bool,
+    operation: FileOperation,
     session_id_provided: bool,
     error: OperatorStateError,
 ) -> String {
     let (code, retryable, message) = file_transfer_operator_state_error_fields(error);
     if as_json {
+        let (capability, action, source_path_provided, destination_peer_provided) = match operation
+        {
+            FileOperation::History => ("file.transfer.history", "history", false, false),
+            FileOperation::Send {
+                source_path_provided,
+                destination_peer_provided,
+            } => (
+                "file.transfer.send",
+                "send",
+                source_path_provided,
+                destination_peer_provided,
+            ),
+        };
         return json_string(json!({
             "schema_version": OPERATOR_CONTRACT_SCHEMA_VERSION,
-            "capability_id": "file.transfer.send",
-            "action": "send",
+            "capability_id": capability,
+            "action": action,
             "accepted": false,
             "status": "request_rejected",
             "request_registry_supported": true,
@@ -2886,7 +2907,7 @@ fn file_transfer_operator_state_error_fields(
         OperatorStateError::MissingStateDir => (
             "file_transfer_state_dir_missing",
             false,
-            "file transfer request registration requires an operator state directory",
+            "file transfer requires an operator state directory",
         ),
         OperatorStateError::StateDirUnavailable | OperatorStateError::StateDirNotDirectory => (
             "file_transfer_state_dir_unavailable",
@@ -2901,7 +2922,7 @@ fn file_transfer_operator_state_error_fields(
         OperatorStateError::SessionRegistryMissing => (
             "file_transfer_session_registry_missing",
             false,
-            "file transfer request registration requires an agent-owned session registry",
+            "file transfer requires an agent-owned session registry",
         ),
         OperatorStateError::SessionRegistryRead
         | OperatorStateError::SessionRegistryJson
@@ -3028,7 +3049,7 @@ fn file_transfer_operator_state_error_fields(
         OperatorStateError::Clock => (
             "file_transfer_clock_invalid",
             true,
-            "system clock cannot be used for file transfer request registration",
+            "system clock is unavailable for file transfer operations",
         ),
     }
 }
@@ -6172,8 +6193,18 @@ mod tests {
             assert_eq!(retryable, expected_retryable);
             assert!(detail.contains("file transfer"));
 
-            let json_error = file_transfer_operator_state_error(true, true, true, true, error);
+            let json_error = file_transfer_operator_state_error(
+                true,
+                FileOperation::Send {
+                    source_path_provided: true,
+                    destination_peer_provided: true,
+                },
+                true,
+                error,
+            );
             let payload: serde_json::Value = serde_json::from_str(&json_error).unwrap();
+            assert_eq!(payload["action"], "send");
+            assert_eq!(payload["capability_id"], "file.transfer.send");
             assert_eq!(payload["error"]["code"], expected_code);
             assert_eq!(payload["error"]["retryable"], expected_retryable);
             assert_eq!(payload["request_registered"], false);
@@ -6183,8 +6214,10 @@ mod tests {
 
         let text_error = file_transfer_operator_state_error(
             false,
-            false,
-            false,
+            FileOperation::Send {
+                source_path_provided: false,
+                destination_peer_provided: false,
+            },
             false,
             OperatorStateError::FileTransferSourceMissing,
         );
