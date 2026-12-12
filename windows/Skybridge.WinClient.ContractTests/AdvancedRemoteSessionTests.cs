@@ -6,6 +6,7 @@ internal static class AdvancedRemoteSessionTests
 {
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
+        ("plaintext consent covers only the exact confirmed protocol, address and port", Consent),
         ("manual desktop targets reject injected settings and enforce RDP server authentication", Endpoint),
         ("desktop camera and SSH policies reject invalid inputs before opening a connection", Refuse),
         ("native VNC renders a full-sized frame and transmits live pointer and keyboard input", Rfb),
@@ -15,6 +16,22 @@ internal static class AdvancedRemoteSessionTests
     private static void Require(bool ok, string reason)
     {
         if (!ok) throw new InvalidOperationException(reason);
+    }
+
+    private static Task Consent()
+    {
+        var viewer = new AdvancedEndpointConsent(AdvancedProtocol.Vnc, "host.local", "5900");
+        Require(viewer.Matches(AdvancedProtocol.Vnc, "host.local", "5900"), "Confirmed VNC target lost.");
+        Require(!viewer.Matches(AdvancedProtocol.Vnc, "host.local", "5901") &&
+            !viewer.Matches(AdvancedProtocol.Vnc, "other.local", "5900") &&
+            !viewer.Matches(AdvancedProtocol.Ssh, "host.local", "5900"), "Changed target inherited VNC consent.");
+        const string source = "RTSP://192.168.1.20/live";
+        var camera = new AdvancedEndpointConsent(AdvancedProtocol.Camera, source, "");
+        Require(camera.Matches(AdvancedProtocol.Camera, source, "") &&
+            !camera.Matches(AdvancedProtocol.Camera, source + "/other", "") &&
+            !camera.Matches(AdvancedProtocol.Camera, "rtsp://192.168.1.21/live", "") &&
+            !AdvancedEndpointConsent.Required(AdvancedProtocol.Camera, "rtsps://192.168.1.20/live"), "RTSP consent crossed endpoints.");
+        return Task.CompletedTask;
     }
 
     private static Task Endpoint()

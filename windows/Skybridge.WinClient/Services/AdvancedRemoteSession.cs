@@ -12,6 +12,18 @@ namespace Skybridge.WinClient.Services;
 
 internal enum AdvancedProtocol { Rdp, Vnc, Ssh, Camera }
 
+// Captured only by an explicit check in this dialog. A checked control alone
+// cannot authorize a connection if the target changed during submission.
+internal sealed class AdvancedEndpointConsent(AdvancedProtocol protocol, string address, string port)
+{
+    internal static bool Required(AdvancedProtocol kind, string target) =>
+        kind == AdvancedProtocol.Vnc || (kind == AdvancedProtocol.Camera &&
+            target.Trim().StartsWith("rtsp://", StringComparison.OrdinalIgnoreCase));
+
+    internal bool Matches(AdvancedProtocol kind, string target, string number) =>
+        protocol == kind && address == target && port == number && Required(kind, target);
+}
+
 internal static class AdvancedTarget
 {
     internal static int DefaultPort(AdvancedProtocol protocol) => protocol switch

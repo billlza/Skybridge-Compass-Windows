@@ -103,12 +103,21 @@ public sealed partial class MainWindow
                 0 => AdvancedProtocol.Rdp, 1 => AdvancedProtocol.Vnc, 2 => AdvancedProtocol.Ssh,
                 3 => AdvancedProtocol.Camera, _ => throw new InvalidOperationException(T("ManualProtocol"))
             };
+            AdvancedEndpointConsent? confirmed = null;
+            bool HasConsent() => acknowledgement.IsChecked == true &&
+                confirmed?.Matches(Protocol(), endpoint.Text, port.Text) == true;
+            void RevokeConsent()
+            {
+                confirmed = null;
+                acknowledgement.IsChecked = false;
+                dialog.IsPrimaryButtonEnabled = false;
+            }
             void Validate()
             {
                 var p = Protocol();
                 var camera = p == AdvancedProtocol.Camera;
                 var plain = endpoint.Text.Trim().StartsWith("rtsp://", StringComparison.OrdinalIgnoreCase);
-                var acknowledgementRequired = p == AdvancedProtocol.Vnc || (camera && plain);
+                var acknowledgementRequired = AdvancedEndpointConsent.Required(p, endpoint.Text);
                 acknowledgement.Visibility = acknowledgementRequired ? Visibility.Visible : Visibility.Collapsed;
                 dialog.IsPrimaryButtonEnabled = epoch is { IsCurrent: true } && !string.IsNullOrWhiteSpace(endpoint.Text) &&
                     (camera
@@ -116,7 +125,7 @@ public sealed partial class MainWindow
                             (user.Text.Length == 0) == (secret.Password.Length == 0)
                         : ushort.TryParse(port.Text, out var n) && n > 0 &&
                             (p == AdvancedProtocol.Vnc || !string.IsNullOrWhiteSpace(user.Text))) &&
-                    (!acknowledgementRequired || acknowledgement.IsChecked == true);
+                    (!acknowledgementRequired || HasConsent());
             }
             void Configure()
             {
@@ -125,7 +134,7 @@ public sealed partial class MainWindow
                 secret.Password = "";
                 user.Text = "";
                 endpoint.Text = "";
-                acknowledgement.IsChecked = false;
+                RevokeConsent();
                 port.Visibility = camera ? Visibility.Collapsed : Visibility.Visible;
                 port.Text = camera ? "" : AdvancedTarget.DefaultPort(p).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 label.Visibility = camera ? Visibility.Visible : Visibility.Collapsed;
@@ -140,12 +149,19 @@ public sealed partial class MainWindow
                 Validate();
             }
             mode.SelectionChanged += (_, _) => Configure();
-            endpoint.TextChanged += (_, _) => { acknowledgement.IsChecked = false; Validate(); };
-            port.TextChanged += (_, _) => { acknowledgement.IsChecked = false; Validate(); };
+            // TextChanging runs synchronously before the next render or UIA read.
+            endpoint.TextChanging += (_, _) => RevokeConsent();
+            port.TextChanging += (_, _) => RevokeConsent();
+            endpoint.TextChanged += (_, _) => Validate();
+            port.TextChanged += (_, _) => Validate();
             user.TextChanged += (_, _) => Validate();
             secret.PasswordChanged += (_, _) => Validate();
-            acknowledgement.Checked += (_, _) => Validate();
-            acknowledgement.Unchecked += (_, _) => Validate();
+            acknowledgement.Checked += (_, _) =>
+            {
+                confirmed = new(Protocol(), endpoint.Text, port.Text);
+                Validate();
+            };
+            acknowledgement.Unchecked += (_, _) => { confirmed = null; Validate(); };
             Configure();
             var result = await _dialogs.ShowAsync(() => new NativeWindowDialog(dialog), lifetime.Token);
             if (result != WindowDialogResult.Primary) return DesktopNotice(T("FileTransferLiveCancelled"));
@@ -154,6 +170,9 @@ public sealed partial class MainWindow
             epoch.RequireCurrent();
             var protocol = Protocol();
             bool isCamera = protocol == AdvancedProtocol.Camera;
+            var consent = HasConsent();
+            if (AdvancedEndpointConsent.Required(protocol, endpoint.Text) && !consent)
+                throw new InvalidOperationException(T(isCamera ? "ManualPlainCamera" : "ManualPlainVnc"));
             if (_manualDesktops.Count >= 8) throw new InvalidOperationException(T("ManualBusy"));
             if (isCamera && _manualDesktops.Any(s => s.Protocol == AdvancedProtocol.Camera))
                 throw new InvalidOperationException(T("ManualOneCamera"));
@@ -163,7 +182,7 @@ public sealed partial class MainWindow
             if (title.Any(char.IsControl)) throw new InvalidDataException(T("ManualName"));
             var run = new DesktopRun(protocol, title, epoch);
             _manualDesktops.Add(run);
-            run.Completion = RunDesktopAsync(run, host, number, user.Text, secret.Password, acknowledgement.IsChecked == true);
+            run.Completion = RunDesktopAsync(run, host, number, user.Text, secret.Password, consent);
             return DesktopNotice(T("ManualStarting"));
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)

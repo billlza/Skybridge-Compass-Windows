@@ -276,6 +276,16 @@ function Test-AdvancedConnectionForm($Window) {
             if (!$ready) { Start-Sleep -Milliseconds 80 }
         } until ($ready -or [DateTime]::UtcNow -ge $deadline)
         Assert-True $ready "Manual protocol did not switch to $expected."
+        if ($expected -eq '5900') {
+            $vncNotice = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Consent' -TimeoutSeconds 6
+            $vncToggle = $vncNotice.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+            Assert-True ($vncToggle.Current.ToggleState -eq 'Off') 'VNC consent was initially enabled.'
+            $vncToggle.Toggle()
+            Assert-True ($vncToggle.Current.ToggleState -eq 'On') 'Could not confirm the VNC notice.'
+            $vncPort = $port.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+            $vncPort.SetValue('5901')
+            Assert-True ($vncPort.Current.Value -ceq '5901' -and $vncToggle.Current.ToggleState -eq 'Off') 'Consent persisted across VNC ports.'
+        }
     }
     $value = $address.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     $value.SetValue('rtsp://192.168.1.20/live')
@@ -285,6 +295,7 @@ function Test-AdvancedConnectionForm($Window) {
     $toggle.Toggle()
     Assert-True ($toggle.Current.ToggleState -eq 'On') 'Could not confirm the RTSP notice.'
     $value.SetValue('rtsp://192.168.1.21/other')
+    Assert-True ($value.Current.Value -ceq 'rtsp://192.168.1.21/other') 'Camera address edit was not applied.'
     Assert-True ($toggle.Current.ToggleState -eq 'Off') 'Consent persisted across camera endpoints.'
     $address.SetFocus()
     $focus = [System.Windows.Automation.AutomationElement]::FocusedElement
