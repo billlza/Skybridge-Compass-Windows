@@ -1990,7 +1990,7 @@
   <data name="AudioReceiveRenewalPending" xml:space="preserve"><value>Device verification is temporarily unavailable. Playback will stop when the current authorization expires unless verification succeeds.</value></data>
   <data name="AudioReceiveWaiting" xml:space="preserve"><value>Ready for requests from connected devices. Each request requires approval.</value></data>
   <data name="AudioReceiveNoConnectedDevice" xml:space="preserve"><value>Reception is enabled. Connect an authenticated device to receive its audio.</value></data>
-  <data name="AudioReceiveDisabled" xml:space="preserve"><value>Choose an output and enable reception. The original capture format must be supported.</value></data>
+  <data name="AudioReceiveDisabled" xml:space="preserve"><value>Choose a connection and output, then enable reception. Each request requires approval.</value></data>
   <data name="AudioReceiveUnsupportedOutput" xml:space="preserve"><value>The selected output could not be prepared in the original audio format. Check that it is available, or choose a compatible output.</value></data>
   <data name="AudioReceiveAuthorizationEnded" xml:space="preserve"><value>Device authorization or playback permission ended.</value></data>
   <data name="AudioReceiveRequestEnded" xml:space="preserve"><value>The playback request ended.</value></data>
@@ -2004,11 +2004,17 @@
   <data name="AudioReceiveSystemDetail" xml:space="preserve"><value>System PCM. Approve only this request and output. Windows may mix or process the audio. Playback buffers about one second first.</value></data>
   <data name="AudioReceiveAllowOnce" xml:space="preserve"><value>Allow once</value></data>
   <data name="AudioReceiveDecline" xml:space="preserve"><value>Decline</value></data>
-  <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>Local network for reception</value></data>
-  <data name="AudioNetworkPicker.PlaceholderText" xml:space="preserve"><value>Choose a local network</value></data>
+  <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>Audio reception connection</value></data>
+  <data name="AudioNetworkPicker.PlaceholderText" xml:space="preserve"><value>Choose USB or a local network</value></data>
   <data name="AudioReceiveConnectionFailed" xml:space="preserve"><value>A device connection failed. Check pairing and network connectivity, or stop and retry.</value></data>
   <data name="AudioReceiveListeningAt" xml:space="preserve"><value>Receiving connections at</value></data>
-  <data name="AudioReceiveNoNetworks" xml:space="preserve"><value>No available local IPv4 network was found. Connect a network and refresh.</value></data>
+  <data name="AudioReceiveNoNetworks" xml:space="preserve"><value>No active IPv4 network. You can still select verified USB.</value></data>
+  <data name="AudioReceiveNetworkReadFailed" xml:space="preserve"><value>Could not read local networks. Refresh to try again or select verified USB.</value></data>
+  <data name="AudioReceiveUsbOnly" xml:space="preserve"><value>Verified USB only</value></data>
+  <data name="AudioReceiveUsbSelected" xml:space="preserve"><value>USB only. Refresh outputs and choose a playback device. This mode opens no LAN listener.</value></data>
+  <data name="AudioReceiveWaitingUsb" xml:space="preserve"><value>Connect a previously paired device over USB. Playback requires current account authorization.</value></data>
+  <data name="AudioReceiveUnbound" xml:space="preserve"><value>A connected device lacks the identity binding required for audio. Reconnect it to request playback.</value></data>
+  <data name="AudioReceiveFileListenerActive" xml:space="preserve"><value>Stop LAN file reception first or select verified USB for audio.</value></data>
   <data name="LanPairingTitle" xml:space="preserve"><value>Pair this device</value></data>
   <data name="LanPairingCompare" xml:space="preserve"><value>Confirm that the six-digit code matches the code on your phone.</value></data>
   <data name="LanPairingSaveDetail" xml:space="preserve"><value>Pairing saves this device identity on this computer. Audio playback still requires account verification and a separate playback approval.</value></data>

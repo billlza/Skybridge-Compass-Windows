@@ -480,6 +480,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             requireCurrent();
             var cable = await NativeUsbCable.AttachAsync(attachment, id, selected.Fingerprint, token).ConfigureAwait(false);
             LanProductControlSession? session = null;
+            bool registered = false;
             try
             {
                 var plan = await identity.PrepareUsbPeerAsync(id, selected.Fingerprint, cable, requireCurrent, token).ConfigureAwait(false);
@@ -495,14 +496,20 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                     if (!session.IsUsb || session.PeerDeviceId != id || session.PeerHandshakeIdentity.Fingerprint != selected.Fingerprint)
                         throw new InvalidDataException("The authenticated USB identity changed during connection.");
                     _controlSessions.Add(id, session);
+                    registered = true;
                 }
+                if (_audioReceiveHost is { } receiver) await receiver.AttachAsync(session, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                requireCurrent();
+                if (!session.IsReady) throw new IOException("USB disconnected before feature activation completed.");
                 return session;
             }
             catch (Exception failure)
             {
                 try
                 {
-                    if (session is not null) await session.DisposeAsync().ConfigureAwait(false);
+                    if (session is not null && registered) await ReleaseUsbSessionAsync(session).ConfigureAwait(false);
+                    else if (session is not null) await session.DisposeAsync().ConfigureAwait(false);
                     else cable.Dispose();
                 }
                 catch (Exception cleanup) { throw new AggregateException("USB connection and cleanup failed.", failure, cleanup); }
@@ -520,12 +527,29 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         {
             lock (_stateGate)
                 if (!_controlSessions.TryGetValue(session.PeerDeviceId, out var current) || !ReferenceEquals(current, session)) return;
-            await session.DisposeAsync().ConfigureAwait(false);
-            lock (_stateGate)
-                if (_controlSessions.TryGetValue(session.PeerDeviceId, out var current) && ReferenceEquals(current, session))
-                    _controlSessions.Remove(session.PeerDeviceId);
+            await ReleaseUsbSessionAsync(session).ConfigureAwait(false);
         }
         finally { _controlOperations.Release(); }
+    }
+
+    // Called only under _controlOperations. Keep the registered owner when a
+    // native close is uncertain. A drained listener failure still reaches the
+    // caller, but cannot strand an otherwise releasable USB connection.
+    private async Task ReleaseUsbSessionAsync(LanProductControlSession session)
+    {
+        Exception? audioFailure = null;
+        if (_audioReceiveHost is { } audio)
+        {
+            try { await audio.DetachAsync(session).ConfigureAwait(false); }
+            catch (Exception failure) when (!audio.OwnsSession(session)) { audioFailure = failure; }
+        }
+        try { await session.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception cleanup) when (audioFailure is not null)
+        { throw new AggregateException("USB audio and transport cleanup failed.", audioFailure, cleanup); }
+        lock (_stateGate)
+            if (_controlSessions.TryGetValue(session.PeerDeviceId, out var current) && ReferenceEquals(current, session))
+                _controlSessions.Remove(session.PeerDeviceId);
+        if (audioFailure is not null) throw new IOException("USB audio listener failed.", audioFailure);
     }
 
     internal IReadOnlyList<LanFileRecipient> ConnectedFileRecipients(RemoteControlViewerAccount account)

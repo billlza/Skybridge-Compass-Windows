@@ -1946,7 +1946,7 @@
   <data name="AudioReceiveRenewalPending" xml:space="preserve"><value>暂时无法核验账号设备。当前授权到期前如未重新核验成功，播放将停止。</value></data>
   <data name="AudioReceiveWaiting" xml:space="preserve"><value>等待已连接设备的播放请求，每次请求需单独批准。</value></data>
   <data name="AudioReceiveNoConnectedDevice" xml:space="preserve"><value>接收已启用，请连接已认证的设备以接收音频。</value></data>
-  <data name="AudioReceiveDisabled" xml:space="preserve"><value>选择输出设备并启用接收。输出设备必须支持原始捕获格式。</value></data>
+  <data name="AudioReceiveDisabled" xml:space="preserve"><value>选择连接方式和输出设备，然后启用接收。每次播放都需要你批准。</value></data>
   <data name="AudioReceiveUnsupportedOutput" xml:space="preserve"><value>无法按原始音频格式准备所选输出，请检查设备是否可用，或选择兼容的输出设备。</value></data>
   <data name="AudioReceiveAuthorizationEnded" xml:space="preserve"><value>设备授权或本次播放许可已结束。</value></data>
   <data name="AudioReceiveRequestEnded" xml:space="preserve"><value>本次播放请求已结束。</value></data>
@@ -1960,11 +1960,17 @@
   <data name="AudioReceiveSystemDetail" xml:space="preserve"><value>系统 PCM。仅授权本次请求和所选输出。Windows 可能混音或处理声音。播放前将缓冲约一秒。</value></data>
   <data name="AudioReceiveAllowOnce" xml:space="preserve"><value>仅允许本次</value></data>
   <data name="AudioReceiveDecline" xml:space="preserve"><value>拒绝</value></data>
-  <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>接收连接使用的本地网络</value></data>
-  <data name="AudioNetworkPicker.PlaceholderText" xml:space="preserve"><value>选择本地网络</value></data>
+  <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>音频接收连接方式</value></data>
+  <data name="AudioNetworkPicker.PlaceholderText" xml:space="preserve"><value>选择 USB 或本地网络</value></data>
   <data name="AudioReceiveConnectionFailed" xml:space="preserve"><value>设备连接失败。请检查配对和网络，或停止后重试。</value></data>
   <data name="AudioReceiveListeningAt" xml:space="preserve"><value>正在此地址接收连接</value></data>
-  <data name="AudioReceiveNoNetworks" xml:space="preserve"><value>未找到可用的本地 IPv4 网络，请连接网络后刷新。</value></data>
+  <data name="AudioReceiveNoNetworks" xml:space="preserve"><value>没有可用的 IPv4 网络，仍可选择已验证的 USB 连接。</value></data>
+  <data name="AudioReceiveNetworkReadFailed" xml:space="preserve"><value>无法读取本地网络。请刷新重试，或选择已验证的 USB 连接。</value></data>
+  <data name="AudioReceiveUsbOnly" xml:space="preserve"><value>仅使用已验证的 USB 连接</value></data>
+  <data name="AudioReceiveUsbSelected" xml:space="preserve"><value>仅使用 USB。请刷新并选择播放设备。此模式不会打开局域网监听端口。</value></data>
+  <data name="AudioReceiveWaitingUsb" xml:space="preserve"><value>请通过 USB 连接已配对的设备。播放时需要有效的账号授权。</value></data>
+  <data name="AudioReceiveUnbound" xml:space="preserve"><value>有设备缺少音频所需的身份绑定。请重新连接该设备后再请求播放。</value></data>
+  <data name="AudioReceiveFileListenerActive" xml:space="preserve"><value>请先停止局域网文件接收，或选择已验证的 USB 连接来接收音频。</value></data>
   <data name="LanPairingTitle" xml:space="preserve"><value>配对此设备</value></data>
   <data name="LanPairingCompare" xml:space="preserve"><value>请确认这六位配对码与手机上显示的完全一致。</value></data>
   <data name="LanPairingSaveDetail" xml:space="preserve"><value>配对会在此电脑保存该设备身份。播放音频仍需通过账户验证，并单独批准播放请求。</value></data>

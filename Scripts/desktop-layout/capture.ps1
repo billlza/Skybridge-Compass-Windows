@@ -239,6 +239,31 @@ function Test-LanShareWithoutListener($Window, $Surface) {
     Write-Host "LAN share $Surface verified without a listener, including refresh and disabled copy."
 }
 
+# No audio endpoint, account or USB hardware is assumed on the runner.
+# Select the real cable option and confirm that this alone grants nothing.
+function Test-UsbAudioChoice($Window) {
+    $section = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Audio.Reception'
+    $panel = $section.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $panel.Expand()
+    $box = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Audio.Network'
+    $menu = $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $menu.Expand()
+    $item = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Audio.UsbOnly' -TimeoutSeconds 8
+    Assert-True ($item.Current.IsEnabled -and $item.Current.Name -match 'USB') 'Verified USB must be available before network enumeration.'
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    if ($menu.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) { $menu.Collapse() }
+    $status = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Audio.ReceiveStatus' -TimeoutSeconds 6
+    $deadline = [DateTime]::UtcNow.AddSeconds(6)
+    while ($status.Current.Name -notmatch 'USB' -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 80 }
+    Assert-True ($status.Current.Name -match 'USB') 'USB selection did not reach the audio reception controller.'
+    foreach ($id in 'EnableReception','StopReception','CopyConnectionInfo') {
+        $button = Wait-ForElementByAutomationId -Root $Window -AutomationId "Skybridge.Audio.$id" -TimeoutSeconds 6
+        Assert-True (!$button.Current.IsEnabled) "USB selection alone unexpectedly enabled $id."
+    }
+    $panel.Collapse()
+    Write-Host 'USB audio selected before network enumeration, signed-out controls inactive.'
+}
+
 function Test-DiscoveryPanels($Window, $ClientProcess, $Folder) {
     $railId = 'Skybridge.DeviceDiscovery.Mode.Code'
     $rail = Assert-VisibleByAutomationId -Root $Window -AutomationId $railId
@@ -268,6 +293,7 @@ function Test-DiscoveryPanels($Window, $ClientProcess, $Folder) {
     $local.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     [void](Assert-VisibleByAutomationId -Root $Window -AutomationId 'WorkspaceAction.DeviceDiscoveryScan.ManualConnect')
     Test-LanShareWithoutListener $Window 'Nearby'
+    Test-UsbAudioChoice $Window
 }
 
 # Exercise the shipped manual picker through UIA. No host credentials or

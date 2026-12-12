@@ -2314,10 +2314,10 @@
                                             Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}"
                                             ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                 </Grid>
-                            <Expander x:Uid="AudioReceiveExpander" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" Header="Audio reception" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <Expander x:Uid="AudioReceiveExpander" AutomationProperties.AutomationId="Skybridge.Audio.Reception" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" Header="Audio reception" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                 <StackPanel Spacing="10">
                                     <TextBlock x:Uid="AudioReceiveDescription" Text="Play audio from authenticated connected devices through an output you choose. Each request needs your approval." TextWrapping="Wrap" />
-                                    <ComboBox x:Name="AudioNetworkPicker" x:Uid="AudioNetworkPicker" PlaceholderText="Choose a local network" HorizontalAlignment="Stretch"
+                                    <ComboBox x:Name="AudioNetworkPicker" x:Uid="AudioNetworkPicker" PlaceholderText="Choose USB or a local network" HorizontalAlignment="Stretch"
                                               SelectionChanged="OnAudioOutputChanged" AutomationProperties.AutomationId="Skybridge.Audio.Network" />
                                     <ComboBox x:Name="AudioOutputPicker" x:Uid="AudioOutputPicker" PlaceholderText="Choose an audio output" HorizontalAlignment="Stretch"
                                               SelectionChanged="OnAudioOutputChanged" AutomationProperties.AutomationId="Skybridge.Audio.Output" />

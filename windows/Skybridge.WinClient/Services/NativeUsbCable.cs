@@ -14,6 +14,16 @@ internal sealed record UsbSignedAdvertisement(string Device, string Fingerprint,
 /// It has no TCP peer address and no permission to add a paired device.</summary>
 internal sealed class NativeUsbCable : IDisposable
 {
+    // Admission and the verified connection row must agree on every suite.
+    internal static string SuiteLabel(ushort wireId) => wireId switch
+    {
+        WebRtcProductHandshakeCodec.SuiteXWingMldsa65 => "X-Wing",
+        WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 => "ML-KEM-768",
+        WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure => "ML-KEM-768-FS",
+        WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound => "Q-Periapt",
+        _ => throw new InvalidDataException("USB requires a negotiated post-quantum suite.")
+    };
+
     private const string Library = "skybridge_desktop_usb";
     private const int Maximum = 1_048_576;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

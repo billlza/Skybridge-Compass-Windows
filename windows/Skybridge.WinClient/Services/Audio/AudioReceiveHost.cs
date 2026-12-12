@@ -1,8 +1,11 @@
 namespace Skybridge.WinClient.Services.Audio;
 
+internal enum AudioReceivePath { Lan, Usb }
+
 internal sealed record AudioReceiveHostSnapshot(bool Enabled, bool Stopping, int ConnectedDevices, int ListeningDevices,
     string? OutputEndpointId, string? PeerName, AudioCaptureReceivePhase? Phase,
-    Exception? Failure, bool NativeReleaseConfirmed, bool NativeReleaseUnconfirmed, AudioRenewalState? RenewalState);
+    Exception? Failure, bool NativeReleaseConfirmed, bool NativeReleaseUnconfirmed, AudioRenewalState? RenewalState,
+    AudioReceivePath? Path, bool HasUnboundPeer);
 
 /// <summary>Product owner of audio reception on at most eight existing MAIN
 /// sessions. Idle peers wait asynchronously. At most one offer owns approval and
@@ -16,6 +19,7 @@ internal sealed class AudioReceiveHost : IAsyncDisposable
     private readonly AudioOriginalFileReceiveRegistry? _originalFiles;
     private CancellationTokenSource? _enabled;
     private string? _endpoint;
+    private AudioReceivePath? _path;
     private Active? _active;
     private Exception? _lastFailure, _unreleased;
     private bool _stopping, _closed;
@@ -27,11 +31,12 @@ internal sealed class AudioReceiveHost : IAsyncDisposable
     internal AudioReceiveHostSnapshot ReadSnapshot()
     {
         lock (_gate) return new(_enabled is not null && !_stopping && !_closed && _unreleased is null, _stopping,
-            _sessions.Count(item => item.Key.IsReady),
-            _sessions.Count(item => item.Value.Listening && item.Key.IsReady),
+            _sessions.Values.Count(entry => entry.Path == _path && entry.Session.IsReady),
+            _sessions.Values.Count(entry => entry.Path == _path && entry.Listening && entry.Session.IsReady),
             _endpoint, _active?.Entry.Session.PeerDisplayName, _active?.Operation?.Phase,
             _unreleased ?? _lastFailure, _unreleased is null && (_active?.Operation?.ResourcesReleaseConfirmed ?? true), _unreleased is not null,
-            _active?.Operation?.RenewalState);
+            _active?.Operation?.RenewalState, _path, _sessions.Values.Any(entry =>
+                entry.Path == _path && entry.Session.IsReady && entry.BindingFailure is not null));
     }
 
     internal async Task AttachAsync(LanProductControlSession session, CancellationToken token)
@@ -40,6 +45,12 @@ internal sealed class AudioReceiveHost : IAsyncDisposable
         await _commands.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            // A valid file peer need not be eligible for audio. Retain the
+            // binding failure for this device without publishing a consumer or
+            // interrupting the independently authenticated file route.
+            InvalidDataException? bindingFailure = null;
+            try { session.RequireAudioIdentityBinding(); }
+            catch (InvalidDataException error) { bindingFailure = error; }
             Entry entry;
             lock (_gate)
             {
@@ -47,8 +58,8 @@ internal sealed class AudioReceiveHost : IAsyncDisposable
                 if (_sessions.ContainsKey(session)) return;
                 if (!session.IsReady) throw new InvalidOperationException("Audio requires an established device session.");
                 if (_sessions.Count >= 8) throw new InvalidOperationException("Eight audio device sessions are already registered.");
-                entry = new(session); _sessions.Add(session, entry);
-                if (_enabled is not null && _unreleased is null) Start(entry, _enabled.Token, _endpoint!);
+                entry = new(session, bindingFailure); _sessions.Add(session, entry);
+                if (_enabled is not null && _unreleased is null && entry.EligibleFor(_path)) Start(entry, _enabled.Token, _endpoint!);
             }
             // Attach cancellation cannot discard an installed consumer. The host
             // retains it and the caller can detach/close the actual MAIN owner.
@@ -57,8 +68,9 @@ internal sealed class AudioReceiveHost : IAsyncDisposable
         finally { _commands.Release(); }
     }
 
-    internal async Task EnableAsync(string endpointId, CancellationToken token)
+    internal async Task EnableAsync(string endpointId, CancellationToken token, AudioReceivePath path = AudioReceivePath.Lan)
     {
+        if (!Enum.IsDefined(path)) throw new ArgumentOutOfRangeException(nameof(path));
         if (string.IsNullOrWhiteSpace(endpointId) || endpointId.Contains('\0'))
             throw new ArgumentException("Choose an explicit output endpoint.", nameof(endpointId));
         await _commands.WaitAsync(token).ConfigureAwait(false);
@@ -70,11 +82,11 @@ internal sealed class AudioReceiveHost : IAsyncDisposable
                 ObjectDisposedException.ThrowIf(_closed, this);
                 if (_unreleased is not null) throw new InvalidOperationException("A previous native audio owner has not been released.", _unreleased);
                 if (_enabled is not null || _stopping) throw new InvalidOperationException("Stop current audio reception before changing its output.");
-                _endpoint = endpointId; _lastFailure = null; _enabled = new();
+                _path = path; _endpoint = endpointId; _lastFailure = null; _enabled = new();
                 var pendingReady = new List<Task>();
                 foreach (var entry in _sessions.Values)
                 {
-                    if (!entry.Session.IsReady) continue;
+                    if (!entry.EligibleFor(path)) continue;
                     Start(entry, _enabled.Token, endpointId); pendingReady.Add(entry.Ready!.Task);
                 }
                 ready = pendingReady.ToArray();
@@ -264,7 +276,7 @@ internal sealed class AudioReceiveHost : IAsyncDisposable
         lock (_gate)
         {
             if (_unreleased is not null) errors.Add(_unreleased);
-            else { enabled?.Dispose(); _enabled = null; _endpoint = null; _stopping = false; }
+            else { enabled?.Dispose(); _enabled = null; _endpoint = null; _path = null; _stopping = false; }
         }
         if (errors.Count > 0) throw new AggregateException("Audio reception stopped with retained failures.", errors);
     }
@@ -283,8 +295,11 @@ internal sealed class AudioReceiveHost : IAsyncDisposable
         }
         finally { _commands.Release(); }
     }
-    private sealed class Entry(LanProductControlSession session)
+    private sealed class Entry(LanProductControlSession session, InvalidDataException? bindingFailure)
     {
+        internal AudioReceivePath Path { get; } = session.IsUsb ? AudioReceivePath.Usb : AudioReceivePath.Lan;
+        internal InvalidDataException? BindingFailure { get; } = bindingFailure;
+        internal bool EligibleFor(AudioReceivePath? path) => Path == path && BindingFailure is null && Session.IsReady;
         internal LanProductControlSession Session { get; } = session;
         internal CancellationTokenSource Stop { get; } = new();
         internal Task<Exception?> Listener = Task.FromResult<Exception?>(null);

@@ -9,6 +9,9 @@ internal static class AudioReceiveHostTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("USB audio never activates an existing or later LAN peer and switching requires stop", UsbIsolation),
+        ("USB connection rows display every admitted post-quantum suite and reject unknown suites", UsbSuites),
+        ("audio product host isolates MAIN without SOA and preserves its non-audio traffic", UnboundMain),
         ("audio product host skips retired MAIN entries and drains current peer closure", ClosedMain),
         ("audio product host advertises only installed consumers and receives successive streams", SuccessiveStreams),
         ("audio product host rejects a competing peer without preempting an approval owner", CompetingPeer),
@@ -19,6 +22,60 @@ internal static class AudioReceiveHostTests
         ("queued audio capability publication cannot restore reception after disabling", QueuedCapabilities),
         ("an advertised receiver declines an offer in the consumer rearm gap without closing MAIN", RearmGap)
     ];
+    private static Task UsbSuites()
+    {
+        foreach (var (id, name) in new (ushort, string)[] {
+            (0x0001, "X-Wing"), (0x0101, "ML-KEM-768"), (0x0102, "ML-KEM-768-FS"), (0x0012, "Q-Periapt") })
+            Require(NativeUsbCable.SuiteLabel(id) == name, "Wrong suite in a verified USB connection row.");
+        try { NativeUsbCable.SuiteLabel(0xffff); }
+        catch (InvalidDataException) { return Task.CompletedTask; }
+        throw new Exception("An unknown USB suite was accepted.");
+    }
+
+    private static async Task UsbIsolation()
+    {
+        await using var first = await CaptureFixture.Create();
+        await using var second = await CaptureFixture.Create();
+        await using var host = Host(first, new());
+        const string endpoint = AudioCaptureReceiveSessionTests.Endpoint;
+        await host.AttachAsync(first.Lan.Session, first.Lan.Token);
+        await Throws<ArgumentOutOfRangeException>(() => host.EnableAsync(endpoint, first.Lan.Token, (AudioReceivePath)77));
+        await host.EnableAsync(endpoint, first.Lan.Token, AudioReceivePath.Usb);
+        await host.AttachAsync(second.Lan.Session, second.Lan.Token);
+        Require(host.ReadSnapshot() is { Enabled: true, Path: AudioReceivePath.Usb, ConnectedDevices: 0, ListeningDevices: 0 },
+            "An existing or newly attached LAN session was activated by USB audio reception.");
+        await Throws<InvalidOperationException>(() => host.EnableAsync(endpoint, first.Lan.Token, AudioReceivePath.Lan));
+        await first.Lan.Barrier(); await second.Lan.Barrier();
+        await host.DisableAsync();
+        await host.EnableAsync(endpoint, first.Lan.Token, AudioReceivePath.Lan);
+        await Capabilities(first.Lan, true); await Capabilities(second.Lan, true);
+        await host.DisableAsync();
+        await Capabilities(first.Lan, false); await Capabilities(second.Lan, false);
+        await host.EnableAsync(endpoint, first.Lan.Token, AudioReceivePath.Usb);
+        await host.DisableAsync();
+        await first.Lan.Barrier(); await second.Lan.Barrier();
+        Require(host.ReadSnapshot() is { Enabled: false, Path: null, ListeningDevices: 0 },
+            "A stale listener survived the route change.");
+    }
+
+    private static async Task UnboundMain()
+    {
+        await using var invalid = await LanProductControlSessionTests.Fixture.Connect();
+        await invalid.Admit();
+        await using var valid = await CaptureFixture.Create();
+        await using var host = Host(valid, new());
+        await host.AttachAsync(invalid.Session, invalid.Token);
+        await host.AttachAsync(valid.Lan.Session, valid.Lan.Token);
+        await host.EnableAsync(AudioCaptureReceiveSessionTests.Endpoint, valid.Lan.Token);
+        await Capabilities(valid.Lan, true);
+        Require(host.ReadSnapshot() is { Enabled: true, ListeningDevices: 1, HasUnboundPeer: true },
+            "The unauthenticated audio binding was accepted or disabled another device.");
+        await invalid.Barrier();
+        await host.DisableAsync(); await Capabilities(valid.Lan, false);
+        await invalid.Barrier();
+        await host.DetachAsync(invalid.Session);
+    }
+
     private static async Task ClosedMain()
     {
         await using var retired = await CaptureFixture.Create(); await using var live = await CaptureFixture.Create();

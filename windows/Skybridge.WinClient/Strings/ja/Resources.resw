@@ -1946,7 +1946,7 @@
   <data name="AudioReceiveRenewalPending" xml:space="preserve"><value>アカウントのデバイスを確認できません。現在の許可が切れるまでに再確認できなければ、再生を停止します。</value></data>
   <data name="AudioReceiveWaiting" xml:space="preserve"><value>接続デバイスからの再生リクエストを待っています。毎回承認が必要です。</value></data>
   <data name="AudioReceiveNoConnectedDevice" xml:space="preserve"><value>受信は有効です。認証済みのデバイスを接続してください。</value></data>
-  <data name="AudioReceiveDisabled" xml:space="preserve"><value>出力を選び、受信を有効にしてください。元のキャプチャ形式に対応する出力が必要です。</value></data>
+  <data name="AudioReceiveDisabled" xml:space="preserve"><value>接続方法と出力を選び、受信を有効にしてください。再生ごとに承認が必要です。</value></data>
   <data name="AudioReceiveUnsupportedOutput" xml:space="preserve"><value>選んだ出力を元の音声形式で準備できませんでした。デバイスが使用可能か確認するか、対応する出力を選んでください。</value></data>
   <data name="AudioReceiveAuthorizationEnded" xml:space="preserve"><value>デバイスの認証または再生の許可が終了しました。</value></data>
   <data name="AudioReceiveRequestEnded" xml:space="preserve"><value>再生リクエストが終了しました。</value></data>
@@ -1960,11 +1960,17 @@
   <data name="AudioReceiveSystemDetail" xml:space="preserve"><value>システム PCM。今回のリクエストと選択した出力のみを許可します。Windows が音声をミックスまたは処理する場合があります。再生前に約 1 秒間バッファします。</value></data>
   <data name="AudioReceiveAllowOnce" xml:space="preserve"><value>今回のみ許可</value></data>
   <data name="AudioReceiveDecline" xml:space="preserve"><value>拒否</value></data>
-  <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>受信用ローカルネットワーク</value></data>
-  <data name="AudioNetworkPicker.PlaceholderText" xml:space="preserve"><value>ローカルネットワークを選択</value></data>
+  <data name="AudioReceiveNetworkLabel" xml:space="preserve"><value>音声の受信方法</value></data>
+  <data name="AudioNetworkPicker.PlaceholderText" xml:space="preserve"><value>USB またはローカルネットワークを選択</value></data>
   <data name="AudioReceiveConnectionFailed" xml:space="preserve"><value>端末の接続に失敗しました。ペアリングとネットワークを確認するか、停止後に再試行してください。</value></data>
   <data name="AudioReceiveListeningAt" xml:space="preserve"><value>接続の受信アドレス</value></data>
-  <data name="AudioReceiveNoNetworks" xml:space="preserve"><value>利用可能なローカル IPv4 ネットワークがありません。接続して更新してください。</value></data>
+  <data name="AudioReceiveNoNetworks" xml:space="preserve"><value>利用可能な IPv4 ネットワークがありません。確認済みの USB 接続は選択できます。</value></data>
+  <data name="AudioReceiveNetworkReadFailed" xml:space="preserve"><value>ローカルネットワークを取得できません。更新するか、確認済みの USB 接続を選んでください。</value></data>
+  <data name="AudioReceiveUsbOnly" xml:space="preserve"><value>確認済みの USB 接続のみ</value></data>
+  <data name="AudioReceiveUsbSelected" xml:space="preserve"><value>USB のみ。出力を更新して再生デバイスを選択してください。LAN での受信は開始されません。</value></data>
+  <data name="AudioReceiveWaitingUsb" xml:space="preserve"><value>ペアリング済みのデバイスを USB で接続してください。再生には有効なアカウント認証が必要です。</value></data>
+  <data name="AudioReceiveUnbound" xml:space="preserve"><value>音声の受信に必要な本人確認情報がないデバイスがあります。そのデバイスを再接続してから再生をリクエストしてください。</value></data>
+  <data name="AudioReceiveFileListenerActive" xml:space="preserve"><value>先に LAN でのファイル受信を停止するか、音声の受信に確認済みの USB 接続を選んでください。</value></data>
   <data name="LanPairingTitle" xml:space="preserve"><value>デバイスをペアリング</value></data>
   <data name="LanPairingCompare" xml:space="preserve"><value>6桁のコードがスマートフォンに表示されているコードと一致することを確認してください。</value></data>
   <data name="LanPairingSaveDetail" xml:space="preserve"><value>このコンピューターにデバイスの識別情報を保存します。音声の再生には、アカウントの確認と別途の再生許可が必要です。</value></data>

@@ -21,6 +21,7 @@ public sealed partial class MainWindow
     // Retain uncertain native metadata owners; another refresh cannot replace them.
     private AudioOutputCatalogCleanupException? _audioCatalogUnreleased;
     private string? _audioUiError;
+    private string? _audioNetworkNotice;
     private bool _audioChanging;
 
     private void ConfigureAudioReception()
@@ -31,11 +32,21 @@ public sealed partial class MainWindow
             (inbox, token) => membership.LeaseAsync(inbox, token), _ => Task.FromResult(endpoint), _audioApprovals,
             originalFiles: _remoteControlWorkspace.OriginalAudioFiles, renewalProvider: membership), _remoteControlWorkspace.OriginalAudioFiles);
         _remoteControlWorkspace.ConfigureAudioReception(_audioReceiveHost);
+        AddUsbAudioChoice();
         AutomationProperties.SetName(AudioOutputPicker, RemoteControlText("AudioReceiveOutputLabel"));
         AutomationProperties.SetName(AudioNetworkPicker, RemoteControlText("AudioReceiveNetworkLabel"));
         _audioStatusTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
         _audioStatusTimer.Tick += OnAudioStatusTick; _audioStatusTimer.Start();
         UpdateAudioStatus();
+    }
+    // Keep the cable choice available even on machines without a network
+    // adapter or an installed output. Neither is needed to list this path.
+    private void AddUsbAudioChoice(bool restore = false)
+    {
+        var usb = new ComboBoxItem { Content = RemoteControlText("AudioReceiveUsbOnly"), Tag = AudioReceivePath.Usb };
+        AutomationProperties.SetAutomationId(usb, "Skybridge.Audio.UsbOnly");
+        AudioNetworkPicker.Items.Add(usb);
+        if (restore) AudioNetworkPicker.SelectedItem = usb;
     }
     private async void OnAudioStatusTick(object? sender, object args)
     {
@@ -59,17 +70,20 @@ public sealed partial class MainWindow
     {
         if (_audioReceiveHost is not { } host) return;
         var state = host.ReadSnapshot();
-        var incoming = _remoteControlWorkspace.ReadIncomingMain();
+        var filesOnly = _remoteControlWorkspace.HasFileMain;
+        var hasAudioListener = !filesOnly && _remoteControlWorkspace.HasIncomingMain;
+        var incoming = hasAudioListener && state.Path != AudioReceivePath.Usb ? _remoteControlWorkspace.ReadIncomingMain() : null;
+        var source = (AudioNetworkPicker.SelectedItem as ComboBoxItem)?.Tag;
         AudioOutputPicker.IsEnabled = !_audioChanging && !state.Enabled && !state.Stopping && state.NativeReleaseConfirmed &&
-            !_remoteControlWorkspace.HasIncomingMain;
+            !hasAudioListener;
         AudioNetworkPicker.IsEnabled = AudioOutputPicker.IsEnabled;
         AudioOutputRefresh.IsEnabled = AudioOutputPicker.IsEnabled && _audioCatalogUnreleased is null;
         AudioReceiveStart.IsEnabled = AudioOutputPicker.IsEnabled && _audioCatalogUnreleased is null && ViewModel.IsSignedIn &&
             AudioOutputPicker.SelectedItem is ComboBoxItem { Tag: AudioOutputEndpoint } &&
-            AudioNetworkPicker.SelectedItem is ComboBoxItem { Tag: RemoteControlNetworkInterface };
-        AudioReceiveStop.IsEnabled = !_audioChanging && (state.Enabled || state.Stopping || state.Phase is not null || (_remoteControlWorkspace.HasIncomingMain && !_remoteControlWorkspace.HasFileMain));
+            (source is AudioReceivePath.Usb || source is RemoteControlNetworkInterface && !filesOnly);
+        AudioReceiveStop.IsEnabled = !_audioChanging && (state.Enabled || state.Stopping || state.Phase is not null || hasAudioListener);
         AudioConnectionCopy.IsEnabled = !_audioChanging && !_hostShutdownInProgress &&
-            _audioListenerEpoch is { IsCurrent: true } && incoming is { Endpoint: not null, Stopping: false, ReleaseUnconfirmed: false };
+            state.Path == AudioReceivePath.Lan && _audioListenerEpoch is { IsCurrent: true } && incoming is { Endpoint: not null, Stopping: false, ReleaseUnconfirmed: false };
         string text;
         bool ordinaryStop = state.Failure is AudioCaptureReceiveException { Reason: AudioStreamingStopReason.UserStopped or AudioStreamingStopReason.ReceiverDeclined }
             or LanAudioStreamException { Reason: AudioStreamingStopReason.UserStopped or AudioStreamingStopReason.ReceiverDeclined };
@@ -92,14 +106,23 @@ public sealed partial class MainWindow
             _ => "AudioReceivePreparing"
         }) + (state.PeerName is null ? "" : $" · {state.PeerName}");
         else if (state.Enabled) text = RemoteControlText(state.ListeningDevices > 0 ? "AudioReceiveWaiting" :
+            state.Path == AudioReceivePath.Usb ? "AudioReceiveWaitingUsb" :
             ordinaryPairingEnd ? "LanPairingEnded" : "AudioReceiveNoConnectedDevice");
+        else if (source is AudioReceivePath.Usb) text = RemoteControlText("AudioReceiveUsbSelected");
+        else if (filesOnly && source is RemoteControlNetworkInterface) text = RemoteControlText("AudioReceiveFileListenerActive");
         else text = RemoteControlText("AudioReceiveDisabled");
+        if (state.HasUnboundPeer) text += "\n" + RemoteControlText("AudioReceiveUnbound");
+        if (!state.Enabled && !state.Stopping && _audioNetworkNotice is { } notice) text += "\n" + notice;
         bool lastGrant = state.RenewalState is AudioRenewalState.Unavailable or AudioRenewalState.RetryPending;
         if (!failed && !state.Stopping && lastGrant) text += "\n" + RemoteControlText("AudioReceiveRenewalPending");
         if (incoming?.Endpoint is { } address) text += $"\n{RemoteControlText("AudioReceiveListeningAt")} {address}";
-        AudioReceiveStatus.Message = text;
+        if (AudioReceiveStatus.Message != text)
+        {
+            AudioReceiveStatus.Message = text;
+            AutomationProperties.SetName(AudioReceiveStatus, text);
+        }
         AudioReceiveStatus.Severity = failed ? InfoBarSeverity.Error :
-            lastGrant && !state.Stopping ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+            (lastGrant || state.HasUnboundPeer) && !state.Stopping ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
     }
     private string AudioFailureText(Exception error)
     {
@@ -128,19 +151,35 @@ public sealed partial class MainWindow
         try
         {
             string? selected = (AudioOutputPicker.SelectedItem as ComboBoxItem)?.Tag is AudioOutputEndpoint old ? old.EndpointId : null;
+            var previousSource = (AudioNetworkPicker.SelectedItem as ComboBoxItem)?.Tag;
+            AudioNetworkPicker.Items.Clear();
+            AddUsbAudioChoice(previousSource is AudioReceivePath.Usb);
+            AudioOutputPicker.Items.Clear();
+            _audioNetworksTask = null;
+            _audioNetworkNotice = null;
+            _audioCatalogObservedFailure = null;
             _audioCatalogTask = ReadAudioOutputsAsync(_audioCatalogCancellation.Token);
             var outputs = await _audioCatalogTask;
             _audioNetworksTask = WindowsDeviceWorkspace.OperatorNetworkInterfacesAsync(_audioCatalogCancellation.Token);
-            var networks = await _audioNetworksTask;
-            var selectedNetwork = (AudioNetworkPicker.SelectedItem as ComboBoxItem)?.Tag as RemoteControlNetworkInterface;
-            AudioNetworkPicker.Items.Clear();
-            foreach (var network in networks)
+            try
             {
-                var item = new ComboBoxItem { Content = network.DisplayName, Tag = network };
-                AudioNetworkPicker.Items.Add(item);
-                if (network == selectedNetwork) AudioNetworkPicker.SelectedItem = item;
+                var networks = await _audioNetworksTask;
+                if (networks.Count == 0) _audioNetworkNotice = RemoteControlText("AudioReceiveNoNetworks");
+                foreach (var network in networks)
+                {
+                    var item = new ComboBoxItem { Content = network.DisplayName, Tag = network };
+                    AudioNetworkPicker.Items.Add(item);
+                    if (previousSource is RemoteControlNetworkInterface oldNetwork && network == oldNetwork)
+                        AudioNetworkPicker.SelectedItem = item;
+                }
             }
-            AudioOutputPicker.Items.Clear();
+            catch (Exception error) when (_audioNetworksTask.IsFaulted &&
+                error is System.Net.NetworkInformation.NetworkInformationException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                _audioCatalogObservedFailure = error;
+                _audioNetworkNotice = RemoteControlText("AudioReceiveNetworkReadFailed");
+                WindowsRuntimeLog.Write(WindowsLogLevel.Error, "AudioNetworkCatalog", error.GetType().Name);
+            }
             foreach (var endpoint in outputs)
             {
                 var item = new ComboBoxItem { Content = endpoint.DisplayName, Tag = endpoint };
@@ -149,8 +188,6 @@ public sealed partial class MainWindow
                 if (endpoint.EndpointId == selected) AudioOutputPicker.SelectedItem = item;
             }
             if (outputs.Count == 0) _audioUiError = RemoteControlText("AudioReceiveNoOutputs");
-            else if (networks.Count == 0) _audioUiError = RemoteControlText("AudioReceiveNoNetworks");
-            _audioCatalogObservedFailure = null;
         }
         catch (Exception error)
         {
@@ -191,15 +228,24 @@ public sealed partial class MainWindow
     {
         if (_audioChanging || _hostShutdownInProgress || !ViewModel.IsSignedIn || _audioReceiveHost is null ||
             AudioOutputPicker.SelectedItem is not ComboBoxItem { Tag: AudioOutputEndpoint output } ||
-            AudioNetworkPicker.SelectedItem is not ComboBoxItem { Tag: RemoteControlNetworkInterface network }) return;
+            AudioNetworkPicker.SelectedItem is not ComboBoxItem { Tag: { } source } ||
+            source is not (AudioReceivePath.Usb or RemoteControlNetworkInterface)) return;
+        var path = source is AudioReceivePath.Usb ? AudioReceivePath.Usb : AudioReceivePath.Lan;
+        if (path == AudioReceivePath.Lan && _remoteControlWorkspace.HasIncomingMain) return;
         _audioChanging = true; _audioUiError = null; UpdateAudioStatus();
         try
         {
             var account = ReadCurrentDeviceAccount() ?? throw new InvalidOperationException("Sign in before receiving audio.");
             var epoch = ViewModel.AccountSession.ReadAudioAuthorization() ?? throw new InvalidOperationException("Current account authority is unavailable.");
             epoch.RequireCurrent(); _audioListenerEpoch = epoch;
-            await _audioReceiveHost.EnableAsync(output.EndpointId, CancellationToken.None);
-            try { await _remoteControlWorkspace.StartIncomingMainAsync(network, account, epoch, new NativePairingApproval(this), CancellationToken.None); }
+            try
+            {
+                await _audioReceiveHost.EnableAsync(output.EndpointId, CancellationToken.None, path);
+                epoch.RequireCurrent();
+                if (source is RemoteControlNetworkInterface network)
+                    await _remoteControlWorkspace.StartIncomingMainAsync(network, account, epoch, new NativePairingApproval(this), CancellationToken.None);
+                epoch.RequireCurrent();
+            }
             catch (Exception startFailure)
             {
                 try { await StopAudioInputsAsync(); }
@@ -218,7 +264,8 @@ public sealed partial class MainWindow
     }
     private async void OnAudioConnectionCopy(object sender, RoutedEventArgs args)
     {
-        if (_audioChanging || _hostShutdownInProgress) return;
+        if (_audioReceiveHost?.ReadSnapshot().Path != AudioReceivePath.Lan || _remoteControlWorkspace.HasFileMain ||
+            _audioChanging || _hostShutdownInProgress) return;
         _audioUiOperation = CopyAudioConnectionInfoAsync();
         await _audioUiOperation;
     }

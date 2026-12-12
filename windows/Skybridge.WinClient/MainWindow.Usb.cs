@@ -94,11 +94,7 @@ public sealed partial class MainWindow
 
     private void ShowUsbSession(LanProductControlSession session)
     {
-        var suite = session.NegotiatedSuite switch
-        {
-            0x0012 => "Q-Periapt", 0x0102 => "ML-KEM-768-FS", 0x0101 => "ML-KEM-768",
-            _ => throw new InvalidDataException("Missing verified USB suite.")
-        };
+        var suite = NativeUsbCable.SuiteLabel(session.NegotiatedSuite);
         var row = new Grid { ColumnSpacing = 10 };
         row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });

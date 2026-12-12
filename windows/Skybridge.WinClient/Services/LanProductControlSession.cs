@@ -185,10 +185,9 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         {
             requireCurrent();
             using var handshake = await new ProductHandshakeCore(crypto).StartInitiatorAsync(transport, expected, token).ConfigureAwait(false);
-            if (handshake.SuiteWireId != plan.SuiteWireId || handshake.SuiteWireId is not (WebRtcProductHandshakeCodec.SuiteXWingMldsa65 or
-                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 or
-                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure or WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound))
-                throw new InvalidDataException("USB requires a negotiated post-quantum suite.");
+            if (handshake.SuiteWireId != plan.SuiteWireId)
+                throw new InvalidDataException("USB negotiated a different suite from the approved plan.");
+            _ = NativeUsbCable.SuiteLabel(handshake.SuiteWireId);
             requireCurrent();
             identity.RequirePairedCablePeer(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
             var local = LanProductControlMessages.LocalIdentity(account, identity.PublicMaterial, null, DateTimeOffset.UtcNow);
