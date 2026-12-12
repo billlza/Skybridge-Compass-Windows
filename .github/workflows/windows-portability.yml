@@ -104,10 +104,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Remote lint failed' }
           cargo test --locked --all-features
           if ($LASTEXITCODE -ne 0) { throw 'Remote protocol contracts failed' }
-          $metadata = cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot locate OpenH264 build outputs' }
-          $objects = @(Get-ChildItem -LiteralPath (Join-Path $metadata.target_directory 'debug/build') -Recurse -File -Filter '*-dct.o' |
-            Where-Object { $_.FullName -match 'openh264-sys2-' -and $_.Length -gt 0 } |
+          $codec = @(cargo build --locked --lib --features ffi --message-format=json-render-diagnostics |
+            ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.reason -eq 'build-script-executed' -and $_.package_id -match '#openh264-sys2@' })
+          if ($LASTEXITCODE -ne 0 -or $codec.Count -ne 1) { throw 'Cannot identify the current OpenH264 build directory' }
+          $objects = @(Get-ChildItem -LiteralPath $codec[0].out_dir -File -Filter '*-dct.o' |
+            Where-Object { $_.Length -gt 0 } |
             Select-Object -ExpandProperty Name -Unique)
           if ($objects.Count -ne 3) { throw "Expected three distinct OpenH264 dct objects, got $($objects.Count)" }
           Write-Host "OpenH264 assembly members $($objects -join ', ')"
