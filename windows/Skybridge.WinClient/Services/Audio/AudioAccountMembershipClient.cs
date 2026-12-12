@@ -24,7 +24,7 @@ internal sealed class AudioAccountMembershipClient
         var local = AudioDeviceIdentity.From(identity.LocalDeviceId, identity.LocalProtocolIdentity);
         var client = new CurrentPathSignalServerClient(_http, new CurrentPathSignalServerClientOptions(
             bearerTokenProvider: _ => Task.FromResult(authentication.AccessToken),
-            tenantIdProvider: _ => Task.FromResult(authentication.TenantId), clientVersion: "1.0.2"));
+            tenantIdProvider: _ => Task.FromResult(authentication.TenantId), clientVersion: CurrentPathSignalServerClient.DefaultClientVersion));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_timeout);
         var started = _clock();

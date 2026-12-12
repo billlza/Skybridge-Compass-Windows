@@ -54,7 +54,7 @@ internal sealed class AccountDeviceRosterClient(HttpClient httpClient, IAccountD
     {
         var client = new CurrentPathSignalServerClient(httpClient, new CurrentPathSignalServerClientOptions(
             bearerTokenProvider: _ => Task.FromResult(auth.AccessToken), tenantIdProvider: _ => Task.FromResult(auth.TenantId),
-            clientVersion: "1.0.2"));
+            clientVersion: CurrentPathSignalServerClient.DefaultClientVersion));
         async Task<AccountDeviceRosterSnapshot> ListAsync()
         {
             // Each GET has its own observation interval. Publish its validated result before
@@ -116,7 +116,7 @@ internal sealed class AccountDeviceRosterClient(HttpClient httpClient, IAccountD
         AccountDeviceEntry target, CancellationToken cancellationToken)
     {
         var client = new CurrentPathSignalServerClient(httpClient, new CurrentPathSignalServerClientOptions(
-            bearerTokenProvider: _ => Task.FromResult(auth.AccessToken), tenantIdProvider: _ => Task.FromResult(auth.TenantId), clientVersion: "1.0.2"));
+            bearerTokenProvider: _ => Task.FromResult(auth.AccessToken), tenantIdProvider: _ => Task.FromResult(auth.TenantId), clientVersion: CurrentPathSignalServerClient.DefaultClientVersion));
         var observation = observer?.Begin(auth, binding);
         try
         {

@@ -115,7 +115,7 @@ internal static class AudioAccountMembershipTests
                 Require(request.Method == HttpMethod.Get && request.Content is null && uri.AbsolutePath == "/api/devices/list", "Audio performed a non-GET registry operation.");
                 Require(request.Headers.Authorization?.Parameter == Auth.AccessToken &&
                     request.Headers.GetValues("X-SkyBridge-Tenant-Id").Single() == Auth.TenantId &&
-                    request.Headers.GetValues("X-SkyBridge-Client-Version").Single() == "1.0.2" &&
+                    request.Headers.GetValues("X-SkyBridge-Client-Version").Single() == "0.1.0-beta.1" &&
                     request.Headers.GetValues("X-SkyBridge-Protocol-Version").Single() == "1", "GET lost its captured account or version.");
                 var query = uri.Query.TrimStart('?').Split('&').Select(part => part.Split('=', 2))
                     .ToDictionary(part => Uri.UnescapeDataString(part[0]), part => Uri.UnescapeDataString(part[1]));

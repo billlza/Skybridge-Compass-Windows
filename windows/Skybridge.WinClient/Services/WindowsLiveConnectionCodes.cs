@@ -86,12 +86,12 @@ internal sealed class WindowsLiveConnectionCodes(
                 local.ProtocolPublicKey, local.ProtocolPublicKeyFingerprint);
             var api = new CurrentPathSignalServerClient(_http, new CurrentPathSignalServerClientOptions(
                 bearerTokenProvider: _ => Task.FromResult(auth.AccessToken), tenantIdProvider: _ => Task.FromResult(auth.TenantId),
-                clientVersion: "1.0.2"));
+                clientVersion: CurrentPathSignalServerClient.DefaultClientVersion));
             async Task<CurrentPathAdmissionLease> AdmitAsync(CancellationToken ct)
             {
                 var challenge = await api.RequestAdmissionChallengeAsync(binding, ct).ConfigureAwait(false);
                 if (challenge.TenantId != auth.TenantId || challenge.UserId != auth.Subject || challenge.ExpiresAt <= DateTimeOffset.UtcNow ||
-                    challenge.ClientVersion != "1.0.2" || challenge.ProtocolVersion != CurrentPathSignalServerClient.DefaultProtocolVersion)
+                    challenge.ClientVersion != CurrentPathSignalServerClient.DefaultClientVersion || challenge.ProtocolVersion != CurrentPathSignalServerClient.DefaultProtocolVersion)
                     throw new InvalidDataException("The admission challenge does not belong to the current account and protocol.");
                 var signature = identity.SignConnectionCodeChallenge(challenge, binding);
                 return await api.CompleteAdmissionAsync(challenge, binding, signature, ct).ConfigureAwait(false);
@@ -112,7 +112,7 @@ internal sealed class WindowsLiveConnectionCodes(
             string room = lease?.SessionId ?? lookup!.SessionId;
             var wsPath = lease?.WsPath ?? lookup!.WsPath;
             CurrentPathWebSocketSignalingClient OpenSocket(string credential) => new(new CurrentPathWebSocketSignalingClientOptions(
-                origin, wsPath, room, credential, local.DeviceId, clientVersion: "1.0.2", connectTimeout: TimeSpan.FromSeconds(8)));
+                origin, wsPath, room, credential, local.DeviceId, clientVersion: CurrentPathSignalServerClient.DefaultClientVersion, connectTimeout: TimeSpan.FromSeconds(8)));
             // The single-use TURN admission is shorter than the user-visible invitation. Redeem it
             // while it is fresh even if the invited person has not yet entered the code.
             Enter("relay admission");

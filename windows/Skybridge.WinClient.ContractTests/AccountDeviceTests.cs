@@ -48,7 +48,7 @@ internal static class AccountDeviceTests
             Check(request.RequestUri?.Host == "api.nebula-technologies.net", "Canonical signaling host required");
             Check(request.Headers.Authorization?.Parameter == auth.AccessToken, "Exact bearer must authorize the request");
             Check(request.Headers.GetValues("X-SkyBridge-Tenant-Id").Single() == auth.Subject, "Tenant and bearer must be captured together");
-            Check(request.Headers.GetValues("X-SkyBridge-Client-Version").Single() == "1.0.2", "GET must carry client version");
+            Check(request.Headers.GetValues("X-SkyBridge-Client-Version").Single() == "0.1.0-beta.1", "GET must carry client version");
             Check(request.Headers.GetValues("X-SkyBridge-Protocol-Version").Single() == "1", "GET must carry protocol version");
             string path = request.RequestUri!.AbsolutePath; paths.Add(path);
             if (path.EndsWith("register"))

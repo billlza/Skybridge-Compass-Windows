@@ -382,7 +382,7 @@ public sealed partial class CurrentPathSignalServerClient
 
     public const string DefaultBaseUrl = "https://api.nebula-technologies.net";
     public const string DefaultClientApiKey = "skybridge-client-v1";
-    public const string DefaultClientVersion = "1.0.0";
+    public const string DefaultClientVersion = "0.1.0-beta.1";
     public const string DefaultProtocolVersion = "1";
 
     public const string AdmissionChallengePath = "/api/webrtc/admission/challenge";
