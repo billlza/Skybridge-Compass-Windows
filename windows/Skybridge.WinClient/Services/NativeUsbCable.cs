@@ -62,8 +62,14 @@ internal sealed class NativeUsbCable : IDisposable
     internal UsbSignedAdvertisement? ApplePeer { get; private set; }
     internal string EndpointDigest { get; private set; } = "";
 
-    internal static async Task<NativeUsbCable> AttachAsync(UsbCableSelection selected, string deviceId,
-        string expectedFingerprint, CancellationToken token)
+    internal static async Task<UsbSignedAdvertisement> InspectAppleAsync(UsbCableSelection selected, CancellationToken token)
+    {
+        if (selected.Android) throw new InvalidDataException("Apple discovery cannot switch accessory modes.");
+        using var cable = await InspectAsync(selected, token).ConfigureAwait(false);
+        return cable.ApplePeer ?? throw new InvalidDataException("No signed Apple USB advertisement.");
+    }
+
+    private static async Task<NativeUsbCable> InspectAsync(UsbCableSelection selected, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var cable = new NativeUsbCable();
@@ -72,6 +78,19 @@ internal sealed class NativeUsbCable : IDisposable
             var payload = JsonSerializer.SerializeToUtf8Bytes(selected, Json);
             var bytes = await cable.InvokeAsync(1, 0, payload, 4096, token).ConfigureAwait(false);
             cable.ApplePeer = JsonSerializer.Deserialize<UsbSignedAdvertisement>(bytes, Json);
+            token.ThrowIfCancellationRequested();
+            return cable;
+        }
+        catch { cable.Dispose(); throw; }
+    }
+
+    internal static async Task<NativeUsbCable> AttachAsync(UsbCableSelection selected, string deviceId,
+        string expectedFingerprint, CancellationToken token)
+    {
+        // The preview can be stale after the dialog. Always reopen and challenge.
+        var cable = await InspectAsync(selected, token).ConfigureAwait(false);
+        try
+        {
             RequireMatch(selected.Android, cable.ApplePeer, deviceId, expectedFingerprint);
             cable.EndpointDigest = Encoding.ASCII.GetString(await cable.InvokeAsync(3, 0,
                 Encoding.UTF8.GetBytes(deviceId), 64, token).ConfigureAwait(false));
@@ -82,12 +101,15 @@ internal sealed class NativeUsbCable : IDisposable
         catch { cable.Dispose(); throw; }
     }
 
+    internal static bool MatchesApple(UsbSignedAdvertisement apple, string id, string fingerprint) =>
+        apple.Algorithm == "ML-DSA-65" && apple.Fingerprint == fingerprint &&
+        RemoteControlHandshakeBinding.CanonicalDeviceId(apple.Device) == RemoteControlHandshakeBinding.CanonicalDeviceId(id);
+
     internal static void RequireMatch(bool android, UsbSignedAdvertisement? apple, string id, string fingerprint)
     {
         FileTransfer.ClassicFileTransferWire.ValidateHash(fingerprint);
         var canonical = RemoteControlHandshakeBinding.CanonicalDeviceId(id);
-        if (android ? apple is not null : apple is null || apple.Algorithm != "ML-DSA-65" ||
-            RemoteControlHandshakeBinding.CanonicalDeviceId(apple.Device) != canonical || apple.Fingerprint != fingerprint)
+        if (android ? apple is not null : apple is null || !MatchesApple(apple, canonical, fingerprint))
             throw new InvalidDataException("The cable identity does not match the paired device.");
     }
 

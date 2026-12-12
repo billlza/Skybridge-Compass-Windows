@@ -360,7 +360,9 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         {
             var identity = _remoteIdentity;
             var port = GeneralFilePort(identity);
-            if (!IsReady || port is null) return null;
+            // Android's current accessory listener admits MAIN only. An IP service
+            // port is not permission to open an inbound file stream on that mux.
+            if (!IsReady || port is null || _cable is { ApplePeer: null }) return null;
             return new(_fileRouteGeneration, _peer.PeerDeviceId, PeerHandshakeIdentity.Fingerprint,
                 port.Value, string.IsNullOrWhiteSpace(identity?.DeviceName) ? _peer.PeerDeviceId : identity.DeviceName,
                 HasFileCapability(identity, FileTransfer.ClassicFileTransferWire.ResumeCapability),

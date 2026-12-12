@@ -56,8 +56,9 @@ public sealed partial class MainWindow
         string T(string key) => RemoteControlText(key);
         if (_hostShutdownInProgress || _choosingDesktop is not null)
             throw new InvalidOperationException(T("ManualBusy"));
-        var epoch = ReadFileAccountOwner() ?? throw new InvalidOperationException(T("FileTransferLiveSignIn"));
-        epoch.RequireCurrent();
+        // The form can be inspected without a session. Only the same active
+        // account that opened it may authorize a connection.
+        var epoch = ReadFileAccountOwner();
         using var lifetime = new CancellationTokenSource();
         _choosingDesktop = lifetime;
         var secret = new PasswordBox { Header = T("ManualPassword"), MaxLength = 16384 };
@@ -75,6 +76,8 @@ public sealed partial class MainWindow
             var acknowledgement = new CheckBox();
             var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = .85 };
             var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
+            if (epoch is not { IsCurrent: true })
+                panel.Children.Add(new TextBlock { Text = T("ManualSignIn"), TextWrapping = TextWrapping.Wrap });
             var target = new Grid { ColumnSpacing = 10 };
             target.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
             target.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -107,7 +110,7 @@ public sealed partial class MainWindow
                 var plain = endpoint.Text.Trim().StartsWith("rtsp://", StringComparison.OrdinalIgnoreCase);
                 var acknowledgementRequired = p == AdvancedProtocol.Vnc || (camera && plain);
                 acknowledgement.Visibility = acknowledgementRequired ? Visibility.Visible : Visibility.Collapsed;
-                dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(endpoint.Text) &&
+                dialog.IsPrimaryButtonEnabled = epoch is { IsCurrent: true } && !string.IsNullOrWhiteSpace(endpoint.Text) &&
                     (camera
                         ? (plain || endpoint.Text.Trim().StartsWith("rtsps://", StringComparison.OrdinalIgnoreCase)) &&
                             (user.Text.Length == 0) == (secret.Password.Length == 0)
@@ -147,6 +150,7 @@ public sealed partial class MainWindow
             var result = await _dialogs.ShowAsync(() => new NativeWindowDialog(dialog), lifetime.Token);
             if (result != WindowDialogResult.Primary) return DesktopNotice(T("FileTransferLiveCancelled"));
             lifetime.Token.ThrowIfCancellationRequested();
+            if (epoch is null) throw new InvalidOperationException(T("ManualSignIn"));
             epoch.RequireCurrent();
             var protocol = Protocol();
             bool isCamera = protocol == AdvancedProtocol.Camera;

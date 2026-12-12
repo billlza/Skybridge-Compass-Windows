@@ -235,6 +235,63 @@ function Test-DiscoveryPanels($Window, $ClientProcess, $Folder) {
     [void](Assert-VisibleByAutomationId -Root $Window -AutomationId 'WorkspaceAction.DeviceDiscoveryScan.ManualConnect')
 }
 
+# Exercise the shipped manual picker through UIA. No host credentials or
+# product account are injected and the action never submits a connection.
+function Test-AdvancedConnectionForm($Window) {
+    Activate-TestWindow -Window $Window
+    Select-Feature -Window $Window -FeatureId 'RemoteDesktop' -AnchorAutomationId 'Skybridge.RemoteDesktop.PrimaryHeading'
+    $row = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.RemoteDesktop.SessionChoices' -TimeoutSeconds 8
+    $action = Wait-ForElementByAutomationId -Root $row -AutomationId 'WorkspaceAction.RemoteDesktop.AdvancedConnect' -TimeoutSeconds 8
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (!$action.Current.IsEnabled -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    Assert-True $action.Current.IsEnabled 'The native advanced picker needs no preselected SkyBridge peer.'
+    Invoke-OrClickElement -Element $action
+    $protocol = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Protocol' -TimeoutSeconds 10
+    $address = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Address'
+    $port = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Port'
+    $portValue = $port.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    Assert-True ($portValue.Current.Value -ceq '3389') 'RDP did not start with port 3389.'
+    foreach ($expected in '5900','22','camera') {
+        $protocol.SetFocus()
+        $focus = [System.Windows.Automation.AutomationElement]::FocusedElement
+        Assert-True ($focus.Current.ProcessId -eq $Window.Current.ProcessId -and $focus.Current.AutomationId -eq 'Skybridge.Advanced.Protocol') 'The connection protocol selector did not acquire focus.'
+        [System.Windows.Forms.SendKeys]::SendWait('{DOWN}')
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $port = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Port'
+            if ($expected -eq 'camera') {
+                $name = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Name'
+                $ready = $null -ne $name -and !$name.Current.IsOffscreen -and ($null -eq $port -or $port.Current.IsOffscreen)
+            } else {
+                $ready = $null -ne $port -and $port.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $expected
+            }
+            if (!$ready) { Start-Sleep -Milliseconds 80 }
+        } until ($ready -or [DateTime]::UtcNow -ge $deadline)
+        Assert-True $ready "Manual protocol did not switch to $expected."
+    }
+    $value = $address.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $value.SetValue('rtsp://192.168.1.20/live')
+    $consent = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Consent' -TimeoutSeconds 6
+    $toggle = $consent.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    Assert-True ($toggle.Current.ToggleState -eq 'Off') 'Plain RTSP consent was initially enabled.'
+    $toggle.Toggle()
+    Assert-True ($toggle.Current.ToggleState -eq 'On') 'Could not confirm the RTSP notice.'
+    $value.SetValue('rtsp://192.168.1.21/other')
+    Assert-True ($toggle.Current.ToggleState -eq 'Off') 'Consent persisted across camera endpoints.'
+    $address.SetFocus()
+    $focus = [System.Windows.Automation.AutomationElement]::FocusedElement
+    Assert-True ($focus.Current.ProcessId -eq $Window.Current.ProcessId) 'Cannot dismiss a foreign dialog.'
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $dialog = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Protocol'
+        if ($null -eq $dialog -or $dialog.Current.IsOffscreen) { break }
+        Start-Sleep -Milliseconds 80
+    } until ([DateTime]::UtcNow -ge $deadline)
+    Assert-True ($null -eq $dialog -or $dialog.Current.IsOffscreen) 'Remote connection form did not close.'
+    Write-Output 'Advanced connection form passed: RDP VNC SSH camera and per-endpoint consent.'
+}
+
 function Test-ConnectionCodeInput($Window) {
     $nav = Get-NavigationItemByFeatureId -Window $Window -FeatureId 'DeviceDiscovery'
     $nav.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -438,7 +495,10 @@ try {
             }
         }
     }
-    if (!$HistoryCounterexample) { Test-ConnectionCodeInput $window }
+    if (!$HistoryCounterexample) {
+        Test-ConnectionCodeInput $window
+        Test-AdvancedConnectionForm $window
+    }
 } finally {
     if ($null -ne $proc) {
         if (!$proc.HasExited) { [void]$proc.CloseMainWindow(); if (!$proc.WaitForExit(8000)) { $proc.Kill(); $proc.WaitForExit() } }

@@ -2171,4 +2171,5 @@
   <data name="ManualClose" xml:space="preserve"><value>Close</value></data>
   <data name="ManualFullScreen" xml:space="preserve"><value>Full screen</value></data>
   <data name="ManualWindow" xml:space="preserve"><value>Leave full screen</value></data>
+  <data name="ManualSignIn" xml:space="preserve"><value>Sign in before starting a remote session.</value></data>
 </root>

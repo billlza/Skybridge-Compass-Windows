@@ -30,13 +30,25 @@ public sealed partial class MainWindow
             var identity = await _remoteControlWorkspace.GetConnectionIdentityAsync(attempt.Token);
             var choices = identity.RememberedPeers().Where(p => p.LanFiles || p.RemoteControl).Select(p => new CableChoice(p)).ToArray();
             if (choices.Length == 0) throw new InvalidOperationException(RemoteControlText("UsbPairFirst"));
+            var android = row.DeviceTypeKey == "android";
+            var selected = new UsbCableSelection(location, ParseUsbNumber(row.VendorId), ParseUsbNumber(row.ProductId), android);
+            if (!android)
+            {
+                UsbConnectionStatus.Text = RemoteControlText("UsbVerifying");
+                UsbAbort.Visibility = Visibility.Visible;
+                var advertisement = await NativeUsbCable.InspectAppleAsync(selected, attempt.Token);
+                epoch.RequireCurrent();
+                UsbAbort.Visibility = Visibility.Collapsed;
+                UsbConnectionStatus.Text = "";
+                choices = choices.Where(item => NativeUsbCable.MatchesApple(advertisement, item.Peer.Id, item.Peer.Fingerprint)).ToArray();
+                if (choices.Length != 1) throw new InvalidDataException(RemoteControlText("UsbPairFirst"));
+            }
             var picker = new ComboBox
             {
                 DisplayMemberPath = nameof(CableChoice.Label), ItemsSource = choices, MinWidth = 320,
-                PlaceholderText = RemoteControlText("UsbPairedPeer"), SelectedIndex = choices.Length == 1 ? 0 : -1
+                PlaceholderText = RemoteControlText("UsbPairedPeer"), SelectedIndex = android ? -1 : 0, IsEnabled = android
             };
             AutomationProperties.SetAutomationId(picker, "Skybridge.Usb.Peer");
-            var android = row.DeviceTypeKey == "android";
             var panel = new StackPanel { Spacing = 12 };
             panel.Children.Add(new TextBlock { Text = row.Name, TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(picker);
@@ -58,7 +70,6 @@ public sealed partial class MainWindow
             if (!ViewModel.UsbDevices.Any(d => d.Instance == location && d.VendorId == row.VendorId && d.ProductId == row.ProductId &&
                 d.DeviceId == row.DeviceId && d.CanConnectUsb))
                 throw new InvalidDataException(RemoteControlText("UsbAttachmentChanged"));
-            var selected = new UsbCableSelection(location, ParseUsbNumber(row.VendorId), ParseUsbNumber(row.ProductId), android);
             UsbConnectionStatus.Text = RemoteControlText("UsbVerifying");
             UsbAbort.Visibility = Visibility.Visible;
             var session = await _fileTransferWorkspace.ConnectUsbAsync(selected, choice.Peer, epoch, attempt.Token);

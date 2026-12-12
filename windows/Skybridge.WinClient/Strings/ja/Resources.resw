@@ -2127,4 +2127,5 @@
   <data name="ManualClose" xml:space="preserve"><value>閉じる</value></data>
   <data name="ManualFullScreen" xml:space="preserve"><value>全画面</value></data>
   <data name="ManualWindow" xml:space="preserve"><value>全画面を終了</value></data>
+  <data name="ManualSignIn" xml:space="preserve"><value>接続するにはログインしてください。</value></data>
 </root>
