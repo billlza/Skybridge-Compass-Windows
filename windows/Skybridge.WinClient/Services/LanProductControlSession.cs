@@ -48,6 +48,14 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     private volatile bool _captureReceiverEnabled;
     private volatile bool _originalFileReceiverEnabled;
     private volatile bool _flacFileReceiverEnabled;
+    private volatile bool _fileProgressReporter;
+    internal bool CanReportFileOutputProgress => _fileProgressReporter && _originalFileReceiverEnabled &&
+        IsReady && (!IsUsb || SupportsUsbAudioReturn) &&
+        Volatile.Read(ref _remoteIdentity)?.Capabilities?.Contains(
+            Audio.AudioStreamingWire.FileOutputProgressReceiveCapability, StringComparer.Ordinal) == true;
+
+    internal bool StartFileOutput(Audio.ILanAudioStreamInbox inbox, long frames) =>
+        _audio.StartFileOutput(inbox, frames);
     internal const string CaptureReceiveCapability = "audio_capture_receive_v1";
     internal const string UsbFileSendCapability = "audio_file_usb_return_send_v1";
     internal const string UsbFileReceiveCapability = "audio_file_usb_return_receive_v1";
@@ -263,7 +271,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         SetAudioReceiverCapabilitiesAsync(capture, originalFile ? Audio.AudioOriginalFileReceiveSupport.Wave :
             Audio.AudioOriginalFileReceiveSupport.Unavailable, cancellationToken);
 
-    internal async Task SetAudioReceiverCapabilitiesAsync(bool capture, Audio.AudioOriginalFileReceiveSupport fileSupport, CancellationToken cancellationToken)
+    internal async Task SetAudioReceiverCapabilitiesAsync(bool capture, Audio.AudioOriginalFileReceiveSupport fileSupport,
+        CancellationToken cancellationToken, bool reportFileOutputProgress = false)
     {
         if (!Enum.IsDefined(fileSupport)) throw new ArgumentOutOfRangeException(nameof(fileSupport));
         bool originalFile = fileSupport != Audio.AudioOriginalFileReceiveSupport.Unavailable;
@@ -273,6 +282,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                 throw new InvalidOperationException("Original-file reception requires its authenticated return path.");
             _audio.SetConsumerAdvertisement(capture || originalFile, systemPcm: capture, usbFileReturn: originalFile && IsUsb);
             _captureReceiverEnabled = capture; _originalFileReceiverEnabled = originalFile;
+            _fileProgressReporter = originalFile && reportFileOutputProgress;
+            if (!_fileProgressReporter) _audio.WithdrawFileProgress();
             _flacFileReceiverEnabled = fileSupport == Audio.AudioOriginalFileReceiveSupport.WaveAndFlac;
         }
         // A retired session has no peer to notify; disabling is still immediate.
@@ -303,9 +314,11 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         bool files = _originalFileReceiverEnabled && (!IsUsb || SupportsUsbAudioReturn);
         return (_localIdentity.Capabilities ?? [])
             .Where(value => value is not (CaptureReceiveCapability or Audio.AudioStreamingWire.SystemPcmReceiveCapability
-                or OriginalFileReceiveCapability or FlacFileReceiveCapability or UsbFileReceiveCapability))
+                or OriginalFileReceiveCapability or FlacFileReceiveCapability or UsbFileReceiveCapability
+                or Audio.AudioStreamingWire.FileOutputProgressReportCapability or Audio.AudioStreamingWire.FileOutputProgressReceiveCapability))
             .Concat(_captureReceiverEnabled ? [CaptureReceiveCapability, Audio.AudioStreamingWire.SystemPcmReceiveCapability] : Array.Empty<string>())
             .Concat(files ? [OriginalFileReceiveCapability] : Array.Empty<string>())
+            .Concat(files && _fileProgressReporter ? [Audio.AudioStreamingWire.FileOutputProgressReportCapability] : Array.Empty<string>())
             .Concat(files && _flacFileReceiverEnabled ? [FlacFileReceiveCapability] : Array.Empty<string>())
             // iOS admits a USB return only with receiver approval as well
             // as the dedicated return role. No general service is published.
@@ -366,7 +379,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(requireEffectAuthorization);
         ArgumentNullException.ThrowIfNull(message);
         if (message.Body is not (Audio.AudioStreamingBody.Accept or Audio.AudioStreamingBody.Credit or
-            Audio.AudioStreamingBody.ContentVerified or Audio.AudioStreamingBody.OutputReady or Audio.AudioStreamingBody.SystemOutputReady or Audio.AudioStreamingBody.PlaybackComplete))
+            Audio.AudioStreamingBody.ContentVerified or Audio.AudioStreamingBody.OutputReady or Audio.AudioStreamingBody.SystemOutputReady or
+            Audio.AudioStreamingBody.PlaybackComplete or Audio.AudioStreamingBody.FileOutputProgress))
             throw new InvalidDataException("This interface accepts only authorized audio receiver replies.");
         return SendAudioAsync(inbox, message, requireEffectAuthorization, cancellationToken);
     }
@@ -395,6 +409,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                     return send.Admit<ReadOnlyMemory<byte>>(() =>
                     {
                         requireEffectAuthorization?.Invoke();
+                        if (message.Body is Audio.AudioStreamingBody.FileOutputProgress && !CanReportFileOutputProgress)
+                            throw new InvalidOperationException("The peer no longer receives file output progress.");
                         _audio.AdmitReply(inbox, message.Body);
                         return ProductControlTrafficPadding.Wrap(
                             WebRtcControlChannelCodec.EncryptAppleLegacyAppPayload(plaintext, _appKeys));
@@ -570,7 +586,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             {
                 if (Audio.AudioStreamingLanEnvelope.DecodeIfPresent(plaintext) is { } audio)
                 {
-                    switch (_audio.Receive(audio))
+                    switch (_audio.Receive(audio, CanReportFileOutputProgress))
                     {
                         case Audio.LanAudioReceiveDisposition.DeclinedOffer:
                             await DeclineUnattendedAudioOfferAsync(audio.StreamId).ConfigureAwait(false);
@@ -605,6 +621,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                                 _fileRouteLifetime = new();
                             }
                             Volatile.Write(ref _remoteIdentity, identity);
+                            if (!CanReportFileOutputProgress) _audio.WithdrawFileProgress();
                             if (IsUsb && _originalFileReceiverEnabled && !SupportsUsbAudioReturn)
                             {
                                 _originalFileReceiverEnabled = false;

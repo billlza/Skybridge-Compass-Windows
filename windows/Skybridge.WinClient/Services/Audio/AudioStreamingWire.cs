@@ -74,6 +74,7 @@ internal abstract record AudioStreamingBody
     internal sealed record ContentVerified(long TotalBytes, byte[] Sha256) : AudioStreamingBody;
     internal sealed record OutputReady(AudioStreamingPcmFormat Format) : AudioStreamingBody;
     internal sealed record SystemOutputReady(AudioStreamingPcmFormat Format) : AudioStreamingBody;
+    internal sealed record FileOutputProgress(long SourceFrames) : AudioStreamingBody;
     internal sealed record PlaybackComplete(long SourceFrames, uint TrailingPaddingFrames) : AudioStreamingBody;
     internal sealed record Stop(AudioStreamingStopReason Reason) : AudioStreamingBody;
     internal sealed record OpusOffer(AudioStreamingOpusSource Source, AudioStreamingOpusFormat Format) : AudioStreamingBody;
@@ -92,6 +93,8 @@ internal static class AudioStreamingWire
     public const int MaximumPcmDataBytes = MaximumMessageBytes - 28 - 8;
     public const uint MaximumReceiveWindowBytes = 1048576;
     public const long MaximumFileBytes = 16L * 1024 * 1024 * 1024;
+    public const string FileOutputProgressReportCapability = "audio_file_output_progress_report_v1";
+    public const string FileOutputProgressReceiveCapability = "audio_file_output_progress_receive_v1";
     public const string FileReceiveCapability = "audio_file_receive_v1";
     public const string SystemPcmReceiveCapability = "audio_system_pcm_receive_v1";
     public const string CaptureReceiveCapability = "audio_capture_receive_v1";
@@ -114,6 +117,7 @@ internal static class AudioStreamingWire
             AudioStreamingBody.OpusOffer => (11, 16), AudioStreamingBody.OpusConfiguration => (12, 4),
             AudioStreamingBody.OpusData data => (13, 8 + data.Bytes.Length), AudioStreamingBody.OpusEnd => (14, 56),
             AudioStreamingBody.OpusOutputReady => (15, 0), AudioStreamingBody.UsbFileRoute => (17, 4),
+            AudioStreamingBody.FileOutputProgress => (19, 8),
             AudioStreamingBody.SystemCaptureOffer => (20, 16), AudioStreamingBody.SystemOutputReady => (21, 16),
             _ => throw new InvalidDataException("Unknown audio message.")
         };
@@ -133,6 +137,7 @@ internal static class AudioStreamingWire
             case AudioStreamingBody.ContentVerified m: writer.Counter(m.TotalBytes); writer.Bytes(m.Sha256); break;
             case AudioStreamingBody.OutputReady m: writer.Format(m.Format); break;
             case AudioStreamingBody.SystemOutputReady m: writer.Format(m.Format); break;
+            case AudioStreamingBody.FileOutputProgress m: writer.Counter(m.SourceFrames); break;
             case AudioStreamingBody.PlaybackComplete m: writer.Counter(m.SourceFrames); writer.U32(m.TrailingPaddingFrames); break;
             case AudioStreamingBody.Stop m: writer.U16((ushort)m.Reason); writer.U16(0); break;
             case AudioStreamingBody.OpusOffer m:
@@ -194,6 +199,7 @@ internal static class AudioStreamingWire
                 body = new AudioStreamingBody.UsbFileRoute(reader.U16());
                 if (reader.U16() != 0) throw new InvalidDataException("Nonzero USB file route reserved bits.");
                 break;
+            case 19: body = new AudioStreamingBody.FileOutputProgress(reader.Counter()); break;
             case 20: body = new AudioStreamingBody.SystemCaptureOffer(reader.Format()); break;
             case 21: body = new AudioStreamingBody.SystemOutputReady(reader.Format()); break;
             default: throw new InvalidDataException("Unknown audio opcode.");
@@ -230,6 +236,7 @@ internal static class AudioStreamingWire
             case AudioStreamingBody.Credit m: Counter(m.RetiredBytes); break;
             case AudioStreamingBody.End m: Counter(m.TotalBytes); Hash(m.Sha256); break;
             case AudioStreamingBody.ContentVerified m: Counter(m.TotalBytes); Hash(m.Sha256); break;
+            case AudioStreamingBody.FileOutputProgress m: Counter(m.SourceFrames); break;
             case AudioStreamingBody.PlaybackComplete m:
                 if (m.SourceFrames < 0 || m.SourceFrames > long.MaxValue - m.TrailingPaddingFrames)
                     throw new InvalidDataException("Invalid audio completion extent.");

@@ -172,7 +172,6 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
             }
             if (_read is { } read) Try(() => read.GetAwaiter().GetResult(), expectedCancellation: true);
             if (_fileInspection is { } inspection) Try(() => inspection.GetAwaiter().GetResult(), expectedCancellation: true);
-            if (_writer is { } writer) Try(() => writer.DisposeAsync().AsTask().GetAwaiter().GetResult());
             if (_flow is { } flow) Try(flow.Dispose);
             ClearPreroll();
             if (_output is { } output)
@@ -183,6 +182,9 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
             bool uncertainOpen = Contains<ExactPcmOpenCleanupException>(primary) || cleanup.Any(Contains<ExactPcmOpenCleanupException>);
             Volatile.Write(ref _nativeReleaseConfirmed, !uncertainOpen && (_output is null || _output.CleanupFailure is null));
             if (_fileTicket is { } ticket) Try(() => ticket.CloseAsync().GetAwaiter().GetResult());
+            // An admitted write may be blocked on the shared carrier. Close
+            // native output and private storage first, then settle it before Stop.
+            if (_writer is { } writer) Try(() => writer.DisposeAsync().AsTask().GetAwaiter().GetResult());
             if (primary is not null && _inbox is { } inbox && !_peerEnded)
                 Try(() => _session.SendAudioStopAsync(inbox, reason, CancellationToken.None).GetAwaiter().GetResult());
             if (_renewalRun is { } monitoring) Try(() => monitoring.GetAwaiter().GetResult());
@@ -343,7 +345,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         RequireEffect(); RejectPrematureInput();
         _fileTicket = (_originalFiles ?? throw new InvalidOperationException("No file receiver is installed.")).Register(
             new AudioOriginalFileAdmission(_session, _inbox!, _permission!, _endpoint!));
-        _writer = new(_session, _inbox!, _permission!, Token, RequireControlDeadline);
+        _writer = new(_session, _inbox!, _permission!, Token, RequireControlDeadline, _time);
         AwaitAdmissionControl(_writer.Queue(new AudioStreamingBody.Accept(0)));
         Volatile.Write(ref _admissionPending, 0);
         PhaseIs(AudioCaptureReceivePhase.ReceivingFile);
@@ -389,18 +391,40 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         Volatile.Write(ref _nativeReleaseConfirmed, false);
         _output = ExactPcmOutput.Open(_openDevice(_endpoint!), exact, Math.Max(1, requested), _time);
         RequireFileEffect(); Deadline(preparing, TimeSpan.FromSeconds(10));
-        _writer.Queue(new AudioStreamingBody.OutputReady(format)).GetAwaiter().GetResult();
+        AwaitFileControl(_writer.Queue(new AudioStreamingBody.OutputReady(format)));
         PhaseIs(AudioCaptureReceivePhase.Buffering);
-        var rendered = prepared.Play(_output, RequireFileEffect, Token, _time,
-            () => PhaseIs(AudioCaptureReceivePhase.Playing));
+        bool report = false;
+        ExactPcmPlaybackReceipt rendered;
+        try
+        {
+            rendered = prepared.Play(_output, RequireFileEffect, Token, _time,
+                () =>
+                {
+                    PhaseIs(AudioCaptureReceivePhase.Playing);
+                    report = _writer.StartFileOutput(prepared.FrameCount);
+                },
+                frames => { if (report) _writer.ObserveFileOutputProgress(frames); });
+        }
+        finally { _writer.FinishFileOutput(); }
         RequireFileEffect(); PhaseIs(AudioCaptureReceivePhase.Finishing);
         if (rendered.SourceFrames != (ulong)prepared.FrameCount)
             throw new StreamFailure(AudioStreamingStopReason.OutputLost, "File output extent differs from its declared source.");
         _fileTicket.CloseAsync().GetAwaiter().GetResult(); RequireFileEffect();
         if (!FileReleaseConfirmed) throw new IOException("Private file release is unconfirmed.");
-        _writer.Queue(new AudioStreamingBody.PlaybackComplete(prepared.FrameCount, 0)).GetAwaiter().GetResult();
+        AwaitFileControl(_writer.Queue(new AudioStreamingBody.PlaybackComplete(prepared.FrameCount, 0)));
         _writer.DrainAsync().GetAwaiter().GetResult();
         return new AudioPlaybackReceiveReceipt.OriginalFile(_inbox!.StreamId, format, source.Length, source.Sha256Hex, rendered);
+    }
+    private void AwaitFileControl(Task delivery)
+    {
+        // Keep the existing single reader live while a shared MAIN writer is busy.
+        // Peer Stop and finite authorization must also apply to pre-playback replies.
+        while (!delivery.IsCompleted)
+        {
+            RequireFileEffect();
+            Task.WhenAny(delivery, _read!, Task.Delay(TimeSpan.FromMilliseconds(25), Token)).GetAwaiter().GetResult();
+        }
+        delivery.GetAwaiter().GetResult(); RequireFileEffect();
     }
     private void RequireFileEffect()
     {

@@ -11,7 +11,10 @@ internal static class AudioOriginalFileReceiveSessionTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("file product reports actual native progress only to a negotiated consumer", NativeProgress),
+        ("file product processes peer Stop while exact-output reply waits for MAIN", StopBeforeReadyDelivery),
         ("USB audio revocation while waiting for the port stops before the first open", UsbRevokeBeforeRoute),
+        ("USB WAVE reports the negotiated source frames without a network listener", UsbProgress),
         ("USB original WAVE waits for authenticated approval and receipt without a LAN listener", UsbReturn),
         ("USB audio grant cannot be claimed on a network listener", UsbGrantIsolation),
         ("USB audio requires exact Apple identity, sender role and authenticated approval", UsbRole),
@@ -76,19 +79,36 @@ internal static class AudioOriginalFileReceiveSessionTests
             f.Key = ClassicFileTransferWire.DeriveTransferKey(f.Main.Lan.Keys, f.TransferId.ToString("D"));
             return f;
         }
-        internal async Task Offer(bool accepted = true)
+        internal async Task Offer(bool accepted = true, bool? peerProgress = null)
         {
             Main.Run = Main.Receiver.RunAsync(Main.Caller.Token);
             await Main.Receiver.ReadyForOffer.WaitAsync(Main.Lan.Token);
+            if (!Main.Lan.Session.IsUsb && peerProgress is { } receivingRole)
+            {
+                await Main.Lan.Session.SetAudioReceiverCapabilitiesAsync(true, AudioOriginalFileReceiveSupport.Wave,
+                    Main.Lan.Token, reportFileOutputProgress: true);
+                var identity = LanProductControlMessages.Payload<LanProductIdentity>(await Main.Lan.Read());
+                Require(identity.Capabilities?.Contains(AudioStreamingWire.FileOutputProgressReportCapability) == true,
+                    "Installed reporter did not publish its actual role.");
+                await Main.Lan.PublishPeerFileOutputProgress(receivingRole); await Main.Lan.Barrier();
+            }
             if (Main.Lan.Session.IsUsb)
             {
                 var support = Registry.ReceiveSupportFor(Main.Lan.Session);
-                await Main.Lan.Session.SetAudioReceiverCapabilitiesAsync(true, support, Main.Lan.Token);
+                await Main.Lan.Session.SetAudioReceiverCapabilitiesAsync(true, support, Main.Lan.Token,
+                    reportFileOutputProgress: true);
                 var message = LanProductControlMessages.Payload<LanProductIdentity>(await Main.Lan.Read());
                 Require(message.FileTransferPort is null && message.Capabilities is { } caps &&
+                    caps.Contains(AudioStreamingWire.FileOutputProgressReportCapability) &&
                     caps.Contains("audio_file_usb_return_receive_v1") && caps.Contains("audio_file_receive_v1") &&
                     caps.Count(c => c == "classic_approval_v1") == 1 && !caps.Contains("file_transfer") &&
                     !caps.Contains("classic_resume"), "Incorrect USB session-only advertisement.");
+                if (peerProgress == true)
+                {
+                    await Main.Lan.Send(LanControlMessageKind.Identity, LanProductControlSessionTests.Fixture.FileSender(
+                        "audio_file_usb_return_send_v1", "classic_approval_v1", AudioStreamingWire.FileOutputProgressReceiveCapability));
+                    await Main.Lan.Barrier();
+                }
             }
             await Main.Lan.SendAudio(new(Main.StreamId, new AudioStreamingBody.FileOffer(TransferId, Bytes.Length, SHA256.HashData(Bytes))));
             if (accepted)
@@ -139,9 +159,19 @@ internal static class AudioOriginalFileReceiveSessionTests
             Require((await Main.Read()).Body is AudioStreamingBody.OutputReady output && output.Format == Format,
                 "OutputReady did not preserve the source declaration.");
         }
-        internal async Task CompletePlayback()
+        internal async Task CompletePlayback(bool expectProgress = false)
         {
-            Require((await Main.Read()).Body is AudioStreamingBody.PlaybackComplete p &&
+            long previous = 0;
+            var message = await Main.Read();
+            while (message.Body is AudioStreamingBody.FileOutputProgress step)
+            {
+                Require(expectProgress && message.StreamId == Main.StreamId && step.SourceFrames > previous &&
+                    step.SourceFrames <= (Bytes.Length - 68) / 8, "File progress was unnegotiated, unbound, regressed or exceeded source extent.");
+                previous = step.SourceFrames;
+                message = await Main.Read();
+            }
+            Require((previous > 0) == expectProgress, "Peer role did not govern native progress delivery.");
+            Require(message.Body is AudioStreamingBody.PlaybackComplete p &&
                 p.SourceFrames == (Bytes.Length - 68) / 8 && p.TrailingPaddingFrames == 0,
                 "File mode emitted capture controls or incorrect playback completion.");
             var result = await Main.Run!.WaitAsync(Main.Lan.Token);
@@ -190,15 +220,16 @@ internal static class AudioOriginalFileReceiveSessionTests
         public void Dispose() => _server.Dispose();
     }
 
+    private static async Task UsbProgress() => await UsbRoundTrip(false, progress: true);
     private static async Task UsbReturn() => await UsbRoundTrip(false);
     private static async Task UsbGrantIsolation() => await UsbRoundTrip(true);
-    private static async Task UsbRoundTrip(bool network)
+    private static async Task UsbRoundTrip(bool network, bool progress = false)
     {
         using var link = new ReturnLink();
         await using var f = await Fixture.Create(link, withListener: network);
         f.Main.Native.AllowRetirement = true;
         f.Bytes = Wave(Pcm(25001));
-        await f.Offer();
+        await f.Offer(peerProgress: progress);
         Require(link.Opened == 0 && f.Listener.IsListening == network, "Premature return socket or changed LAN listener.");
         if (network)
         {
@@ -219,7 +250,7 @@ internal static class AudioOriginalFileReceiveSessionTests
         await f.SendContentAsync(wire, metadata);
         Require(await wire.ReadAsync(new byte[1], f.Main.Lan.Token) == 0 && link.Opened == 1, "Return stream did not close exactly once.");
         await f.Ready();
-        await f.CompletePlayback();
+        await f.CompletePlayback(progress);
     }
     private static async Task UsbRole()
     {
@@ -333,6 +364,48 @@ internal static class AudioOriginalFileReceiveSessionTests
         }
         await f.Ready();
         await f.CompletePlayback();
+    }
+    private static async Task NativeProgress()
+    {
+        foreach (bool receivingRole in new[] { false, true })
+        {
+            await using var f = await Fixture.Create();
+            f.Bytes = Wave(Pcm(25001)); f.Main.Native.AllowRetirement = true;
+            await f.Offer(peerProgress: receivingRole);
+            await f.Transfer(); await f.Ready();
+            await f.CompletePlayback(receivingRole);
+        }
+    }
+    private static async Task StopBeforeReadyDelivery()
+    {
+        await using var f = await Fixture.Create(); f.Main.Native.BlockPrepare = true;
+        await f.Offer();
+        await using var held = f.Main.Lan.HoldWriter(); await held.Entered.WaitAsync(f.Main.Lan.Token);
+        TimeoutException? releaseTimeout = null;
+        try
+        {
+            await f.Transfer(); await f.Main.Native.PrepareEntered.Task.WaitAsync(f.Main.Lan.Token);
+            f.Main.Native.PrepareRelease.Set();
+            // Observe the existing writer's admission state, without introducing a
+            // production test hook or assuming a delay means the frame was queued.
+            var writerField = typeof(AudioCaptureReceiveSession).GetField("_writer",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("Receiver control owner is unavailable to the test.");
+            await Until(() => writerField.GetValue(f.Main.Receiver) is AudioReceiverControlWriter writer && writer.PendingCount.Sending,
+                f.Main.Lan.Token);
+            await f.Main.Lan.SendAudio(new(f.Main.StreamId, new AudioStreamingBody.Stop(AudioStreamingStopReason.UserStopped)));
+            try { await f.Main.Native.DisposeEntered.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (TimeoutException error) { releaseTimeout = error; }
+            Require(!f.Main.Device.WrongThread, "Stop moved native cleanup off its owner.");
+        }
+        finally { f.Main.Native.PrepareRelease.Set(); held.Release(); await held.Completion; }
+        await f.Main.Lan.ReadWriterBarrier();
+        await f.Main.Failure(); f.Released(); f.Main.NativeReleased();
+        // Assert after observing the expected stream failure so fixture disposal
+        // cannot obscure the original timing failure with an unobserved Stop.
+        if (releaseTimeout is not null)
+            throw new InvalidOperationException("Native output remained owned while OutputReady waited for MAIN after peer Stop.", releaseTimeout);
+        await f.Main.Lan.Barrier();
     }
     private static async Task Complete()
     {

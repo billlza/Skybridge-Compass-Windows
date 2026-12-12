@@ -6,6 +6,7 @@ internal static class AudioStreamingWireTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        Case("original-file progress uses opcode 19 and the signed source-frame domain", FileOutputProgress),
         Case("Apple USB audio return route uses one nonzero big-endian port and empty reserved bits", UsbFileRoute),
         Case("audio wire matches 31 shared vectors in bytes and typed semantics", GoldenVectors),
         Case("Mac system PCM offer and readiness retain their distinct wire opcodes", SystemPcm),
@@ -94,6 +95,27 @@ internal static class AudioStreamingWireTests
             var extra = raw.Append((byte)0).ToArray();
             Reject(() => AudioStreamingWire.Decode(extra));
         }
+    }
+
+    private static void FileOutputProgress()
+    {
+        var raw = Convert.FromHexString("534241550113000000112233445566778899aabbccddeeff000000080102030405060708");
+        var parsed = AudioStreamingWire.Decode(raw);
+        Equal(StreamId, parsed.StreamId);
+        Equal(new AudioStreamingBody.FileOutputProgress(0x0102030405060708), parsed.Body);
+        foreach (var count in new long[] { 0, long.MaxValue })
+        {
+            var body = new AudioStreamingBody.FileOutputProgress(count);
+            Equal(body, AudioStreamingWire.Decode(AudioStreamingWire.Encode(new(StreamId, body))).Body);
+        }
+        Reject(() => AudioStreamingWire.Encode(new(StreamId, new AudioStreamingBody.FileOutputProgress(-1))));
+        Bytes(raw, AudioStreamingWire.Encode(parsed));
+        for (int n = 0; n < raw.Length; n++) Reject(() => AudioStreamingWire.Decode(raw.AsSpan(0, n)));
+        Reject(() => AudioStreamingWire.Decode([..raw, 0]));
+        foreach (var b in new byte[] { 7, 9 })
+            Reject(() => AudioStreamingWire.Decode([..raw.AsSpan(0, 27), b, ..new byte[b]]));
+        raw[28] = 0x80;
+        Reject(() => AudioStreamingWire.Decode(raw));
     }
 
     private static void UsbFileRoute()

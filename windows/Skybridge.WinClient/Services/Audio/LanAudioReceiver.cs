@@ -97,7 +97,7 @@ internal sealed class LanAudioReceiver : IDisposable
     }
 
     // Called by the unique MAIN reader after full wire validation. Never waits for consumer capacity.
-    internal LanAudioReceiveDisposition Receive(AudioStreamingMessage message)
+    internal LanAudioReceiveDisposition Receive(AudioStreamingMessage message, bool reportFileProgress = false)
     {
         lock (_gate)
         {
@@ -121,6 +121,7 @@ internal sealed class LanAudioReceiver : IDisposable
                 }
                 var waiting = _waiting;
                 var inbox = new StreamInbox(this, message.StreamId, waiting.Binding, AudioPlaybackSource.FromOffer(message));
+                inbox.FileProgress = reportFileProgress && inbox.Source is AudioPlaybackSource.OriginalFile;
                 inbox.UsbReturn = _usbFileReturn && inbox.Source is AudioPlaybackSource.OriginalFile;
                 inbox.Enqueue(message); // First offer is visible before the inbox is published.
                 _active = inbox;
@@ -210,6 +211,27 @@ internal sealed class LanAudioReceiver : IDisposable
         }
     }
 
+    // Capture both roles on the exact offer. A later advertisement may
+    // withdraw the observer, but cannot opt an old stream into a new protocol.
+    internal void WithdrawFileProgress()
+    {
+        lock (_gate) { if (_active is { } active) active.FileProgress = false; }
+    }
+
+    internal bool StartFileOutput(ILanAudioStreamInbox handle, long frames)
+    {
+        lock (_gate)
+        {
+            if (handle is not StreamInbox inbox || !ReferenceEquals(inbox.Owner, this) ||
+                inbox.Source is not AudioPlaybackSource.OriginalFile || !inbox.FileReady ||
+                inbox.FileFrames.HasValue || inbox.FileComplete || frames <= 0)
+                throw new InvalidOperationException("The file output is not ready for native start.");
+            RequireCurrent(inbox);
+            inbox.FileFrames = frames;
+            return inbox.FileProgress;
+        }
+    }
+
     // Called inside the admitted, authenticated send. The peer can fill its
     // first window before the transport reports write completion.
     internal void AdmitReply(ILanAudioStreamInbox handle, AudioStreamingBody body)
@@ -221,16 +243,31 @@ internal sealed class LanAudioReceiver : IDisposable
             RequireSend(pending);
             if (inbox.Source is not AudioPlaybackSource.CapturedPcm pcm)
             {
-                if (body is AudioStreamingBody.SystemOutputReady)
-                    throw new InvalidDataException("File playback cannot accept system capture.");
-                if (body is AudioStreamingBody.Accept file)
+                switch (body)
                 {
-                    if (file.ReceiveWindowBytes != 0 || inbox.FileAccepted || inbox.Messages.Count != 0)
-                        throw new InvalidDataException("Unexpected original-file window or duplicate approval.");
-                    inbox.FileAccepted = true;
+                    case AudioStreamingBody.Accept { ReceiveWindowBytes: 0 } when !inbox.FileAccepted && inbox.Messages.Count == 0:
+                        inbox.FileAccepted = true;
+                        break;
+                    case AudioStreamingBody.OutputReady when inbox.FileAccepted && !inbox.FileReady && (!inbox.UsbReturn || inbox.UsbClaimed):
+                        inbox.FileReady = true;
+                        break;
+                    case AudioStreamingBody.FileOutputProgress progress when inbox.FileProgress && inbox.FileReady &&
+                        !inbox.FileComplete && progress.SourceFrames > inbox.LastFileProgress && progress.SourceFrames <= inbox.FileFrames:
+                        inbox.LastFileProgress = progress.SourceFrames;
+                        break;
+                    case AudioStreamingBody.PlaybackComplete { TrailingPaddingFrames: 0 } done when inbox.FileReady &&
+                        !inbox.FileComplete && done.SourceFrames == (inbox.FileFrames ?? 0):
+                        inbox.FileComplete = true;
+                        break;
+                    case AudioStreamingBody.Stop:
+                        break;
+                    default:
+                        throw new InvalidDataException("Unexpected original-file control, phase or frame count.");
                 }
                 return;
             }
+            if (body is AudioStreamingBody.FileOutputProgress)
+                throw new InvalidDataException("Capture cannot issue file progress.");
             if (body is AudioStreamingBody.OutputReady or AudioStreamingBody.SystemOutputReady)
             {
                 if (body != pcm.Ready() || (pcm.Mode == AudioPcmMode.SystemMixer && (inbox.SystemWindow == 0 || inbox.SystemReady)))
@@ -408,7 +445,9 @@ internal sealed class LanAudioReceiver : IDisposable
         internal readonly Queue<AudioStreamingMessage> Messages = new(MessageCapacity);
         internal int SystemWindow;
         internal bool SystemReady;
-        internal bool UsbReturn, FileAccepted, UsbClaimed;
+        internal bool UsbReturn, FileAccepted, UsbClaimed, FileReady, FileProgress, FileComplete;
+        internal long? FileFrames;
+        internal long LastFileProgress;
         internal ushort UsbPort;
         private int _queuedBytes, _queuedControls;
         internal bool CanQueue(AudioStreamingBody body)

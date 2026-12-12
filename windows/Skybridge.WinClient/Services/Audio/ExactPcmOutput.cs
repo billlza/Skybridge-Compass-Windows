@@ -289,7 +289,7 @@ internal sealed class ExactPcmOutput : IDisposable
     // Higher layers must retain any already detected underrun as failure. This only
     // settles the tail, and returns after Stop and resource cleanup actually succeed.
     public ExactPcmPlaybackReceipt CompleteAfterDeviceTail(TimeSpan timeout,
-        CancellationToken cancellationToken, Action requireEffectAuthorization)
+        CancellationToken cancellationToken, Action requireEffectAuthorization, Action<long>? onOutputProgress = null)
     {
         RequireOpenThread(); ArgumentNullException.ThrowIfNull(requireEffectAuthorization);
         try
@@ -306,6 +306,7 @@ internal sealed class ExactPcmOutput : IDisposable
                 CheckDeadline(started, timeout, cancellationToken); requireEffectAuthorization();
                 var progress = ReadProgress();
                 CheckDeadline(started, timeout, cancellationToken); requireEffectAuthorization();
+                if (_startAttempted) onOutputProgress?.Invoke(checked((long)progress.RetiredSourceFrames));
                 if (progress.QueuedFrames == 0)
                 {
                     if (SubmittedFrames == 0) break; // No Start, time or audible-output claim for an empty source.

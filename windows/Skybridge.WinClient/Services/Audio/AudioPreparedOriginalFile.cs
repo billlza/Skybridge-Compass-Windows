@@ -12,7 +12,7 @@ internal abstract class AudioPreparedOriginalFile
     internal long FrameCount { get; }
     private AudioPreparedOriginalFile(AudioStreamingPcmFormat format, long frames) { Format = format; FrameCount = frames; }
     internal abstract ExactPcmPlaybackReceipt Play(ExactPcmOutput output, Action requireAuthorization,
-        CancellationToken token, TimeProvider time, Action onStarted);
+        CancellationToken token, TimeProvider time, Action onStarted, Action<long>? onOutputProgress);
 
     internal static Task<AudioPreparedOriginalFile> PrepareAsync(AudioOriginalFileArtifact artifact,
         Action requireAuthorization, CancellationToken token, TimeProvider time)
@@ -64,20 +64,20 @@ internal abstract class AudioPreparedOriginalFile
         : AudioPreparedOriginalFile(metadata.Format, metadata.FrameCount)
     {
         internal override ExactPcmPlaybackReceipt Play(ExactPcmOutput output, Action requireAuthorization,
-            CancellationToken token, TimeProvider time, Action onStarted) =>
-            AudioFilePcmPlayback.Play(artifact, metadata, output, requireAuthorization, token, time, onStarted);
+            CancellationToken token, TimeProvider time, Action onStarted, Action<long>? onOutputProgress) =>
+            AudioFilePcmPlayback.Play(artifact, metadata, output, requireAuthorization, token, time, onStarted, onOutputProgress);
     }
     private sealed class Flac(AudioOriginalFileArtifact artifact, AudioFlacMetadata metadata, AudioFlacDecodeReceipt receipt)
         : AudioPreparedOriginalFile(metadata.DecodedFormat, checked((long)receipt.SourceFrames))
     {
         internal override ExactPcmPlaybackReceipt Play(ExactPcmOutput output, Action requireAuthorization,
-            CancellationToken token, TimeProvider time, Action onStarted) =>
+            CancellationToken token, TimeProvider time, Action onStarted, Action<long>? onOutputProgress) =>
             AudioFilePcmPlayback.PlaySource(Format, FrameCount,
                 cancellation =>
                 {
                     cancellation.ThrowIfCancellationRequested(); requireAuthorization();
                     return Task.FromResult<IAudioFilePcmReader>(new AudioFlacPcmReadSession(artifact, metadata, receipt, requireAuthorization));
-                }, output, requireAuthorization, token, time, onStarted);
+                }, output, requireAuthorization, token, time, onStarted, onOutputProgress);
     }
 }
 

@@ -26,11 +26,11 @@ internal static class AudioFilePcmPlayback
 
     public static ExactPcmPlaybackReceipt Play(AudioOriginalFileArtifact artifact,
         AudioWavePcmMetadata metadata, ExactPcmOutput output, Action requireAuthorization,
-        CancellationToken token, TimeProvider? time = null, Action? onStarted = null)
+        CancellationToken token, TimeProvider? time = null, Action? onStarted = null, Action<long>? onOutputProgress = null)
     {
         ArgumentNullException.ThrowIfNull(artifact);
         return PlayCore(artifact.Length, artifact.InspectWaveAsync, artifact.ReadAsync,
-            metadata, output, requireAuthorization, token, time ?? TimeProvider.System, onStarted);
+            metadata, output, requireAuthorization, token, time ?? TimeProvider.System, onStarted, onOutputProgress);
     }
 
     // Controlled read boundary for contract tests. Each read transfers one exact, owned
@@ -39,17 +39,17 @@ internal static class AudioFilePcmPlayback
     internal static ExactPcmPlaybackReceipt Play(long fileSize,
         Func<long, int, CancellationToken, Task<byte[]>> read, AudioWavePcmMetadata metadata,
         ExactPcmOutput output, Action requireAuthorization, CancellationToken token, TimeProvider? time = null,
-        Action? onStarted = null)
+        Action? onStarted = null, Action<long>? onOutputProgress = null)
     {
         ArgumentNullException.ThrowIfNull(read);
         return PlayCore(fileSize, cancellation => AudioWavePcmFile.InspectAsync(fileSize, read, cancellation),
-            read, metadata, output, requireAuthorization, token, time ?? TimeProvider.System, onStarted);
+            read, metadata, output, requireAuthorization, token, time ?? TimeProvider.System, onStarted, onOutputProgress);
     }
 
     private static ExactPcmPlaybackReceipt PlayCore(long fileSize,
         Func<CancellationToken, Task<AudioWavePcmMetadata>> inspect,
         Func<long, int, CancellationToken, Task<byte[]>> read, AudioWavePcmMetadata metadata,
-        ExactPcmOutput output, Action requireAuthorization, CancellationToken token, TimeProvider time, Action? onStarted)
+        ExactPcmOutput output, Action requireAuthorization, CancellationToken token, TimeProvider time, Action? onStarted, Action<long>? onOutputProgress)
     {
         ArgumentNullException.ThrowIfNull(metadata); ArgumentNullException.ThrowIfNull(metadata.Format);
         if (fileSize < 0 || metadata.PcmByteOffset < 0 || metadata.PcmByteCount < 0 ||
@@ -61,12 +61,12 @@ internal static class AudioFilePcmPlayback
             var actual = await inspect(cancellation).ConfigureAwait(false);
             if (actual != metadata) throw new InvalidDataException("The file declaration does not belong to this verified source.");
             return new WaveReader(read, metadata.PcmByteOffset);
-        }, output, requireAuthorization, token, time, onStarted);
+        }, output, requireAuthorization, token, time, onStarted, onOutputProgress);
     }
 
     internal static ExactPcmPlaybackReceipt PlaySource(AudioStreamingPcmFormat format, long frameCount,
         Func<CancellationToken, Task<IAudioFilePcmReader>> openSource, ExactPcmOutput output,
-        Action requireAuthorization, CancellationToken token, TimeProvider time, Action? onStarted)
+        Action requireAuthorization, CancellationToken token, TimeProvider time, Action? onStarted, Action<long>? onOutputProgress = null)
     {
         ArgumentNullException.ThrowIfNull(format); ArgumentNullException.ThrowIfNull(openSource);
         ArgumentNullException.ThrowIfNull(output); ArgumentNullException.ThrowIfNull(requireAuthorization);
@@ -196,6 +196,9 @@ internal static class AudioFilePcmPlayback
                 {
                     lastRetired = progress.RetiredSourceFrames; lastProgress = time.GetTimestamp();
                 }
+                // Only validated native queue retirement counts. Nothing on this
+                // thread waits for MAIN or infers progress from elapsed time.
+                if (playing) onOutputProgress?.Invoke(checked((long)lastRetired));
                 if (playing && progress.QueuedFrames == 0 && accepted < totalBytes)
                     throw new AudioFilePcmPlaybackException(AudioStreamingStopReason.OutputLost,
                         "The output queue exhausted before the remaining file samples arrived.");
@@ -217,7 +220,7 @@ internal static class AudioFilePcmPlayback
                         throw new InvalidDataException("File prefetch ended before all declared samples were submitted.");
                     RequireCurrent(); output.FinishInput(checked((ulong)frameCount));
                     if (!playing && accepted != 0) StartOutput();
-                    var completed = output.CompleteAfterDeviceTail(ProgressTimeout, token, RequireCurrent);
+                    var completed = output.CompleteAfterDeviceTail(ProgressTimeout, token, RequireCurrent, playing ? onOutputProgress : null);
                     if (completed.SourceFrames != (ulong)frameCount)
                         throw new AudioFilePcmPlaybackException(AudioStreamingStopReason.OutputLost, "Native completion differs from the declared file extent.");
                     return completed;
