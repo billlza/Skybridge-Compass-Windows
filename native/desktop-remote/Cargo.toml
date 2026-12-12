@@ -30,3 +30,7 @@ russh = { version = "0.66.1", default-features = false, features = ["aws-lc-rs",
 vt100 = "0.18.1"
 zeroize = "1.9.1"
 openh264 = "0.9.10"
+
+# Preserve all OpenH264 assembly object names in MSVC debug builds.
+[patch.crates-io]
+nasm-rs = { path = "vendor/nasm-rs" }

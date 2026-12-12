@@ -80,6 +80,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "USB dependency audit failed: $LASTEXITCODE" }
           & (Join-Path $auditRoot "bin/cargo-audit.exe") audit --file ../../native/desktop-remote/Cargo.lock --deny warnings
           if ($LASTEXITCODE -ne 0) { throw "Remote protocol audit failed: $LASTEXITCODE" }
+          & (Join-Path $auditRoot "bin/cargo-audit.exe") audit --file ../../native/desktop-remote/vendor/nasm-rs/Cargo.lock --deny warnings
+          if ($LASTEXITCODE -ne 0) { throw "Codec build helper audit failed: $LASTEXITCODE" }
 
       - name: Check native USB link, epoch and signed advertisements
         shell: pwsh
@@ -102,6 +104,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Remote lint failed' }
           cargo test --locked --all-features
           if ($LASTEXITCODE -ne 0) { throw 'Remote protocol contracts failed' }
+          $metadata = cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot locate OpenH264 build outputs' }
+          $objects = @(Get-ChildItem -LiteralPath (Join-Path $metadata.target_directory 'debug/build') -Recurse -File -Filter '*-dct.o' |
+            Where-Object { $_.FullName -match 'openh264-sys2-' -and $_.Length -gt 0 } |
+            Select-Object -ExpandProperty Name -Unique)
+          if ($objects.Count -ne 3) { throw "Expected three distinct OpenH264 dct objects, got $($objects.Count)" }
+          Write-Host "OpenH264 assembly members $($objects -join ', ')"
+          cargo fmt --manifest-path vendor/nasm-rs/Cargo.toml --all -- --check
+          if ($LASTEXITCODE -ne 0) { throw 'Codec helper formatting failed' }
+          cargo clippy --locked --manifest-path vendor/nasm-rs/Cargo.toml --all-features --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Codec helper lint failed' }
+          cargo test --locked --manifest-path vendor/nasm-rs/Cargo.toml --all-features
+          if ($LASTEXITCODE -ne 0) { throw 'Codec helper contracts failed' }
 
       - name: Build native WinUI client
         id: native-client
