@@ -204,38 +204,6 @@ function Test-AccessibleLanguage($Window, $ClientProcess, $Language) {
     return [ordered]@{language=$Language;display=$locale;name=$state.Name;focus=$box.Current.HasKeyboardFocus;cache=$cache}
 }
 
-function Test-MonitorTransitions($Window) {
-    $sample = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Monitor.Sample'
-    $advanced = 'WorkspaceAction.SystemMonitorControls.EnableAdvancedMonitoring'
-    $rows = @()
-    foreach ($step in @('initial','EnableAdvancedMonitoring','Monitoring','StopMonitoring')) {
-        if ($step -ne 'initial') {
-            $button = Assert-VisibleByAutomationId -Root $Window -AutomationId "WorkspaceAction.SystemMonitorControls.$step"
-            Assert-True $button.Current.IsEnabled "Monitor action $step is unavailable."
-            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        }
-        $expectedMode = if ($step -eq 'initial') { 'Off' } else { 'Read-only' }
-        $expectedActivity = if ($step -eq 'Monitoring') { 'Active' } else { 'Idle' }
-        $limit = [DateTime]::UtcNow.AddSeconds(12)
-        do {
-            $mode = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.Monitor.State.Advanced'
-            $activity = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.Monitor.State.Monitoring'
-            $switch = Find-ByAutomationId -Root $Window -AutomationId $advanced
-            $status = $sample.Current.ItemStatus
-            $running = $status -cmatch '^running/[0-9]+$'
-            $ok = $mode -and $activity -and $switch -and $switch.Current.IsEnabled -eq ($step -eq 'initial') -and
-                $mode.Current.Name -and $mode.Current.ItemStatus -ceq $expectedMode -and $activity.Current.Name -and
-                $activity.Current.ItemStatus -ceq $expectedActivity -and $running -eq ($step -eq 'Monitoring') -and
-                ($running -or $status -cmatch '^stopped/[0-9]+$')
-            if (!$ok) { Start-Sleep -Milliseconds 150 }
-        } until ($ok -or [DateTime]::UtcNow -ge $limit)
-        Assert-True $ok "Monitor did not publish $step. Mode '$($mode.Current.ItemStatus)' activity '$($activity.Current.ItemStatus)' sample '$status'."
-        $rows += @{step=$step;mode=$mode.Current.ItemStatus;activity=$activity.Current.ItemStatus;signal=$status}
-    }
-    Assert-True ($rows[0].signal -ceq $rows[1].signal) 'Activating diagnostics while paused published a sample.'
-    return $rows
-}
-
 function Test-MonitorScroll($Window, $ClientProcess, $Folder) {
     $heroId='Skybridge.SystemMonitor.Heading'
     $detailId='Skybridge.SystemMonitor.DiagnosticsHeading'
@@ -652,10 +620,7 @@ try {
     if ($MonitorReport) {
         Restore-TestWindow -Window $window
         Set-TestWindowLogicalSize -Window $window -Width 1280 -Height 772
-        & (Join-Path $PSScriptRoot '../measure-windows-monitor.ps1') -ProcessId $proc.Id -OutputPath $MonitorReport
-        $controls = @(Test-MonitorTransitions $window)
-        @{schema=1;commit=$env:GITHUB_SHA;assemblySHA256=(Get-FileHash $assembly).Hash.ToLowerInvariant();observations=$controls} |
-            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($MonitorReport, 'controls.json'))
+        & (Join-Path $PSScriptRoot '../measure-windows-monitor.ps1') -ProcessId $proc.Id -OutputPath $MonitorReport -VerifyTransitions
         return
     }
     $bundle = Split-Path $client

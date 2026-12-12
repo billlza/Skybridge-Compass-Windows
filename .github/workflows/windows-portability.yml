@@ -420,6 +420,7 @@ jobs:
           $client = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.exe'
           .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/monitor" -MonitorReport 'artifacts/desktop-layout/monitor-overhead.json'
       - name: Exercise the shipped runtime over 300 navigation round trips and a matched idle control
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
         shell: pwsh
         run: |
           $client = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.exe'
@@ -427,11 +428,13 @@ jobs:
           .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/navigation" -NavigationReport $navigation
           .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/idle" -NavigationReport 'artifacts/desktop-layout/idle-navigation.json' -IdleReference $navigation
       - name: Verify localized language picker focus and persisted keyboard changes across five launches
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
         shell: pwsh
         run: |
           $client = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.exe'
           .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/language" -LanguageReport 'artifacts/desktop-layout/language.json'
       - name: Compare animated offline wallpapers to native Mac frames and reject frozen playback
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
         shell: pwsh
         run: |
           $contracts = 'windows/Skybridge.WinClient.ContractTests/Skybridge.WinClient.ContractTests.csproj'
@@ -444,16 +447,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The native Windows wallpaper capture failed offline visual acceptance.' }
           $observed = Get-Content -Raw artifacts/desktop-layout/offline-wallpapers/comparison.json | ConvertFrom-Json
           if ($observed.releaseAssemblySHA256 -ne $candidateAssemblyHash) { throw 'Offline frame evidence belongs to a different product.' }
-      - name: Render a separate Release build with a displaced History button
-        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
-        shell: pwsh
-        run: .\Scripts\desktop-layout\counterexample.ps1 -Directory "$env:RUNNER_TEMP/desktop-layout/negative"
-      - name: Compare signed Mac layout and reject the real displaced control
-        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
-        shell: pwsh
-        run: |
-          python Scripts/desktop-layout/verify.py "$env:RUNNER_TEMP/desktop-layout/positive" --negative "$env:RUNNER_TEMP/desktop-layout/negative" --report artifacts/desktop-layout/comparison.json
-          if ($LASTEXITCODE) { throw 'Native desktop layout failed; see the per-scene report.' }
       - name: Check all settings translations against the compiled language resources
         if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
         shell: pwsh
@@ -467,6 +460,16 @@ jobs:
           if ($LASTEXITCODE) { throw 'Unable to inspect the compiled resources.' }
           python -B Scripts/desktop-layout/settings_languages.py --compiled $pri $dump $env:GITHUB_SHA artifacts/desktop-layout/settings-translations.json
           if ($LASTEXITCODE) { throw 'Incorrect settings translation in the shipped resources.' }
+      - name: Render a separate Release build with a displaced History button
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
+        shell: pwsh
+        run: .\Scripts\desktop-layout\counterexample.ps1 -Directory "$env:RUNNER_TEMP/desktop-layout/negative"
+      - name: Compare signed Mac layout and reject the real displaced control
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          python Scripts/desktop-layout/verify.py "$env:RUNNER_TEMP/desktop-layout/positive" --negative "$env:RUNNER_TEMP/desktop-layout/negative" --report artifacts/desktop-layout/comparison.json
+          if ($LASTEXITCODE) { throw 'Native desktop layout failed; see the per-scene report.' }
       - name: Collect measured bounds and seal optional desktop photos
         if: ${{ !cancelled() }}
         shell: pwsh

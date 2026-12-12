@@ -1,6 +1,7 @@
-param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][string]$OutputPath)
+param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][string]$OutputPath, [switch]$VerifyTransitions)
 $ErrorActionPreference = 'Stop'
 if (!(Get-Command Wait-ForMainWindow -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'windows-ui-automation-helpers.ps1') }
+if ($VerifyTransitions -and $env:GITHUB_ACTIONS -ne 'true') { throw 'Transition checks use a disposable Release desktop.' }
 $client = Get-Process -Id $ProcessId
 if ($client.ProcessName -ne 'Skybridge.WinClient') { throw 'Choose the running SkyBridge Windows client.' }
 $window = Wait-ForMainWindow -Process $client -TimeoutSeconds 20
@@ -61,6 +62,46 @@ function Assert-SamplingActions([bool]$Running) {
         throw "The visible Start and Stop commands disagree with active=$Running during $phase. $(Read-ControlState)"
     }
 }
+function Test-MonitorTransitions {
+    # Keep the same process, provider and visible sample that supplied the
+    # benchmark. Never navigate away or reacquire a root after its teardown.
+    $rows = @()
+    $advanced = 'WorkspaceAction.SystemMonitorControls.EnableAdvancedMonitoring'
+    foreach ($step in @('initial','EnableAdvancedMonitoring','Monitoring','StopMonitoring')) {
+        $phase = "checking $step"
+        $before = Read-Signal
+        if ($step -eq 'EnableAdvancedMonitoring') {
+            $button = Assert-VisibleByAutomationId -Root $window -AutomationId $advanced
+            Assert-True ($button.Current.ProcessId -eq $ProcessId -and $button.Current.IsEnabled) 'The advanced command is unavailable.'
+            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        } else {
+            Set-Sampling ($step -eq 'Monitoring')
+        }
+        $expectedMode = if ($step -eq 'initial') { 'Off' } else { 'Read-only' }
+        $expectedActivity = if ($step -eq 'Monitoring') { 'Active' } else { 'Idle' }
+        $limit = [DateTime]::UtcNow.AddSeconds(12)
+        do {
+            $mode = Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.State.Advanced'
+            $activity = Find-ByAutomationId -Root $window -AutomationId 'Skybridge.Monitor.State.Monitoring'
+            $toggle = Find-ByAutomationId -Root $window -AutomationId $advanced
+            $signal = Read-Signal
+            $ok = $mode -and $activity -and $toggle -and $toggle.Current.IsEnabled -eq ($step -eq 'initial') -and
+                $mode.Current.ProcessId -eq $ProcessId -and $activity.Current.ProcessId -eq $ProcessId -and
+                $mode.Current.Name -and $mode.Current.ItemStatus -ceq $expectedMode -and $activity.Current.Name -and
+                $activity.Current.ItemStatus -ceq $expectedActivity -and $signal.Running -eq ($step -eq 'Monitoring') -and
+                (!$signal.Running -or $signal.Count -gt $before.Count)
+            if (!$ok) { Start-Sleep -Milliseconds 150 }
+        } until ($ok -or [DateTime]::UtcNow -ge $limit)
+        if (!$ok) {
+            throw "Monitor did not publish $step. Mode '$($mode.Current.ItemStatus)' activity '$($activity.Current.ItemStatus)' sample '$($samplePresenter.Current.ItemStatus)'. $(Read-ControlState)"
+        }
+        Assert-SamplingActions $signal.Running
+        $rows += @{step=$step;mode=$mode.Current.ItemStatus;activity=$activity.Current.ItemStatus;signal=$samplePresenter.Current.ItemStatus}
+    }
+    Assert-True ($rows[0].signal -ceq $rows[1].signal) 'Activating diagnostics while paused published a sample.'
+    return $rows
+}
+
 function Median([double[]]$Values) {
     if (!$Values.Count) { throw 'Cannot summarize an empty window.' }
     $sorted=@($Values | Sort-Object); $mid=[int][Math]::Floor($sorted.Count/2)
@@ -147,6 +188,14 @@ try {
         ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 -LiteralPath $path
     Write-Output ("Monitor increment {0:N3}% of one core, private {1:N2} MiB, working set {2:N2} MiB" -f $delta.cpuOneCorePercent,$delta.privateMiB,$delta.workingSetMiB)
     if ($over.Count) { throw "Monitor overhead exceeded the regression budget: $($over -join ', ')." }
+    if ($VerifyTransitions) {
+        $phase="monitor transitions"
+        $controls = @(Test-MonitorTransitions)
+        Assert-True ($controls.Count -eq 4) 'Incomplete monitor transition record.'
+        @{schema=1;commit=$env:GITHUB_SHA;assemblySHA256=(Get-FileHash $assembly).Hash.ToLowerInvariant();observations=$controls} |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($OutputPath, 'controls.json'))
+        Write-Host 'Verified advanced mode while paused and active, a fresh reading, then stop without manual refresh.'
+    }
 } catch {
     $failure=$_
     $progress=[ordered]@{phase=$phase;completedWindows=$rows;controls=(Read-ControlState);error=$_.Exception.Message}
