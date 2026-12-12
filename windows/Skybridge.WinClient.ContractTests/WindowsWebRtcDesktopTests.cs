@@ -8,6 +8,9 @@ internal static partial class WindowsWebRtcFileSessionTests
 
     internal static readonly (string Name, Func<Task> Run)[] DesktopCases =
     [
+        ("WebRTC answers initiate only an idle remote channel on a connected DTLS client", WebRtcMediaAnswerTests.AnswerRole),
+        ("WebRTC handoff rejects a stale owner, excess frames and over-budget bytes without partial delivery", HandshakeQueueLimits),
+        ("WebRTC forwards complete frames immediately following either signed Finished exactly once", HandshakeHandoff),
         ("WebRTC display approval rejects unbound receipts, roles, keyboard namespaces and unsupported operations", DesktopWire),
         ("WebRTC uninvited screen requests promptly stop while the paired file session stays ready", () => Desktop(WebRtcDesktopDecision.Decline, scenario: Scenario.Idle)),
         ("WebRTC display denial cannot acquire capture, input or clipboard", () => Desktop(WebRtcDesktopDecision.Decline)),
@@ -36,6 +39,101 @@ internal static partial class WindowsWebRtcFileSessionTests
         new RemotePictureHistory().Accept(picture);
         Require(picture.Sequence == 1, "An independent WebRTC stream must begin with sequence one.");
         Console.WriteLine($"PASS first H264 picture {picture.Width} {picture.Height} {picture.Sequence} {Convert.ToHexStringLower(SHA256.HashData(picture.Bytes))}");
+    }
+
+    // A real initiator may enqueue its first encrypted identity directly
+    // after Finished. A DataChannel delivery boundary is not a protocol boundary.
+    private static async Task HandshakeHandoff()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = deadline.Token;
+        var root = Directory.CreateTempSubdirectory("webrtc-handoff-");
+        try
+        {
+            Task<RemoteControlIdentityStore> Store(string name) =>
+                RemoteControlIdentityStore.LoadOrCreateAsync(Path.Combine(root.FullName, name), name,
+                    new ClassicFileTransferOperationTests.IsolatedProtector(), AtomicSessionFileCommitter.Instance,
+                    token, () => DesktopPqcMode.MlKem);
+            using var left = await Store("one");
+            using var right = await Store("two");
+            var combined = 0;
+            byte[] Bundle(byte[] bytes)
+            {
+                if (bytes.Length != 4 + WebRtcProductHandshakeCodec.FinishedEncodedLength ||
+                    !bytes.AsSpan(4).StartsWith(WebRtcProductHandshakeCodec.FinishedMagicBytes)) return bytes;
+                Interlocked.Increment(ref combined);
+                // Two distinct complete frames followed by a split prefix.
+                // These are transport markers, never admitted as application data.
+                return [.. bytes, 0,0,0,1, 71, 0,0,0,1, 72, 0,0];
+            }
+            var rawA = new Wire(Bundle);
+            var rawB = new Wire(Bundle) { Other = rawA };
+            rawA.Other = rawB;
+            var a = new WebRtcProductFramedPlane(rawA);
+            var b = new WebRtcProductFramedPlane(rawB);
+            var alice = left.PublicMaterial;
+            var bob = right.PublicMaterial;
+            using var ca = left.CreateWebRtcInitiator(bob,
+                new(bob.DeviceId, bob.DeviceName, WindowsWebRtcPairing.JoinPayload(bob)));
+            using var cb = right.CreateCryptoProvider();
+            var sa = new WebRtcProductSecureSessionStore();
+            var sb = new WebRtcProductSecureSessionStore();
+            try
+            {
+                var answer = new WebRtcProductHandshakeDriver(cb, sb).StartResponderAsync(Context(b, alice, "answer") with
+                    { SecureSessionState = WebRtcProductControlSecureSessionState.TransportOnly, SessionIncarnation = null }, token);
+                var offer = new WebRtcProductHandshakeDriver(ca, sa).StartInitiatorAsync(Context(a, bob, "offer") with
+                    { SecureSessionState = WebRtcProductControlSecureSessionState.TransportOnly, SessionIncarnation = null }, token);
+                var sessions = await Task.WhenAll(offer, answer);
+                using var keysA = sa.RequireEstablishedKeys(sessions[0]);
+                using var keysB = sb.RequireEstablishedKeys(sessions[1]);
+                Require(combined == 2 && keysA.TranscriptHash.Span.SequenceEqual(keysB.TranscriptHash.Span),
+                    "Both signed Finished messages must share an ordered delivery with later frames.");
+                foreach (var (carrier, receiver) in new[] { (rawA, a), (rawB, b) })
+                {
+                    carrier.Inject([0,1,73]);
+                    var events = new List<byte>();
+                    void Receive(byte[] frame) => events.Add(frame.Single());
+                    receiver.MessageReceived += Receive;
+                    carrier.Inject([0,0,0,1,74]);
+                    receiver.MessageReceived -= Receive;
+                    receiver.MessageReceived += Receive;
+                    receiver.MessageReceived -= Receive;
+                    Require(events.SequenceEqual(new byte[] { 71, 72, 73, 74 }),
+                        "A complete frame after Finished was dropped, duplicated or reordered.");
+                }
+            }
+            finally { sa.ClearAllForGlobalShutdown(); sb.ClearAllForGlobalShutdown(); }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static Task HandshakeQueueLimits()
+    {
+        static void CheckLimit(byte[][] frames)
+        {
+            var raw = new Wire();
+            var carrier = new WebRtcProductFramedPlane(raw);
+            static void Owner(byte[] _) => throw new Exception("Unexpected delivery to handshake.");
+            static void Unrelated(byte[] _) => throw new Exception("Another owner received a frame.");
+            carrier.MessageReceived += Owner;
+            try
+            {
+                carrier.FinishHandshake(Unrelated, () => throw new Exception("Unrelated owner reached the queue."));
+                throw new Exception("A stale owner took the handshake.");
+            }
+            catch (InvalidOperationException e) when (e.Message.Contains("no longer owns")) { }
+            Require(carrier.IsConnected, "An unrelated consumer disrupted a valid handshake.");
+            try { carrier.FinishHandshake(Owner, () => frames); throw new Exception("Excessive queued records were accepted."); }
+            catch (InvalidDataException e) when (e.Message.Contains("handoff")) { }
+            carrier.MessageReceived -= Owner;
+            Require(!carrier.IsConnected, "Handoff overflow was reported as a live session.");
+            try { carrier.MessageReceived += Unrelated; throw new Exception("Overflow handed off a partial queue."); }
+            catch (InvalidOperationException e) when (e.Message.Contains("has ended")) { }
+        }
+        CheckLimit(Enumerable.Range(0, 17).Select(i => new byte[] { (byte)i }).ToArray());
+        CheckLimit([new byte[WebRtcProductFramedPlane.MaximumPayload], [1]]);
+        return Task.CompletedTask;
     }
 
     private static Task DesktopWire()

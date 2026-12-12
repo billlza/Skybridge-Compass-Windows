@@ -533,6 +533,39 @@ internal sealed class WebRtcProductFramedPlane : IWebRtcProductControlPlane
         finally { _writer.Release(); }
     }
 
+    // The wire may coalesce Finished and the first encrypted application
+    // records, or split the next prefix across this change of owner. Hold the
+    // same lock as ReceiveChunk while restoring unread complete records. The
+    // partial prefix/body belongs to the wire throughout.
+    internal void FinishHandshake(Action<byte[]> owner, Func<byte[][]> unread)
+    {
+        lock (_input)
+        {
+            if (_failed || _consumer != owner || _pending.Count != 0)
+                throw new InvalidOperationException("The WebRTC handshake no longer owns the framed session.");
+            try
+            {
+                foreach (var frame in unread()) Stage(frame);
+                _consumer = null;
+            }
+            catch
+            {
+                _failed = true;
+                _pending.Clear();
+                _pendingBytes = 0;
+                throw;
+            }
+        }
+    }
+
+    private void Stage(byte[] frame)
+    {
+        if (_pending.Count >= 16 || frame.Length > MaximumPayload - _pendingBytes)
+            throw new InvalidDataException("Too many frames arrived during the session handoff.");
+        _pending.Enqueue(frame);
+        _pendingBytes += frame.Length;
+    }
+
     private void ReceiveChunk(byte[] chunk)
     {
         lock (_input)
@@ -565,13 +598,7 @@ internal sealed class WebRtcProductFramedPlane : IWebRtcProductControlPlane
                     _body = null;
                     _bodyBytes = 0;
                     if (_consumer is { } deliver) deliver(complete);
-                    else
-                    {
-                        if (_pending.Count >= 16 || _pendingBytes + complete.Length > MaximumPayload)
-                            throw new InvalidDataException("Too many frames arrived during the session handoff.");
-                        _pending.Enqueue(complete);
-                        _pendingBytes += complete.Length;
-                    }
+                    else Stage(complete);
                 }
             }
             catch { _failed = true; throw; }

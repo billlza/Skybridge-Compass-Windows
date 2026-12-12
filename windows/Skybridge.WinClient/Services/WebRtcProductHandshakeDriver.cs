@@ -195,6 +195,7 @@ public sealed class WebRtcProductHandshakeDriver
         {
             using var result = await _handshake.StartInitiatorAsync(transport, PeerContext(transportContext), cancellationToken).ConfigureAwait(false);
             using var keys = WebRtcProductHandshakeSessionKeys.ToWebRtcKeys(result.Keys);
+            transport.FinishHandshake();
             var established = _sessionStore.InstallEstablishedSession(transportContext, keys, result.SuiteWireId);
             return new WebRtcProductHandshakeInitiatorResult(established, result.SuiteWireId, keys.SessionId,
                 result.MessageABytes, result.MessageASha256, result.MessageBBytes, result.MessageBSha256,
@@ -215,6 +216,7 @@ public sealed class WebRtcProductHandshakeDriver
             using var result = await _handshake.AcceptResponderAsync(transport, PeerContext(transportContext),
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             using var keys = WebRtcProductHandshakeSessionKeys.ToWebRtcKeys(result.Keys);
+            transport.FinishHandshake();
             var established = _sessionStore.InstallEstablishedSession(transportContext, keys, result.SuiteWireId);
             return new WebRtcProductHandshakeResponderResult(established, result.SuiteWireId, keys.SessionId,
                 result.MessageABytes, result.MessageASha256, result.MessageBBytes, result.MessageBSha256,
@@ -272,6 +274,25 @@ public sealed class WebRtcProductHandshakeDriver
                     throw new WebRtcProductHandshakeDriverException("WebRTC product handshake inbox signaled without frame bytes.");
                 }
                 return _messages.Dequeue();
+            }
+        }
+
+        // Called only after both Finished messages have been verified or
+        // sent. Keep receive order (wire lock, then inbox lock) and do not
+        // publish a session if the inbox failed during verification.
+        public void FinishHandshake()
+        {
+            if (_controlPlane is WebRtcProductFramedPlane wire)
+                wire.FinishHandshake(OnMessageReceived, UnreadFrames);
+        }
+
+        private byte[][] UnreadFrames()
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_failure is not null) throw _failure;
+                return _messages.ToArray();
             }
         }
 

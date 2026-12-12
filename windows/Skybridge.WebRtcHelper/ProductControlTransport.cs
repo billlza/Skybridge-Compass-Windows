@@ -104,6 +104,45 @@ internal static class ProductControlTransport
         }
     }
 
+    // SIPSorcery starts SCTP on its own when it owns a pending local
+    // channel. An answerer waiting for the peer's channel has no such
+    // channel. If we are the DTLS client and the peer waits for our INIT,
+    // start that transport once. Never open a second application channel.
+    internal sealed class AnswerAssociation : IDisposable
+    {
+        private readonly RTCPeerConnection _peer;
+        private int _observed;
+
+        internal AnswerAssociation(RTCPeerConnection peer)
+        {
+            _peer = peer;
+            peer.sctp.OnStateChanged += Observe;
+        }
+
+        private void Observe(RTCSctpTransportState state) => Interlocked.Exchange(ref _observed, 1);
+
+        internal static bool NeedsLocalStart(RTCPeerConnectionState connection, bool dtlsClient,
+            RTCSctpTransportState transport, SctpAssociationState association, int localChannels) =>
+            connection == RTCPeerConnectionState.connected && dtlsClient &&
+            transport == RTCSctpTransportState.Closed && association == SctpAssociationState.Closed && localChannels == 0;
+
+        internal bool StartIfIdle()
+        {
+            var sctp = _peer.sctp;
+            if (Volatile.Read(ref _observed) != 0 || !NeedsLocalStart(_peer.connectionState, sctp.IsDtlsClient,
+                sctp.state, sctp.RTCSctpAssociation.State, _peer.DataChannels.Count) ||
+                Interlocked.Exchange(ref _observed, 1) != 0) return false;
+            sctp.Associate();
+            return true;
+        }
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _observed, 1);
+            _peer.sctp.OnStateChanged -= Observe;
+        }
+    }
+
     // Data may arrive with the peer's onopen callback, before late ICE bookkeeping
     // finishes or a local IPC client authenticates. Subscribe when the channel is published.
     internal sealed class PeerInbox : IDisposable

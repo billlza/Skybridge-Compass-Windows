@@ -691,6 +691,7 @@ internal static class Program
             pc.onicecandidate += c => { if (c != null) cands.Add(Cand.From(c)); };
 
             using var inbox = new ProductControlTransport.PeerInbox();
+            using var association = new ProductControlTransport.AnswerAssociation(pc);
             var opened = NewTcs<RTCDataChannel>();
             pc.ondatachannel += dc =>
             {
@@ -730,7 +731,8 @@ internal static class Program
                 "offer",
                 off.Candidates,
                 openTask,
-                "product-control-answer");
+                "product-control-answer",
+                association);
             var lateRemoteCandidates = await WaitForOpenAndRemoteIceAsync(openTask, lateRemoteCandidatesTask);
             if (lateRemoteCandidates > 0)
                 Console.WriteLine($"[product-control-answer] applied {lateRemoteCandidates} late remote ICE candidates");
@@ -929,7 +931,8 @@ internal static class Program
         string expectedSignalType,
         IEnumerable<Cand> initialCandidates,
         Task openTask,
-        string tag)
+        string tag,
+        ProductControlTransport.AnswerAssociation? association = null)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var candidate in initialCandidates)
@@ -947,6 +950,9 @@ internal static class Program
             {
                 break;
             }
+
+            if (association?.StartIfIdle() == true)
+                Console.WriteLine($"[{tag}] initiated the idle SCTP association as DTLS client");
 
             Signal signal;
             try

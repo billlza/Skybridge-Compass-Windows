@@ -41,7 +41,7 @@ internal static partial class WindowsWebRtcFileSessionTests
         ("WebRTC native fragments reassemble across headers and reject oversized prefixes", Framing),
     ];
 
-    private sealed class Wire : IWebRtcProductControlPlane
+    private sealed class Wire(Func<byte[], byte[]>? bundle = null) : IWebRtcProductControlPlane
     {
         internal Wire? Other;
         internal int Messages;
@@ -53,7 +53,8 @@ internal static partial class WindowsWebRtcFileSessionTests
             if (!IsConnected || Other is null) throw new IOException("Test link closed.");
             if (bytes.Length > 8192) throw new IOException("SCTP chunk exceeded the shipping helper's IPC limit.");
             Interlocked.Increment(ref Messages);
-            Other.MessageReceived?.Invoke(bytes.ToArray());
+            var chunk = bytes.ToArray();
+            Other.MessageReceived?.Invoke(bundle is null ? chunk : bundle(chunk));
             return Task.CompletedTask;
         }
         internal void Inject(byte[] chunk) => MessageReceived?.Invoke(chunk);

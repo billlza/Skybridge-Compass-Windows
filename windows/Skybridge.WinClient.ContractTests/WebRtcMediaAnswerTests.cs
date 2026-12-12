@@ -3,6 +3,30 @@ using Skybridge.WebRtcHelper;
 
 internal static class WebRtcMediaAnswerTests
 {
+    internal static Task AnswerRole()
+    {
+        const RTCPeerConnectionState connected = RTCPeerConnectionState.connected;
+        const RTCSctpTransportState idle = RTCSctpTransportState.Closed;
+        const SctpAssociationState fresh = SctpAssociationState.Closed;
+        foreach (var transport in Enum.GetValues<RTCSctpTransportState>())
+        foreach (var association in Enum.GetValues<SctpAssociationState>())
+        foreach (var state in Enum.GetValues<RTCPeerConnectionState>())
+        foreach (bool dtlsClient in new[] { false, true })
+        foreach (int channels in new[] { 0, 1 })
+        {
+            bool requested = ProductControlTransport.AnswerAssociation.NeedsLocalStart(
+                state, dtlsClient, transport, association, channels);
+            if (requested != ((state, dtlsClient, transport, association, channels) == (connected, true, idle, fresh, 0)))
+                throw new InvalidOperationException("An answer tried to replace an existing channel or association.");
+        }
+
+        using var peer = new RTCPeerConnection(new RTCConfiguration());
+        using var listener = new ProductControlTransport.AnswerAssociation(peer);
+        if (listener.StartIfIdle() || peer.sctp.state != idle || peer.DataChannels.Count != 0)
+            throw new InvalidOperationException("SCTP started before a real DTLS transport.");
+        return Task.CompletedTask;
+    }
+
     internal static async Task InactiveBundledVideo()
     {
         using var offerer = new RTCPeerConnection(new RTCConfiguration());
