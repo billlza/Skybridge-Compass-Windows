@@ -71,6 +71,7 @@ internal static class LanProductControlResponderTests
                 throw new InvalidOperationException("MAIN ended before its 60-second admission deadline.", await session.Completion);
             await elapsed;
             Require(!session.IsReady && !admission.IsCompleted, "Waiting for approval prematurely admitted MAIN.");
+            Require(remoteClient.Available == 0, "A heartbeat escaped before the matching identity and approval pong.");
             foreach (var plaintext in new[] {
                 LanProductControlMessages.Encode(LanControlMessageKind.Identity, Identity(PeerId, PeerPublicKey)),
                 LanProductControlMessages.Encode(LanControlMessageKind.Pong, ping) })
@@ -78,6 +79,21 @@ internal static class LanProductControlResponderTests
                     WebRtcControlChannelCodec.EncryptAppleLegacyAppPayload(plaintext, remoteKeys)), deadline.Token);
             await admission;
             Require(session.IsReady, "A delayed valid peer approval did not admit MAIN.");
+
+            // A live peer retires MAIN after twelve seconds without authenticated
+            // traffic. Two real encrypted publications must fit within that window.
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (var index = 0; index < 2; index++)
+            {
+                var message = await Read();
+                Require(message.Kind == LanControlMessageKind.Heartbeat, "Expected an authenticated heartbeat on idle MAIN.");
+                var heartbeat = LanProductControlMessages.Payload<LanProductHeartbeat>(message);
+                Require(heartbeat.DeviceId == LocalId && heartbeat.Capabilities is { Length: 0 } &&
+                    heartbeat.FileTransferPort is null && double.IsFinite(heartbeat.SentAt) && heartbeat.SentAt > 0,
+                    "Heartbeat changed identity or advertised an unavailable service.");
+            }
+            Require(System.Diagnostics.Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(12) && session.IsReady,
+                "The idle peer's liveness window elapsed before receiving repeated MAIN heartbeats.");
         }
         finally
         {

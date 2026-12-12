@@ -269,7 +269,23 @@ internal static class LanProductControlSessionTests
         await ThrowsAsync<OperationCanceledException>(() => pending);
         await ThrowsAsync<FileServiceUnavailableException>(() => source.Session.ResolveFileRecipientAsync(selected, source.Token));
         await source.Send(LanControlMessageKind.Identity, Identity());
-        await source.Barrier();
+        // File-route discovery deliberately runs past the idle publication
+        // interval. Check every intervening envelope and the ordered pong.
+        var probe = new LanProductPing(0xAA55);
+        await source.Send(LanControlMessageKind.Ping, probe);
+        var response = await source.Read();
+        int beats = 0;
+        while (response.Kind == LanControlMessageKind.Heartbeat)
+        {
+            var beat = LanProductControlMessages.Payload<LanProductHeartbeat>(response);
+            Require(++beats <= 6 && beat.DeviceId == LocalId && beat.FileTransferPort == 8080 &&
+                beat.Capabilities is ["file_transfer"] && double.IsFinite(beat.SentAt) && beat.SentAt > 0,
+                "The waiting session advertised a different route, service or identity.");
+            response = await source.Read();
+        }
+        Require(beats > 0 && response.Kind == LanControlMessageKind.Pong &&
+            LanProductControlMessages.Payload<LanProductPing>(response).Id == probe.Id,
+            "MAIN lost authenticated liveness or failed to process the ordered route update.");
         await ThrowsAsync<InvalidDataException>(() => source.Session.ResolveFileRecipientAsync(selected, source.Token));
     }
 

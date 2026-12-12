@@ -671,10 +671,12 @@ internal sealed class LanProductControlSession : IAsyncDisposable
 
     private async Task HeartbeatAsync()
     {
-        // Admission can legitimately await peer approval for 60 seconds. Publishing
-        // at 20 seconds before IsReady used to terminate that pending admission.
+        // Admission can await approval for 60 seconds. Start only after
+        // the ordered identity and pong, then keep MAIN alive independently
+        // of desktop/file traffic, which travels on separate sockets. An
+        // Ubuntu peer retires MAIN after 12 s without authenticated input.
         await _readyForHeartbeat.Task.WaitAsync(_lifetime.Token).ConfigureAwait(false);
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         while (await timer.WaitForNextTickAsync(_lifetime.Token).ConfigureAwait(false))
             await PublishCurrentCapabilitiesAsync(identity: false, _lifetime.Token).ConfigureAwait(false);
     }
