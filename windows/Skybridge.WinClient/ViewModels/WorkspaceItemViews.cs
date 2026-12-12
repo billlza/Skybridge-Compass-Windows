@@ -278,6 +278,8 @@ public sealed record UsbDeviceStatView(
     // parity gate asserts the English labels in UsbManagementWorkspaceClient.
     public string DisplayTitle => ResolveDisplayTitle(Title);
 
+    public string ValueAutomationId => "Skybridge.Usb.Value." + Title;
+
     public static UsbDeviceStatView FromStat(UsbDeviceStat stat) =>
         new(stat.Title, stat.Value, stat.Detail);
 

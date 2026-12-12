@@ -90,14 +90,13 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
 
         var devices = MergeDevices(usbDevices, storageVolumes);
 
-        var mfiCount = devices.Count(d => d.IsMfiCertified);
         var androidCount = devices.Count(d => d.DeviceTypeKind == UsbDeviceTypeKind.Android);
         var storageCount = devices.Count(d =>
             d.DeviceTypeKind is UsbDeviceTypeKind.ExternalDrive or UsbDeviceTypeKind.FlashDrive);
 
         var stats = new List<UsbDeviceStat>
         {
-            new("MFi Certified", mfiCount.ToString(CultureInfo.InvariantCulture), "Apple-certified accessories"),
+            new("MFi Certified", "—", "Windows USB inventory does not report MFi certification."),
             new("Android Devices", androidCount.ToString(CultureInfo.InvariantCulture), "ADB/MTP-class handsets"),
             new("Storage Devices", storageCount.ToString(CultureInfo.InvariantCulture), "External drives + flash media"),
             new("Total Devices", devices.Count.ToString(CultureInfo.InvariantCulture), "Connected USB devices")
@@ -165,7 +164,6 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
 
         var serial = ExtractSerial(instanceId);
         var kind = ClassifyDevice(vendorId, name);
-        var isMfi = kind == UsbDeviceTypeKind.AppleMfi;
 
         var deviceId = vendorId != 0 || productId != 0
             ? string.Create(CultureInfo.InvariantCulture, $"{vendorId:X4}:{productId:X4}{(string.IsNullOrEmpty(serial) ? string.Empty : ":" + serial)}")
@@ -184,7 +182,6 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
             VendorId: vendorId,
             ProductId: productId,
             SerialNumber: serial,
-            IsMfiCertified: isMfi,
             ConnectionInterface: "USB",
             DriveLetter: null,
             Capabilities: capabilities,
@@ -195,16 +192,9 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
     {
         var lowered = name.ToLowerInvariant();
 
-        if (vendorId == AppleVendorId)
-        {
-            if (lowered.Contains("iphone") || lowered.Contains("ipad") || lowered.Contains("ipod") ||
-                lowered.Contains("airpods") || lowered.Contains("earpods") || lowered.Contains("beats"))
-            {
-                return UsbDeviceTypeKind.AppleMfi;
-            }
-
-            return UsbDeviceTypeKind.AppleMfi;
-        }
+        // AppleMfi is the historical routing and icon key only. A descriptor
+        // cannot prove accessory certification or a SkyBridge signing identity.
+        if (vendorId == AppleVendorId) return UsbDeviceTypeKind.AppleMfi;
 
         if (AndroidVendorIds.Contains(vendorId) ||
             lowered.Contains("android") || lowered.Contains("pixel") || lowered.Contains("galaxy"))
@@ -267,7 +257,6 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
                     VendorId: 0,
                     ProductId: 0,
                     SerialNumber: string.Empty,
-                    IsMfiCertified: false,
                     ConnectionInterface: "USB mass storage",
                     DriveLetter: volume.DriveLetter,
                     Capabilities: volume.Capabilities));
@@ -371,7 +360,6 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
         ushort VendorId,
         ushort ProductId,
         string SerialNumber,
-        bool IsMfiCertified,
         string ConnectionInterface,
         string? DriveLetter,
         IReadOnlyList<string> Capabilities, string? Instance = null)
@@ -394,8 +382,8 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
                 ? System.Array.Empty<string>()
                 : Capabilities.ToList(),
             DeviceTypeKind.ToKey(),
-            IsMfiCertified,
-            Instance);
+            IsMfiCertified: false,
+            Instance: Instance);
     }
 
     private sealed record RemovableVolume(
@@ -419,7 +407,7 @@ internal static class UsbDeviceTypeKindExtensions
 {
     public static string ToDisplayString(this UsbDeviceTypeKind kind) => kind switch
     {
-        UsbDeviceTypeKind.AppleMfi => "Apple MFi device",
+        UsbDeviceTypeKind.AppleMfi => "Apple USB device",
         UsbDeviceTypeKind.Android => "Android device",
         UsbDeviceTypeKind.ExternalDrive => "External drive",
         UsbDeviceTypeKind.FlashDrive => "USB flash drive",

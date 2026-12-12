@@ -61,7 +61,11 @@ function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Categor
     switch ($Scene) {
         { $_ -in @('dashboard','usb','monitoring') } {
             for ($i=0; $i -lt $ids[$Scene].Count; $i++) { $controls["metric$i"] = $ids[$Scene][$i] }
-            if ($Scene -eq 'usb') { $controls.title = 'Skybridge.Usb.Title' }
+            if ($Scene -eq 'usb') {
+                $controls.title = 'Skybridge.Usb.Title'
+                $certification = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Usb.Value.MFi Certified' -TimeoutSeconds 8
+                Assert-True ($certification.Current.Name -eq [string][char]0x2014) 'Windows inventory cannot infer MFi certification from an Apple USB identifier.'
+            }
             if ($Scene -eq 'monitoring') {
                 $controls.title = 'Skybridge.SystemMonitor.Heading'
                 $controls.diagnostics = 'Skybridge.SystemMonitor.DiagnosticsHeading'

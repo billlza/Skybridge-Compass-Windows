@@ -2074,6 +2074,10 @@ foreach ($signal in @(
     Assert-Contains -Text $usbManagement -Needle $signal -Message "UsbManagementWorkspaceClient missing Windows USB signal: $signal"
 }
 
+# USB descriptors classify a device. They carry no MFi attestation.
+Assert-True -Condition (-not $usbManagement.Contains("Apple MFi device") -and
+    -not $usbManagement.Contains("var isMfi = kind ==") -and
+    $usbManagement.Contains("IsMfiCertified: false")) -Message "USB inventory must never present a vendor identifier as MFi certification."
 Assert-Contains -Text $architecture -Needle "UsbManagementWorkspaceClient" -Message "Architecture doc missing UsbManagementWorkspaceClient status."
 
 foreach ($signal in @(

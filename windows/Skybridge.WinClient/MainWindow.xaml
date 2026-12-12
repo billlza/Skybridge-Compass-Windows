@@ -229,13 +229,13 @@
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="UsbMetricCardTemplate">
-            <Border Style="{StaticResource GlassCard}" Padding="16">
+            <Border Style="{StaticResource GlassCard}" Padding="16" ToolTipService.ToolTip="{Binding Detail}">
                 <StackPanel Spacing="8">
                     <Grid>
                         <FontIcon Glyph="{Binding Title, Converter={StaticResource MetricGlyphConverter}}"
                                   Foreground="{Binding Title, Converter={StaticResource MetricAccentBrushConverter}}"
                                   FontSize="20" HorizontalAlignment="Left" />
-                        <TextBlock Text="{Binding Value}" FontSize="24" FontWeight="Bold" HorizontalAlignment="Right" />
+                        <TextBlock AutomationProperties.AutomationId="{Binding ValueAutomationId}" Text="{Binding Value}" FontSize="24" FontWeight="Bold" HorizontalAlignment="Right" />
                     </Grid>
                     <TextBlock AutomationProperties.AutomationId="{Binding Title}" Text="{Binding DisplayTitle}"
                                FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
