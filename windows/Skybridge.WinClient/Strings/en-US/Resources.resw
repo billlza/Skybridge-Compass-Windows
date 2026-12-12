@@ -1987,6 +1987,7 @@
   <data name="AudioReceivePlaying" xml:space="preserve"><value>Playing device audio</value></data>
   <data name="AudioReceiveFinishing" xml:space="preserve"><value>Finishing the last audio frames</value></data>
   <data name="AudioReceivePreparing" xml:space="preserve"><value>Preparing audio reception</value></data>
+  <data name="AudioReceiveRenewalPending" xml:space="preserve"><value>Device verification is temporarily unavailable. Playback will stop when the current authorization expires unless verification succeeds.</value></data>
   <data name="AudioReceiveWaiting" xml:space="preserve"><value>Ready for requests from connected devices. Each request requires approval.</value></data>
   <data name="AudioReceiveNoConnectedDevice" xml:space="preserve"><value>Reception is enabled. Connect an authenticated device to receive its audio.</value></data>
   <data name="AudioReceiveDisabled" xml:space="preserve"><value>Choose an output and enable reception. The original capture format must be supported.</value></data>

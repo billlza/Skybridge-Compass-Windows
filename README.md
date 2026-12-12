@@ -21,6 +21,8 @@ In discovery, expand **Audio reception**, choose the adapter and playback device
 - **System PCM** accepts Float32 capture only when the selected Windows mix has the same sample rate and mono or stereo layout. The system can mix in other applications. The receiver buffers a second before playback. A verified shorter recording plays through its actual end.
 - **Strict PCM** and original files require exclusive output. An unavailable exact format stops playback. Changing modes requires a new request.
 
+Account verification lasts up to an hour. During a long playback the app checks membership again, first two minutes before expiry. A temporary network problem allows up to two further attempts within the existing grant. Playback stops if the grant expires or a device is revoked. Sign-in changes and new connections require fresh authorization.
+
 The app does not change the Windows mix format or master volume. Completion means that the endpoint timeline reached the last source frame and the client released its resources. Physical output quality needs separate device testing.
 
 ## Desktop connections

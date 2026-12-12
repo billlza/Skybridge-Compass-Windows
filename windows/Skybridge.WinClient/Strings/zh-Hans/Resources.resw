@@ -1943,6 +1943,7 @@
   <data name="AudioReceivePlaying" xml:space="preserve"><value>正在播放设备音频</value></data>
   <data name="AudioReceiveFinishing" xml:space="preserve"><value>正在播放最后的音频帧</value></data>
   <data name="AudioReceivePreparing" xml:space="preserve"><value>正在准备接收音频</value></data>
+  <data name="AudioReceiveRenewalPending" xml:space="preserve"><value>暂时无法核验账号设备。当前授权到期前如未重新核验成功，播放将停止。</value></data>
   <data name="AudioReceiveWaiting" xml:space="preserve"><value>等待已连接设备的播放请求，每次请求需单独批准。</value></data>
   <data name="AudioReceiveNoConnectedDevice" xml:space="preserve"><value>接收已启用，请连接已认证的设备以接收音频。</value></data>
   <data name="AudioReceiveDisabled" xml:space="preserve"><value>选择输出设备并启用接收。输出设备必须支持原始捕获格式。</value></data>

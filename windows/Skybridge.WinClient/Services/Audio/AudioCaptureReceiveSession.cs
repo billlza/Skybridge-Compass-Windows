@@ -59,6 +59,10 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
     private ILanAudioStreamInbox? _inbox;
     private ILanAudioStreamInbox? _acceptedInbox;
     private AudioPlaybackPermission? _permission;
+    private readonly AudioAccountMembershipProvider? _renewalProvider;
+    private AudioMembershipRenewal? _renewal;
+    private Task? _renewalRun;
+    internal AudioRenewalState? RenewalState => Volatile.Read(ref _renewal)?.Status.State;
     private AudioCaptureReceiveFlow? _flow;
     private AudioReceiverControlWriter? _writer;
     private Task<AudioStreamingMessage>? _read;
@@ -78,7 +82,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         Func<ILanAudioStreamInbox, CancellationToken, Task<AccountAudioMembershipLease>> authorize,
         Func<CancellationToken, Task<string>> selectOutput, AudioPlaybackApprovalService approvals,
         Func<string, IExactPcmDevice>? openDevice = null, TimeProvider? time = null,
-        AudioOriginalFileReceiveRegistry? originalFiles = null)
+        AudioOriginalFileReceiveRegistry? originalFiles = null, AudioAccountMembershipProvider? renewalProvider = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _authorize = authorize ?? throw new ArgumentNullException(nameof(authorize));
@@ -87,6 +91,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         _openDevice = openDevice ?? OpenNative;
         _time = time ?? TimeProvider.System;
         _originalFiles = originalFiles;
+        _renewalProvider = renewalProvider;
     }
     internal AudioCaptureReceivePhase Phase => (AudioCaptureReceivePhase)Volatile.Read(ref _phase);
     internal bool NativeReleaseConfirmed => Volatile.Read(ref _nativeReleaseConfirmed);
@@ -180,6 +185,7 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
             if (_fileTicket is { } ticket) Try(() => ticket.CloseAsync().GetAwaiter().GetResult());
             if (primary is not null && _inbox is { } inbox && !_peerEnded)
                 Try(() => _session.SendAudioStopAsync(inbox, reason, CancellationToken.None).GetAwaiter().GetResult());
+            if (_renewalRun is { } monitoring) Try(() => monitoring.GetAwaiter().GetResult());
             if (_inbox is { } ownedInbox) Try(ownedInbox.Dispose);
             _scope!.Dispose();
         }
@@ -236,6 +242,12 @@ internal sealed class AudioCaptureReceiveSession : IAsyncDisposable
         _endpoint = AwaitAdmission(_selectOutput(Token), TimeSpan.FromSeconds(5));
         PhaseIs(AudioCaptureReceivePhase.AwaitingApproval);
         _permission = AwaitAdmission(_approvals.RequestAsync(_inbox, membership, _endpoint, Token), TimeSpan.FromSeconds(65));
+        if (_renewalProvider is { } provider)
+        {
+            var renewal = new AudioMembershipRenewal(provider, membership);
+            Volatile.Write(ref _renewal, renewal);
+            _renewalRun = Task.Run(() => renewal.RunAsync(Token));
+        }
         if (source is AudioPlaybackSource.OriginalFile original) return ReceiveFile(original);
         if (source is not AudioPlaybackSource.CapturedPcm capturedSource)
             throw new StreamFailure(AudioStreamingStopReason.UnsupportedSource, "Unsupported audio source type.");

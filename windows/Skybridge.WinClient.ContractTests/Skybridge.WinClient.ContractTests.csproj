@@ -118,6 +118,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\Audio\AudioAccountMembership.cs" Link="Services\Audio\AudioAccountMembership.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\Audio\AudioAccountMembershipClient.cs" Link="Services\Audio\AudioAccountMembershipClient.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\Audio\AudioAccountMembershipProvider.cs" Link="Services\Audio\AudioAccountMembershipProvider.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\Audio\AudioMembershipRenewal.cs" Link="Services\Audio\AudioMembershipRenewal.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\Audio\AccountAudioAuthorization.cs" Link="Services\Audio\AccountAudioAuthorization.cs" />
     <Compile Include="../Skybridge.WinClient/Services/FileTransfer/FileTransferHistoryArchive.cs" Link="Services/FileTransfer/FileTransferHistoryArchive.cs" />
     <Compile Include="../Skybridge.WinClient/Services/FileTransfer/FileSelectionDraft.cs" Link="Services/FileTransfer/FileSelectionDraft.cs" />

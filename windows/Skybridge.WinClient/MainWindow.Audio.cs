@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         _audioApprovals = new(new NativeAudioApproval(this));
         _audioReceiveHost = new((session, endpoint) => new(session,
             (inbox, token) => membership.LeaseAsync(inbox, token), _ => Task.FromResult(endpoint), _audioApprovals,
-            originalFiles: _remoteControlWorkspace.OriginalAudioFiles), _remoteControlWorkspace.OriginalAudioFiles);
+            originalFiles: _remoteControlWorkspace.OriginalAudioFiles, renewalProvider: membership), _remoteControlWorkspace.OriginalAudioFiles);
         _remoteControlWorkspace.ConfigureAudioReception(_audioReceiveHost);
         AutomationProperties.SetName(AudioOutputPicker, RemoteControlText("AudioReceiveOutputLabel"));
         AutomationProperties.SetName(AudioNetworkPicker, RemoteControlText("AudioReceiveNetworkLabel"));
@@ -94,9 +94,12 @@ public sealed partial class MainWindow
         else if (state.Enabled) text = RemoteControlText(state.ListeningDevices > 0 ? "AudioReceiveWaiting" :
             ordinaryPairingEnd ? "LanPairingEnded" : "AudioReceiveNoConnectedDevice");
         else text = RemoteControlText("AudioReceiveDisabled");
+        bool lastGrant = state.RenewalState is AudioRenewalState.Unavailable or AudioRenewalState.RetryPending;
+        if (!failed && !state.Stopping && lastGrant) text += "\n" + RemoteControlText("AudioReceiveRenewalPending");
         if (incoming?.Endpoint is { } address) text += $"\n{RemoteControlText("AudioReceiveListeningAt")} {address}";
         AudioReceiveStatus.Message = text;
-        AudioReceiveStatus.Severity = failed ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
+        AudioReceiveStatus.Severity = failed ? InfoBarSeverity.Error :
+            lastGrant && !state.Stopping ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
     }
     private string AudioFailureText(Exception error)
     {

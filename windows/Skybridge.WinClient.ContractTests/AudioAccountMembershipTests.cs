@@ -10,6 +10,12 @@ internal static class AudioAccountMembershipTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("live encrypted capture renews the same authorization and completes after its first expiry", ActiveRenewal),
+        ("audio membership advances only the current approved owner after a fresh roster GET", ContinuingLease),
+        ("audio renewal retries temporary requests at three bounded instants and never extends stale grants", TemporaryRenewal),
+        ("audio renewal rejects late contradictory observations, device denial and account replacement", NegativeRenewal),
+        ("audio renewal rejects transport security failures and cannot carry consent across owners", RenewalBoundary),
+        ("audio renewal on shutdown joins a canceled GET and rejects late positive data", RenewalCancellation),
         ("audio membership rejects malformed negative identity observations without revoking", MalformedNegative),
         ("audio membership uses only identity-bound GET and accepts registered offline devices", RequestShape),
         ("audio membership offline reconnect preserves the original finite evidence", OfflineReconnect),
@@ -128,6 +134,205 @@ internal static class AudioAccountMembershipTests
         internal Task<AudioRegistryObservation> Observe() => new AudioAccountMembershipClient(Http, Clock.Read).QueryAsync(Auth, Binding, default);
         public void Dispose() { Provider.DisposeAsync().AsTask().GetAwaiter().GetResult(); Http.Dispose(); }
     }
+    private static Task Advance(Clock clock, TimeSpan delay, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        clock.Advance(checked((long)delay.TotalMilliseconds));
+        return Task.CompletedTask;
+    }
+    private static async Task ActiveRenewal()
+    {
+        await using var audio = await AudioCaptureReceiveSessionTests.Fixture.Create();
+        var lan = audio.Lan;
+        var accept = lan.Session.AcceptAudioOfferAsync(lan.Token);
+        await lan.Session.SetCaptureReceiverEnabledAsync(true, lan.Token);
+        _ = await lan.Read();
+        AudioStreamingPcmFormat format = new(48000, 2, AudioStreamingEncoding.Float32, 32, 3);
+        await lan.SendAudio(new(audio.StreamId, new AudioStreamingBody.SystemCaptureOffer(format)));
+        using var inbox = await accept;
+        using var f = new Fixture(inbox.Binding);
+        var initial = (await f.Lease(inbox)).Evidence;
+        f.Clock.Advance(3_500_000);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Respond = async token =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(token);
+            return Reply(f.Body());
+        };
+        int approvals = 0;
+        audio.Decide = (request, _) => Task.FromResult(request.MembershipId == initial.Id && ++approvals == 1);
+        await using var receiver = new AudioCaptureReceiveSession(lan.Session,
+            (owner, token) => f.Lease(owner, ct: token), _ => Task.FromResult(AudioCaptureReceiveSessionTests.Endpoint),
+            audio.Approvals, _ => audio.Device, audio.Clock, renewalProvider: f.Provider);
+        var receiving = receiver.RunAcceptedAsync(inbox, lan.Token);
+        try
+        {
+            Require((await audio.Read()).Body is AudioStreamingBody.Accept &&
+                (await audio.Read()).Body == new AudioStreamingBody.SystemOutputReady(format), "Capture was not ready.");
+            await entered.Task.WaitAsync(lan.Token);
+            Require(receiver.RenewalState == AudioRenewalState.Checking && f.HttpCalls == 2, "Late entry did not start one verification.");
+        }
+        finally { release.TrySetResult(); }
+        while (receiver.RenewalState != AudioRenewalState.Waiting)
+        {
+            if (receiving.IsCompleted) { await receiving; throw new Exception("Playback ended during verification."); }
+            await Task.Delay(5, lan.Token);
+        }
+        f.Clock.Advance(101000);
+        await Failure(AudioMembershipFailure.Revoked, () => initial.RequireValid(initial.Scope, initial.Local, initial.Peer, f.Clock.Now));
+        var frame = new byte[8];
+        audio.Native.AllowRetirement = true;
+        await audio.Data(0, frame); await audio.End(frame);
+        Require((await audio.Read()).Body is AudioStreamingBody.ContentVerified { TotalBytes: 8 } &&
+            (await audio.Read()).Body is AudioStreamingBody.Credit { RetiredBytes: 8 } &&
+            (await audio.Read()).Body is AudioStreamingBody.PlaybackComplete { SourceFrames: 1 }, "Fresh authorization lost the verified tail.");
+        var receipt = await receiving.WaitAsync(lan.Token);
+        Require(approvals == 1 && f.HttpCalls == 2 && receipt.StreamId == audio.StreamId && receiver.NativeReleaseConfirmed &&
+            audio.Native.StartCalls == 1 && receiver.RenewalState == AudioRenewalState.Stopped, "Approval was replayed or monitoring outlived the owner.");
+        await lan.Barrier();
+    }
+
+    private static async Task ContinuingLease()
+    {
+        using var f = new Fixture(); using var inbox = new Inbox(f.Binding); using var second = new Inbox(f.Binding);
+        var live = await f.Lease(inbox); var stale = await f.Lease(second);
+        var previous = live.Evidence;
+        Require(ReferenceEquals(stale.Evidence, previous), "Expected the old cached grant on the inactive owner.");
+        var approval = new AudioPlaybackApprovalRequest(inbox, live, "selected-output");
+        var permission = new AudioPlaybackPermission(approval, default, default);
+        using var stop = new CancellationTokenSource();
+        var renewal = new AudioMembershipRenewal(f.Provider, live);
+        var steps = new List<long>();
+        f.Respond = _ =>
+        {
+            Require(renewal.Status.State == AudioRenewalState.Checking, "Renewal did not publish its live check.");
+            return f.HttpCalls == 2 ? Task.FromResult(Reply("{\"error\":\"registry_unavailable\"}", HttpStatusCode.ServiceUnavailable))
+                : Task.FromResult(Reply(f.Body()));
+        };
+        await renewal.RunAsync(stop.Token, (delay, token) =>
+        {
+            steps.Add((long)delay.TotalMilliseconds);
+            if (steps.Count == 2) Require(renewal.Status is { State: AudioRenewalState.RetryPending, Cause: TemporaryAudioRegistryException },
+                "A temporary service outage did not preserve its cause.");
+            if (steps.Count == 3) stop.Cancel();
+            return Advance(f.Clock, delay, token);
+        });
+        Require(steps.SequenceEqual(new long[] { 3480000, 45000, 3480000 }) && f.HttpCalls == 3 &&
+            renewal.Status.State == AudioRenewalState.Stopped && approval.MembershipId == previous.Id &&
+            live.Evidence.Id != previous.Id && live.Evidence.Issued == f.Clock.Now,
+            "The issuer changed the consent identity or used an unbounded renewal schedule.");
+        await Failure(AudioMembershipFailure.Revoked, stale.RequireEffectCurrent);
+        await Failure(AudioMembershipFailure.ScopeChanged, () => f.Provider.RenewAsync(live, previous, default));
+        Require(f.HttpCalls == 3, "A stale predecessor reached the server.");
+        f.Clock.Advance(76000);
+        permission.RequireEffectCurrent(inbox, inbox.Source, "selected-output");
+        await Throws<InvalidDataException>(() => Check(() => permission.RequireCurrent(second, second.Source, "selected-output")));
+        await Throws<InvalidDataException>(() => Check(() => permission.RequireCurrent(inbox, inbox.Source, "new-output")));
+        Require(ReferenceEquals((await f.Lease(inbox)).Evidence, live.Evidence), "The refreshed evidence was not the active cached result.");
+        f.Provider.Removed(f.Epoch, Entry(Peer(f.Binding)));
+        await Failure(AudioMembershipFailure.Revoked, () => permission.RequireEffectCurrent(inbox, inbox.Source, "selected-output"));
+    }
+
+    private static async Task TemporaryRenewal()
+    {
+        foreach (bool late in new[] { false, true })
+        {
+            using var f = new Fixture(); using var inbox = new Inbox(f.Binding);
+            var live = await f.Lease(inbox); var previous = live.Evidence;
+            var renewal = new AudioMembershipRenewal(f.Provider, live);
+            if (late) f.Clock.Advance(3_580_000);
+            f.Respond = _ => f.HttpCalls switch
+            {
+                2 => throw new HttpRequestException(HttpRequestError.NameResolutionError, "test DNS failure"),
+                3 => Task.FromResult(Reply("{}", HttpStatusCode.TooManyRequests)),
+                _ => Task.FromResult(Reply("{}", HttpStatusCode.GatewayTimeout))
+            };
+            var steps = new List<long>();
+            await renewal.RunAsync(default, (delay, token) =>
+            {
+                steps.Add((long)delay.TotalMilliseconds);
+                return Advance(f.Clock, delay, token);
+            });
+            Require(steps.SequenceEqual(late ? [0L] : new long[] { 3480000, 45000, 35000 }) &&
+                renewal.Status is { State: AudioRenewalState.Unavailable, Cause: TemporaryAudioRegistryException } &&
+                f.HttpCalls == steps.Count + 1 && ReferenceEquals(live.Evidence, previous), "Outage extended the deadline or caused a retry burst.");
+            live.RequireCurrent();
+            f.Clock.Advance(late ? 20000 : 40000);
+            await Failure(AudioMembershipFailure.Expired, live.RequireEffectCurrent);
+        }
+    }
+
+    private static async Task NegativeRenewal()
+    {
+        foreach (string reason in new[] { "denied", "changed", "removed", "relogin", "truncated", "wrong-account", "expired" })
+        {
+            using var f = new Fixture(); using var inbox = new Inbox(f.Binding); var live = await f.Lease(inbox);
+            var previous = live.Evidence;
+            var renewal = new AudioMembershipRenewal(f.Provider, live);
+            f.Respond = _ =>
+            {
+                var reply = f.Body(truncated: reason == "truncated");
+                switch (reason)
+                {
+                    case "denied": return Task.FromResult(Reply("{\"error\":\"device_frozen\"}", HttpStatusCode.ServiceUnavailable));
+                    case "changed": return Task.FromResult(Reply("{\"error\":\"current_identity_mismatch\"}", HttpStatusCode.BadGateway));
+                    case "removed": f.Provider.Removed(f.Epoch, Entry(Peer(f.Binding))); break;
+                    case "relogin": f.Epoch.Revoke(); f.Epoch = new(f.Epoch.Scope); break;
+                    case "wrong-account": f.Epoch.Revoke(); f.Epoch = new(AudioAccountScope.From(Authentication("replacement"))); break;
+                    case "expired": f.Clock.Advance(18000); reply = f.Body(); break;
+                }
+                return Task.FromResult(Reply(reply));
+            };
+            if (reason == "expired") f.Clock.Advance(3_585_000);
+            var failure = await Throws<Exception>(() => renewal.RunAsync(default, (delay, token) => Advance(f.Clock, delay, token)));
+            Require(failure is CurrentPathSignalServerException or AudioMembershipException or InvalidOperationException &&
+                renewal.Status.State == AudioRenewalState.Failed && ReferenceEquals(renewal.Status.Cause, failure) &&
+                ReferenceEquals(live.Evidence, previous) && f.HttpCalls == 2, "Permanent denial was retried, lost or replaced the predecessor: " + reason);
+            if (reason is "relogin" or "wrong-account")
+                await Throws<InvalidOperationException>(() => Check(live.RequireEffectCurrent));
+            else await Failure(AudioMembershipFailure.Revoked, live.RequireEffectCurrent);
+        }
+    }
+
+    private static async Task RenewalBoundary()
+    {
+        using var f = new Fixture(); using var inbox = new Inbox(f.Binding);
+        var live = await f.Lease(inbox); var previous = live.Evidence;
+        await Failure(AudioMembershipFailure.InvalidResponse, () => f.Provider.RenewAsync(live, previous, default));
+        live.RequireCurrent();
+        f.Respond = _ => throw new HttpRequestException(HttpRequestError.SecureConnectionError, "TLS rejected");
+        var renewal = new AudioMembershipRenewal(f.Provider, live);
+        var failure = await Throws<HttpRequestException>(() => renewal.RunAsync(default, (delay, token) => Advance(f.Clock, delay, token)));
+        Require(renewal.Status.State == AudioRenewalState.Failed && ReferenceEquals(renewal.Status.Cause, failure) && f.HttpCalls == 3,
+            "A connection security failure was mistaken for a temporary outage.");
+        await Failure(AudioMembershipFailure.Revoked, live.RequireCurrent);
+        await Throws<InvalidOperationException>(() => renewal.RunAsync(default));
+    }
+
+    private static async Task RenewalCancellation()
+    {
+        using var f = new Fixture(); using var inbox = new Inbox(f.Binding); var live = await f.Lease(inbox);
+        var previous = live.Evidence;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stop = new CancellationTokenSource();
+        f.Respond = async _ => { entered.SetResult(); await release.Task; return Reply(f.Body()); };
+        var renewal = new AudioMembershipRenewal(f.Provider, live);
+        var operation = renewal.RunAsync(stop.Token, (delay, token) => Advance(f.Clock, delay, token));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2)); stop.Cancel();
+            Require(!operation.IsCompleted, "Shutdown abandoned a pending device query.");
+        }
+        finally { release.TrySetResult(); }
+        await operation.WaitAsync(TimeSpan.FromSeconds(2));
+        Require(renewal.Status.State == AudioRenewalState.Stopped && ReferenceEquals(live.Evidence, previous) && f.HttpCalls == 2,
+            "Canceled verification installed a late positive response.");
+        live.RequireCurrent();
+    }
+
     private static async Task MalformedNegative()
     {
         foreach (var algorithm in new[] { false, true })

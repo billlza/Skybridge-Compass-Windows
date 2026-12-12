@@ -10,15 +10,53 @@ internal sealed class AccountAudioMembershipLease
     private readonly ILanAudioStreamInbox _inbox;
     private readonly Func<AudioAuthorizationTime> _clock;
     private readonly AudioDeviceIdentity _local, _peer;
+    private AudioAccountMembershipEvidence _evidence;
+    private Exception? _renewalFailure;
     internal AccountAudioMembershipLease(AudioAccountMembershipEvidence evidence, AccountAudioAuthorization epoch,
         ILanAudioStreamInbox inbox, Func<AudioAuthorizationTime> clock)
     {
-        Evidence = evidence; _epoch = epoch; _inbox = inbox; _clock = clock;
+        _evidence = evidence; _epoch = epoch; _inbox = inbox; _clock = clock;
         _local = AudioDeviceIdentity.From(inbox.Binding.LocalDeviceId, inbox.Binding.LocalProtocolIdentity);
         _peer = AudioDeviceIdentity.From(inbox.Binding.PeerDeviceId, inbox.Binding.PeerProtocolIdentity);
         RequireCurrent();
     }
-    internal AudioAccountMembershipEvidence Evidence { get; }
+    internal AudioAccountMembershipEvidence Evidence => Volatile.Read(ref _evidence);
+    internal ILanAudioStreamInbox Inbox => _inbox;
+    internal void FailRenewal(Exception failure) => Interlocked.CompareExchange(ref _renewalFailure, failure, null);
+    internal long RemainingMilliseconds(AudioAccountMembershipEvidence previous)
+    {
+        RequireCurrent();
+        var now = _clock();
+        previous.RequireValid(_epoch.Scope, _local, _peer, now);
+        if (!ReferenceEquals(previous, Evidence)) throw new AudioMembershipException(AudioMembershipFailure.IdentityChanged);
+        return Math.Min(previous.Expires.WallMilliseconds - now.WallMilliseconds,
+            previous.Expires.ContinuousMilliseconds - now.ContinuousMilliseconds);
+    }
+    internal void RequirePredecessor(AccountAudioAuthorization epoch, AudioAccountMembershipEvidence previous)
+    {
+        RequireCurrent();
+        if (!ReferenceEquals(_epoch, epoch) || !ReferenceEquals(Evidence, previous))
+            throw new AudioMembershipException(AudioMembershipFailure.ScopeChanged);
+    }
+    // Only the owning provider calls this while serializing publication and removal.
+    // A fresh account observation does not grant a new source, device or output.
+    internal void Advance(AccountAudioAuthorization epoch, AudioAccountMembershipEvidence previous,
+        AudioAccountMembershipEvidence fresh, CancellationToken token)
+    {
+        RequirePredecessor(epoch, previous);
+        var now = _clock();
+        previous.RequireValid(_epoch.Scope, _local, _peer, now);
+        fresh.RequireValid(_epoch.Scope, _local, _peer, now);
+        if (previous.Id == fresh.Id || previous.Issued.WallMilliseconds >= fresh.Issued.WallMilliseconds ||
+            previous.Issued.ContinuousMilliseconds >= fresh.Issued.ContinuousMilliseconds ||
+            previous.Expires.WallMilliseconds >= fresh.Expires.WallMilliseconds ||
+            previous.Expires.ContinuousMilliseconds >= fresh.Expires.ContinuousMilliseconds)
+            throw new AudioMembershipException(AudioMembershipFailure.InvalidResponse);
+        _epoch.RequireCurrent(); _inbox.RequireCurrent();
+        token.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(Interlocked.CompareExchange(ref _evidence, fresh, previous), previous))
+            throw new AudioMembershipException(AudioMembershipFailure.IdentityChanged);
+    }
     internal Guid StreamId => _inbox.StreamId;
     internal string SessionId => _inbox.Binding.SessionId;
     internal void RequireInbox(ILanAudioStreamInbox inbox)
@@ -32,7 +70,19 @@ internal sealed class AccountAudioMembershipLease
     {
         _inbox.RequireEffectCurrent();
         _epoch.RequireCurrent();
-        Evidence.RequireValid(_epoch.Scope, _local, _peer, _clock());
+        if (Volatile.Read(ref _renewalFailure) is { } failure)
+            throw new AudioMembershipException(AudioMembershipFailure.Revoked, failure);
+        var evidence = Evidence;
+        try { evidence.RequireValid(_epoch.Scope, _local, _peer, _clock()); }
+        catch (AudioMembershipException error) when (error.Reason == AudioMembershipFailure.Revoked &&
+            !ReferenceEquals(evidence, Evidence))
+        {
+            // The issuer published a successor for this exact lease and then retired
+            // its predecessor. A concurrent reader must validate that successor too.
+            Evidence.RequireValid(_epoch.Scope, _local, _peer, _clock());
+        }
+        if (Volatile.Read(ref _renewalFailure) is { } ended)
+            throw new AudioMembershipException(AudioMembershipFailure.Revoked, ended);
         _epoch.RequireCurrent();
         _inbox.RequireEffectCurrent();
     }
@@ -66,8 +116,18 @@ internal sealed class AudioAccountMembershipProvider : IAsyncDisposable
         _client = new(http, _clock, queryTimeout);
     }
 
-    internal async Task<AccountAudioMembershipLease> LeaseAsync(ILanAudioStreamInbox inbox,
-        CancellationToken cancellationToken, bool refresh = false)
+    internal Task<AccountAudioMembershipLease> LeaseAsync(ILanAudioStreamInbox inbox,
+        CancellationToken cancellationToken, bool refresh = false) =>
+        AcquireAsync(inbox, cancellationToken, refresh, null);
+
+    internal Task<AccountAudioMembershipLease> RenewAsync(AccountAudioMembershipLease lease,
+        AudioAccountMembershipEvidence previous, CancellationToken token) =>
+        AcquireAsync(lease.Inbox, token, true, new(lease, previous));
+
+    private sealed record Renewal(AccountAudioMembershipLease Lease, AudioAccountMembershipEvidence Previous);
+
+    private async Task<AccountAudioMembershipLease> AcquireAsync(ILanAudioStreamInbox inbox,
+        CancellationToken cancellationToken, bool refresh, Renewal? renewal)
     {
         ArgumentNullException.ThrowIfNull(inbox);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeToken);
@@ -90,6 +150,13 @@ internal sealed class AudioAccountMembershipProvider : IAsyncDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 return cachedLease;
             }
+            if (renewal is not null)
+            {
+                renewal.Lease.RequirePredecessor(epoch, renewal.Previous);
+                if (!_entries.Any(entry => ReferenceEquals(entry.Epoch, epoch) && ReferenceEquals(entry.Evidence, renewal.Previous)))
+                    throw new AudioMembershipException(AudioMembershipFailure.Revoked);
+                if (_pending is not null) throw new TemporaryAudioRegistryException(new InvalidOperationException("Registry request in progress."));
+            }
             if (_pending is not null) throw new InvalidOperationException("An audio membership request is already in progress.");
             request = new(epoch, local, peer); _pending = request;
         }
@@ -106,6 +173,10 @@ internal sealed class AudioAccountMembershipProvider : IAsyncDisposable
                 lock (_gate) RevokeIdentity(epoch, local);
                 throw;
             }
+            catch (Exception failure) when (renewal is not null && AudioMembershipRenewal.IsTemporaryRegistryFailure(failure))
+            {
+                throw new TemporaryAudioRegistryException(failure);
+            }
             ObserveFresh(epoch, observation);
             // Observe a completed, valid response before rejecting the now-ended requesting stream.
             cancellationToken.ThrowIfCancellationRequested(); RequireEpoch(epoch); inbox.RequireCurrent();
@@ -121,8 +192,19 @@ internal sealed class AudioAccountMembershipProvider : IAsyncDisposable
                     entry.Evidence.Local == local && entry.Evidence.Peer == peer).ToArray();
                 if (_entries.Count - previous.Length >= Capacity)
                     throw new InvalidOperationException("The audio membership cache is full.");
-                var lease = new AccountAudioMembershipLease(evidence, epoch, inbox, _clock);
-                cancellationToken.ThrowIfCancellationRequested();
+                AccountAudioMembershipLease lease;
+                if (renewal is not null)
+                {
+                    if (previous.Length != 1 || !ReferenceEquals(previous[0].Evidence, renewal.Previous))
+                        throw new AudioMembershipException(AudioMembershipFailure.Revoked);
+                    lease = renewal.Lease;
+                    lease.Advance(epoch, renewal.Previous, evidence, cancellationToken);
+                }
+                else
+                {
+                    lease = new(evidence, epoch, inbox, _clock);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
                 foreach (var entry in previous) { entry.Evidence.Revoke(); _entries.Remove(entry); }
                 _entries.Add(new(epoch, evidence));
                 return lease;

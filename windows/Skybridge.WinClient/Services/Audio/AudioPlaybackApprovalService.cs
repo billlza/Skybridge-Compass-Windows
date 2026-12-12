@@ -22,13 +22,13 @@ internal sealed class AudioPlaybackApprovalRequest
             throw new InvalidDataException("Playback approval requires an explicit bounded output endpoint ID.");
         membership.RequireInbox(inbox);
         _inbox = inbox; _membership = membership;
-        Source = inbox.Source; OutputEndpointId = outputEndpointId;
+        Source = inbox.Source; OutputEndpointId = outputEndpointId; MembershipId = membership.Evidence.Id;
         RequireCurrent();
     }
     internal Guid Id { get; } = Guid.NewGuid();
     internal Guid StreamId => _inbox.StreamId;
     internal string SessionId => _membership.SessionId;
-    internal Guid MembershipId => _membership.Evidence.Id;
+    internal Guid MembershipId { get; }
     internal AudioDeviceIdentity Sender => _membership.Evidence.Peer;
     internal AudioPlaybackSource Source { get; }
     internal string OutputEndpointId { get; }
