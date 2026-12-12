@@ -39,6 +39,40 @@ authenticated viewer/host configuration transaction and require a separate
 acknowledged reconfiguration implementation. Host start succeeds only for a
 confirmed enabled listener; it is not approval, first-frame or media proof.
 
+## File recipients and verified delivery
+
+Open the Windows app, sign in, and connect the receiver. In the folder containing
+the running client, use PowerShell to list its current file recipients. Replace
+`1234` with the process ID of the selected SkyBridge window.
+
+```powershell
+.\Invoke-SkyBridgeFile.ps1 -Action recipients -AppPid 1234 -Json
+.\Invoke-SkyBridgeFile.ps1 -Action send -AppPid 1234 -To '<device_ref>' -Path '.\report.pdf' -TimeoutSeconds 600 -Json
+```
+
+Choose the exact `device_ref` returned for the desired connection. Each
+`file-` reference binds the live route generation, device identity and signer.
+Network and USB routes require authenticated receiver approval support. A
+WebRTC route requires a confirmed comparison in a live room. Reconnects and
+changes of file route require a fresh selection. The command sends one regular
+local file and leaves the window's chosen files untouched.
+
+The command exits successfully only after the receiver confirms delivery and
+the client verifies the selected byte count and SHA-256. The delivery result
+includes the transfer ID and digest. If the final receipt is missing, check
+the receiver before trying again. The receiver decides whether to accept.
+
+The bundled script uses `SkyBridge.OperatorControl.v1.<PID>.Files` with the
+same local pipe controls as the short commands below. It checks the application
+PID, Windows user SID and access rules before writing. Keeping this command
+channel separate lets the existing app client read status or stop a desktop
+while a transfer waits for approval. The original status schema stays intact.
+
+Each request uses the existing version 1 envelope. `crossnet.file.recipients`
+takes an empty parameter object. `crossnet.file.send` takes exactly `device_ref`,
+`path` and `timeout_seconds` (1 through 3600). The channel accepts one active
+request and withdraws the transfer on client disconnect or app shutdown.
+
 ## Wire and failure contract
 
 One NDJSON request/response per connection; protocol `skybridge-app-control/1`,

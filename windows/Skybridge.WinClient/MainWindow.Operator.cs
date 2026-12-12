@@ -11,6 +11,7 @@ namespace Skybridge.WinClient;
 public sealed partial class MainWindow
 {
     private AppOperatorServer? _operatorServer;
+    private AppOperatorServer? _fileOperator;
     private readonly SettingsService _operatorSettings;
     private static readonly string[] OperatorMethods = ["app.status", "app.settings", "app.settings.set",
         "app.remote_desktop.interfaces", "app.remote_desktop.start", "app.remote_desktop.stop"];
@@ -22,6 +23,15 @@ public sealed partial class MainWindow
             if (_hostShutdownInProgress || _hostShutdownComplete)
                 throw new AppOperatorException("app_closing", "The application is closing.");
             return await HandleOperatorAsync(request, cancellation);
+        }, token);
+
+    private Task<JsonObject> DispatchFileAsync(AppOperatorRequest request, CancellationToken token)
+        => AppOperatorServer.DispatchAsync(action => DispatcherQueue.TryEnqueue(() => action()), cancellation =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (_hostShutdownInProgress || _hostShutdownComplete)
+                throw new AppOperatorException("app_closing", "The application is closing.");
+            return _fileTransferWorkspace.FileCommandAsync(request, cancellation);
         }, token);
 
     private JsonObject OperatorHostSnapshot()

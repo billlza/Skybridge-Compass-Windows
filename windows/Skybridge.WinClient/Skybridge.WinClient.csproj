@@ -167,6 +167,7 @@
     <Content Include="$(MicrosoftWindowsAppSDKPackageDir)tools\MSIX\win10-x64\Microsoft.WindowsAppRuntime.2.msix;$(MicrosoftWindowsAppSDKPackageDir)tools\MSIX\win10-x64\Microsoft.WindowsAppRuntime.Main.2.msix;$(MicrosoftWindowsAppSDKPackageDir)tools\MSIX\win10-x64\Microsoft.WindowsAppRuntime.Singleton.2.msix"
              Link="RuntimeDependencies\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\Scripts\install-windows-notification-runtime.ps1" Link="Install-NotificationRuntime.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\Scripts\Invoke-SkyBridgeFile.ps1" Link="Invoke-SkyBridgeFile.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

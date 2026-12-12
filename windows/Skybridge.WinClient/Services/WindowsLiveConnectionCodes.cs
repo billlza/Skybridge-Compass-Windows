@@ -473,14 +473,22 @@ internal sealed class WindowsLiveConnectionCodes(
         return await session.ReadMacDirectoryAsync(Check, token).ConfigureAwait(false);
     }
 
-    internal WindowsWebRtcFileRecipient? FileRecipient { get { lock (_gate) return _fileSession?.Recipient; } }
+    internal WindowsWebRtcFileRecipient? FileRecipient
+    {
+        get
+        {
+            lock (_gate)
+                return _current is { Stop.IsCancellationRequested: false } && _fileSession is { HasFilePeer: true } session
+                    ? session.Recipient : null;
+        }
+    }
     internal Task<ClassicFileTransferResult> SendFileAsync(WindowsWebRtcFileRecipient recipient, string id, string path,
         IProgress<ClassicFileTransferProgress>? progress, CancellationToken token, FileSendSettings? settings = null)
     {
         lock (_gate)
         {
             var session = _fileSession;
-            if (session is null || session.Recipient != recipient) throw new InvalidOperationException("The selected WebRTC session ended.");
+            if (session is null || FileRecipient != recipient) throw new InvalidOperationException("The selected WebRTC session ended.");
             return session.SendFileAsync(id, path, progress, token, settings);
         }
     }

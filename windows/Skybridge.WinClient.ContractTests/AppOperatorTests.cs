@@ -6,10 +6,13 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Skybridge.WinClient.Services;
 
-internal static class AppOperatorTests
+internal static partial class AppOperatorTests
 {
     internal static IEnumerable<(string Name, Func<Task> Run)> Cases =>
     [
+        ("file operator lists only current verified recipients and rejects stale or ambiguous selections", FileCatalogAsync),
+        ("file operator waits for receiver authorization and the exact disk receipt over a live pipe", OperatorReceiptAsync),
+        ("file operator cancels a pending command when the pipe client leaves", FileCommandDisconnectedAsync),
         ("app operator rejects malformed and duplicate command envelopes", RejectEnvelopesAsync),
         ("app operator bounds framing and requires a complete newline", FramingAsync),
         ("app settings require independent persisted readback", SettingsReadbackAsync),

@@ -140,6 +140,16 @@ public sealed partial class MainWindow : Window
         SizeAndCenter();
         _operatorServer = new AppOperatorServer(DispatchOperatorAsync,
             error => WindowsRuntimeLog.Write(WindowsLogLevel.Error, "AppOperator", error.GetType().Name));
+        try
+        {
+            _fileOperator = new AppOperatorServer(DispatchFileAsync,
+                error => WindowsRuntimeLog.Write(WindowsLogLevel.Error, "FileOperator", error.GetType().Name),
+                AppFileOperator.PipeName(Environment.ProcessId));
+        }
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            WindowsRuntimeLog.Write(WindowsLogLevel.Error, "FileOperator", $"Local file commands unavailable ({error.GetType().Name}).");
+        }
 
         // Restore a remembered Supabase session (DPAPI) on launch so the account block shows
         // the real signed-in user without a tap. Queued on the UI dispatcher: HydrateFromStore
@@ -271,6 +281,11 @@ public sealed partial class MainWindow : Window
         _hostShutdownInProgress = true;
         try
         {
+            if (_fileOperator is { } files)
+            {
+                await files.DisposeAsync();
+                _fileOperator = null;
+            }
             if (_operatorServer is { } operatorServer)
             {
                 await operatorServer.DisposeAsync();

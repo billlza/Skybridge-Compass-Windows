@@ -162,11 +162,49 @@ internal sealed class AppOperatorServer : IAsyncDisposable
                 try { await ServeAsync().ConfigureAwait(false); }
                 catch (IOException error) { _reportFailure(error); }
                 catch (OperationCanceledException error) when (!_lifetime.IsCancellationRequested) { _reportFailure(error); }
-                finally { if (_pipe.IsConnected) _pipe.Disconnect(); }
+                // A successful accept owns one disconnect, even when a
+                // failed write has already changed IsConnected to false.
+                // Otherwise the next accept reuses a broken pipe instance.
+                finally { _pipe.Disconnect(); }
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) { _reportFailure(error); }
+    }
+
+    private async Task<JsonObject> ExecuteFileAsync(AppOperatorRequest request, CancellationTokenSource lifetime)
+    {
+        int seconds = AppFileOperator.Deadline(request.Parameters);
+        lifetime.CancelAfter(TimeSpan.FromSeconds(seconds));
+        // This connection represents exactly one command. EOF revokes the
+        // request. A second byte stream cannot be appended as another command.
+        using var watch = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        var departure = _pipe.ReadAsync(new byte[1], watch.Token).AsTask();
+        try
+        {
+            var work = _execute(request, lifetime.Token);
+            if (await Task.WhenAny(work, departure).ConfigureAwait(false) == departure)
+            {
+                await lifetime.CancelAsync().ConfigureAwait(false);
+                // Keep the worker and its cleanup owned until they retire.
+                await work.ConfigureAwait(false);
+                throw new AppOperatorException("file_client_departed", "The file command client disconnected or sent extra input.");
+            }
+            return await work.ConfigureAwait(false);
+        }
+        finally
+        {
+            await watch.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                int count = await departure.ConfigureAwait(false);
+                if (count > 0) _reportFailure(new InvalidDataException("Extra data after a file command."));
+            }
+            catch (OperationCanceledException) when (watch.IsCancellationRequested)
+            {
+                // The single command completed or the server stopped reading.
+            }
+        }
     }
 
     private async Task ServeAsync()
@@ -179,7 +217,9 @@ internal sealed class AppOperatorServer : IAsyncDisposable
         {
             var request = Parse(await ReadMessageAsync(_pipe, requestLifetime.Token).ConfigureAwait(false));
             id = request.Id;
-            var result = await _execute(request, requestLifetime.Token).ConfigureAwait(false);
+            var result = request.Method == AppFileOperator.Send
+                ? await ExecuteFileAsync(request, requestLifetime).ConfigureAwait(false)
+                : await _execute(request, requestLifetime.Token).ConfigureAwait(false);
             response = new() { ["protocol"] = Protocol, ["id"] = id, ["success"] = true, ["result"] = result };
         }
         catch (Exception error) when (error is not OutOfMemoryException)

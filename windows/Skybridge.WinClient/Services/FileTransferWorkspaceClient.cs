@@ -1,15 +1,9 @@
 using System.Runtime.Versioning;
+using System.Text.Json.Nodes;
 using Skybridge.WinClient.Services.FileTransfer;
 using Skybridge.WinClient.Services.RemoteControl;
 
 namespace Skybridge.WinClient.Services;
-
-internal abstract record FileRecipientSelection
-{
-    internal sealed record Connected(LanFileRecipient Recipient) : FileRecipientSelection;
-    internal sealed record WebRtc(WindowsWebRtcFileRecipient Recipient) : FileRecipientSelection;
-    internal sealed record Discovered(DiscoveryBrowserPeerCandidate Candidate) : FileRecipientSelection;
-}
 
 internal interface IFileTransferSelectionClient
 {
@@ -280,6 +274,78 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         finally { _outbound.Release(); }
     }
 
+    internal Task<JsonObject> FileCommandAsync(AppOperatorRequest command, CancellationToken token)
+    {
+        var epoch = _accountEpoch() ?? throw new AppOperatorException("sign_in_required", "Sign in to the visible app first.");
+        var account = RequireAccount();
+        void RequireOwner()
+        {
+            epoch.RequireCurrent();
+            if (!ReferenceEquals(_accountEpoch(), epoch) || RequireAccount().NebulaId != account.NebulaId)
+                throw new AppOperatorException("account_changed", "Select a file recipient under the current account.");
+        }
+        AppFileRecipient[] Recipients()
+        {
+            RequireOwner();
+            return AppFileRecipient.Current(_workspace.ConnectedFileRecipients(account), _codes?.FileRecipient);
+        }
+        async Task<ClassicFileTransferResult> Transmit(FileRecipientSelection selection, string path, CancellationToken cancellation)
+        {
+            if (!await _outbound.WaitAsync(0, cancellation))
+                throw new AppOperatorException("file_transfer_busy", "A selection or transfer is in progress.");
+            CancellationTokenSource? operation = null;
+            try
+            {
+                RequireOwner();
+                operation = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellation, _connectionsLifetime.Token, _lifetime.Token);
+                lock (_state)
+                {
+                    if (_draft.HasContinuation || _draft.NeedsReceiptCheck)
+                        throw new AppOperatorException("pending_file_decision", "Resolve the existing file in the app first.");
+                    _sending = operation;
+                }
+                DraftChanged?.Invoke();
+                using var slot = _selection.TransferSlots is { } slots ? await slots.AcquireAsync(operation.Token) : null;
+                operation.Token.ThrowIfCancellationRequested();
+                RequireOwner();
+                using var power = WindowsPowerKeepAwake.ForFileTransfer(_selection.KeepAwakeDuringTransfer);
+                // Never merge a command into the user's draft. The exact live route
+                // is resolved again after waiting for transfer capacity.
+                if (selection is FileRecipientSelection.Connected live)
+                {
+                    var session = _workspace.RequireConnectedFileRecipient(live.Recipient, account);
+                    var attempt = live.Recipient.SupportsResume ? new ClassicSendAttempt() : null;
+                    return await SendFileAsync((id, file, ct) => SendConnectedAsync(session, live.Recipient, id, file, ct, attempt),
+                        path, operation.Token, attempt?.Id);
+                }
+                if (selection is FileRecipientSelection.WebRtc room)
+                    return await SendFileAsync((id, file, ct) => SendInRoomAsync(room.Recipient, id, file, ct),
+                        path, operation.Token, null);
+                throw new AppOperatorException("file_recipient_no_longer_current", "Choose an authenticated receiver.");
+            }
+            finally
+            {
+                lock (_state) _sending = null;
+                operation?.Dispose();
+                _outbound.Release();
+                DraftChanged?.Invoke();
+            }
+        }
+        return AppFileOperator.ExecuteAsync(command, Recipients, Transmit, token);
+    }
+
+    private Task<ClassicFileTransferResult> SendConnectedAsync(LanProductControlSession session,
+        LanFileRecipient recipient, string id, string path, CancellationToken token, ClassicSendAttempt? attempt)
+        => ClassicFileTransferSender.SendToRecipientAsync(session, recipient, id, path,
+            recipient.IsUsb ? new TransferProgress(p => ReportProgress(p, "USB · PQC")) : _progress,
+            token, _selection.SendSettings, attempt);
+
+    private Task<ClassicFileTransferResult> SendInRoomAsync(WindowsWebRtcFileRecipient recipient,
+        string id, string path, CancellationToken token)
+        => (_codes ?? throw new InvalidOperationException(_text("FileTransferLiveNoPeers")))
+            .SendFileAsync(recipient, id, path, new TransferProgress(ReportWebRtcProgress), token, _selection.SendSettings);
+
     internal async Task<FileTransferWorkspaceActionResult> SendDraftAsync()
     {
         if (!await _outbound.WaitAsync(0)) throw new InvalidOperationException(_text("FileTransferLiveBusy"));
@@ -331,13 +397,12 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     signerFingerprint = live.Recipient.SignerFingerprint;
                     lifetime = connected.Lifetime;
                     canResume = live.Recipient.SupportsResume;
-                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(connected, live.Recipient, id, path, live.Recipient.IsUsb ? new TransferProgress(p => ReportProgress(p, "USB · PQC")) : _progress, ct, _selection.SendSettings, attempt);
+                    send = (id,path,ct) => SendConnectedAsync(connected, live.Recipient, id, path, ct, attempt);
                     break;
                 case FileRecipientSelection.WebRtc online:
                     deviceId = online.Recipient.DeviceId;
                     signerFingerprint = online.Recipient.SignerFingerprint;
-                    var codes = _codes ?? throw new InvalidOperationException(_text("FileTransferLiveNoPeers"));
-                    send = (id,path,ct) => codes.SendFileAsync(online.Recipient, id, path, new TransferProgress(ReportWebRtcProgress), ct, _selection.SendSettings);
+                    send = (id,path,ct) => SendInRoomAsync(online.Recipient, id, path, ct);
                     break;
                 case FileRecipientSelection.Discovered discovery:
                     CheckRecipient(RemoteControlHandshakeBinding.CanonicalDeviceId(discovery.Candidate.Peer.DeviceId),
@@ -349,7 +414,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     signerFingerprint = recipient.SignerFingerprint;
                     lifetime = session.Lifetime;
                     canResume = recipient.SupportsResume;
-                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(session, recipient, id, path, _progress, ct, _selection.SendSettings, attempt);
+                    send = (id,path,ct) => SendConnectedAsync(session, recipient, id, path, ct, attempt);
                     break;
                 default: throw new InvalidOperationException("Unknown file recipient selection.");
             }
@@ -423,7 +488,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         }
     }
 
-    private async Task SendFileAsync(Func<string, string, CancellationToken, Task<ClassicFileTransferResult>> send, string path, CancellationToken token, string? originalId)
+    private async Task<ClassicFileTransferResult> SendFileAsync(Func<string, string, CancellationToken, Task<ClassicFileTransferResult>> send, string path, CancellationToken token, string? originalId)
     {
         var transferId = originalId ?? Guid.NewGuid().ToString("D");
         try
@@ -431,6 +496,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             SetStatus(_text("FileTransferLiveSending"));
             var result = await send(transferId, path, token);
             Complete(transferId, Path.GetFileName(path), result, null);
+            return result;
         }
         catch (Exception failure) { Complete(transferId, Path.GetFileName(path), null, failure); throw; }
     }

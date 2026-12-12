@@ -378,6 +378,18 @@ jobs:
             } until ($client.MainWindowHandle -ne [IntPtr]::Zero -or [DateTime]::UtcNow -ge $deadline)
             if ($client.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Release client did not open a window' }
             Write-Host "Release window ready: $($client.MainWindowTitle)"
+            $fileCommand = Join-Path $bundle 'Invoke-SkyBridgeFile.ps1'
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $fileCommand).Hash -ne
+                (Get-FileHash -Algorithm SHA256 -LiteralPath 'Scripts/Invoke-SkyBridgeFile.ps1').Hash) {
+              throw 'The packaged file command differs from the reviewed source'
+            }
+            try {
+              & $fileCommand -Action recipients -AppPid $client.Id -Json | Out-Null
+              throw 'A fresh, signed-out client exposed a file recipient catalog'
+            } catch {
+              if ($_.Exception.Message -cne 'SkyBridge file command failed (sign_in_required).') { throw }
+              Write-Host 'PASS packaged file client verified the application PID, private pipe and signed-out denial'
+            }
           } finally {
             if (!$client.HasExited) { $client.Kill(); $client.WaitForExit() }
             $client.Dispose()

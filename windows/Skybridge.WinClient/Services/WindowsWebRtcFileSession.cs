@@ -21,6 +21,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     private readonly CancellationToken _token;
     private Pending? _waiting;
     private WebRtcDesktopLink? _desktop;
+    internal bool HasFilePeer => !_token.IsCancellationRequested && _plane.IsConnected && PairingApproved.IsCompletedSuccessfully;
     internal bool HasDesktopPeer => !_token.IsCancellationRequested && _plane.IsConnected && _pairing.HasApprovedDesktopIdentity;
 
     internal WebRtcDesktopLink OpenDesktop(WindowsWebRtcFileRecipient selected, Action requireCurrent)
