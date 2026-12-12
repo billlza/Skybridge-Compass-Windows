@@ -344,10 +344,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                         discovery.Candidate.Peer.PublicKeyFingerprint);
                     batch.Token.ThrowIfCancellationRequested();
                     var session = await ConnectAsync(discovery.Candidate, account);
-                    session.RequireFileTransferRoute(discovery.Candidate);
-                    var recipient = session.CurrentFileRecipient() ?? throw new InvalidOperationException(_text("FileTransferLiveNoPeers"));
-                    if (recipient.Port != discovery.Candidate.Routes.FileTransfer?.Port)
-                        throw new InvalidOperationException(_text("FileTransferLiveNoPeers"));
+                    var recipient = session.RequireFileTransferRoute(discovery.Candidate);
                     deviceId = recipient.DeviceId;
                     signerFingerprint = recipient.SignerFingerprint;
                     lifetime = session.Lifetime;
@@ -460,8 +457,16 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         SetStatus(_text("FileTransferLiveConnecting"));
         var epoch = _accountEpoch() ?? throw new InvalidOperationException(_text("FileTransferLiveSignIn"));
         epoch.RequireCurrent();
-        var session = await _workspace.ConnectControlAsync(peer, account, _listener.Port, _connectionsLifetime.Token,
-            _selection.CompareLanDeviceAsync, epoch.RequireCurrent);
+        LanProductControlSession session;
+        try
+        {
+            session = await _workspace.ConnectControlAsync(peer, account, _listener.Port, _connectionsLifetime.Token,
+                _selection.CompareLanDeviceAsync, epoch.RequireCurrent);
+        }
+        catch (FileServiceUnavailableException failure)
+        {
+            throw new IOException(_text("FileTransferLinuxUnavailable"), failure);
+        }
         ObserveConnectedPeer(epoch, session);
         return session;
     }

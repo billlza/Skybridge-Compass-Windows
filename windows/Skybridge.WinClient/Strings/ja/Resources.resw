@@ -1799,6 +1799,8 @@
   <data name="FileTransferLiveDestinationLabel" xml:space="preserve">
     <value>保存先</value>
   </data>
+  <data name="FileTransferLinuxCheck" xml:space="preserve"><value>Linux · 接続後に受信可否を確認</value></data>
+  <data name="FileTransferLinuxUnavailable" xml:space="preserve"><value>Linux デバイスのファイル受信が有効ではありません。相手側でクラシックファイル受信を有効にして再接続してください。</value></data>
   <data name="FileTransferLiveNoPeers" xml:space="preserve">
     <value>ファイル転送デバイスが見つかりません。同じネットワークで両方のアプリを起動してください</value>
   </data>

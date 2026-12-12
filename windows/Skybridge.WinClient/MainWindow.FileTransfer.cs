@@ -314,10 +314,10 @@ public sealed partial class MainWindow
                 DiscoveryBrowserAction.Refresh, SkyBridgeProtocolConstants.TcpControlDnsSdService,
                 "", "", false, WindowsDiscoveryBrowserClient.DefaultInputPolicy.ExtendedSearchSeconds), cancellationToken);
             var candidates = snapshot.Peers.ToArray();
-            var files = candidates.Where(peer => peer.Routes.FileTransfer is not null)
-                .DistinctBy(peer => (peer.Peer.DeviceId, peer.Peer.PublicKeyFingerprint, peer.Routes.FileTransfer)).ToArray();
-            if (files.Length == 0) throw new InvalidOperationException(window.RemoteControlText("FileTransferLiveNoPeers"));
-            var picker = new ComboBox { MinWidth = 380, ItemsSource = files.Select(peer => new PeerChoice(peer, peer.Peer.DisplayName)).ToArray(),
+            var files = DiscoveryPeerRoutes.FileConnectionChoices(candidates);
+            if (files.Count == 0) throw new InvalidOperationException(window.RemoteControlText("FileTransferLiveNoPeers"));
+            var picker = new ComboBox { MinWidth = 380, ItemsSource = files.Select(peer => new PeerChoice(peer,
+                peer.IsLinuxFileControl ? $"{peer.Peer.DisplayName} · {window.RemoteControlText("FileTransferLinuxCheck")}" : peer.Peer.DisplayName)).ToArray(),
                 DisplayMemberPath = nameof(PeerChoice.Name), PlaceholderText = window.RemoteControlText("FileTransferLiveChoosePeer") };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(picker, "Skybridge.FileTransfer.Peer");
             var dialog = new ContentDialog {

@@ -394,7 +394,8 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             {
                 // Reuse only if the currently selected identity and both routes still
                 // belong to this exact session. Route changes require an explicit disconnect.
-                existing.RequireFileTransferRoute(candidate);
+                await existing.ResolveFileRecipientAsync(candidate, cancellationToken).ConfigureAwait(false);
+                requireCurrent?.Invoke();
                 return existing;
             }
             if (_controlSessions.Count >= 8) throw new InvalidOperationException("Eight device sessions are already open. Disconnect before adding another.");
@@ -414,8 +415,19 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                 authority = new(route, new(peer.DeviceId, peer.ProtocolPublicKeyFingerprint), identity.CreateWebRtcInitiator(peer), accountDevice, local);
             }
             var session = await LanProductControlSession.ConnectAsync(authority, localFileTransferPort, cancellationToken).ConfigureAwait(false);
-            try { requireCurrent?.Invoke(); cancellationToken.ThrowIfCancellationRequested(); }
-            catch { await session.DisposeAsync().ConfigureAwait(false); throw; }
+            try
+            {
+                if (compareFilePeer is not null)
+                    await session.ResolveFileRecipientAsync(candidate, cancellationToken).ConfigureAwait(false);
+                requireCurrent?.Invoke();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (Exception failure)
+            {
+                try { await session.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception cleanup) { throw new AggregateException("File connection admission and cleanup failed.", failure, cleanup); }
+                throw;
+            }
             lock (_stateGate) _controlSessions.Add(deviceId, session);
             // The registered session remains owned even if feature startup fails;
             // explicit disconnect must drain any actual consumer before removal.

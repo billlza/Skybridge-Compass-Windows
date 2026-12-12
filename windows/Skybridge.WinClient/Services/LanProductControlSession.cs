@@ -8,6 +8,9 @@ namespace Skybridge.WinClient.Services;
 internal sealed record LanFileRecipient(Guid RouteGeneration, string DeviceId, string SignerFingerprint,
     ushort Port, string DisplayName, bool SupportsResume = false, bool SupportsApproval = false, bool IsUsb = false);
 
+internal sealed class FileServiceUnavailableException(Exception cause)
+    : IOException("The authenticated peer did not offer a file service.", cause);
+
 /// <summary>One authenticated compatible-LAN control session shared by native feature operations.</summary>
 internal sealed class LanProductControlSession : IAsyncDisposable
 {
@@ -23,6 +26,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime;
     private readonly Audio.LanAudioReceiver _audio;
     private readonly TaskCompletionSource _admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _initialFileOffer = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _readyForHeartbeat = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _stateGate = new();
     private readonly ulong _admissionPing = BinaryPrimitives.ReadUInt64BigEndian(RandomNumberGenerator.GetBytes(8));
@@ -416,22 +420,53 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         }
     }
 
-    internal void RequireFileTransferRoute(DiscoveryBrowserPeerCandidate candidate)
+    private DiscoveryPeerEndpoint RequireSelectedControl(DiscoveryBrowserPeerCandidate candidate)
+    {
+        if (!IsReady) throw new InvalidOperationException("An established LAN control session is required for file transfer.");
+        if (_controlEndpoint is null || IsUsb || RemoteAddress is null)
+            throw new InvalidDataException("This MAIN session has no admitted outbound LAN discovery route.");
+        var control = candidate.Routes.Control ?? throw new InvalidOperationException("The peer has no resolved control route.");
+        if (RemoteControlHandshakeBinding.CanonicalDeviceId(candidate.Peer.DeviceId) != _peer.PeerDeviceId ||
+            candidate.Peer.PublicKeyFingerprint != _peer.PeerPublicKeyFingerprint || control != _controlEndpoint)
+            throw new InvalidDataException("The selected device does not match the authenticated control endpoint.");
+        return control;
+    }
+
+    internal async Task<LanFileRecipient> ResolveFileRecipientAsync(DiscoveryBrowserPeerCandidate candidate, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (candidate.IsLinuxFileControl)
+        {
+            lock (_stateGate) RequireSelectedControl(candidate);
+            // The encrypted endpoint update can follow the initial identity and
+            // heartbeat. Never reuse this signal as authority after a revocation.
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, Lifetime);
+            try { await _initialFileOffer.Task.WaitAsync(TimeSpan.FromSeconds(5), wait.Token).ConfigureAwait(false); }
+            catch (TimeoutException timeout) { throw new FileServiceUnavailableException(timeout); }
+        }
+        token.ThrowIfCancellationRequested();
+        return RequireFileTransferRoute(candidate);
+    }
+
+    internal LanFileRecipient RequireFileTransferRoute(DiscoveryBrowserPeerCandidate candidate)
     {
         lock (_stateGate)
         {
-            if (!IsReady) throw new InvalidOperationException("An established LAN control session is required for file transfer.");
-            if (_controlEndpoint is null)
-                throw new InvalidDataException("An incoming MAIN session has no admitted outbound discovery route.");
-            var identity = Volatile.Read(ref _remoteIdentity) ?? throw new InvalidOperationException("Peer identity is not established.");
+            var control = RequireSelectedControl(candidate);
+            var recipient = CurrentFileRecipient()
+                ?? throw new InvalidDataException("The peer has no active authenticated file service.");
+            if (candidate.IsLinuxFileControl)
+            {
+                if (!recipient.SupportsApproval)
+                    throw new InvalidDataException("A session-only file port requires authenticated file approval.");
+                return recipient;
+            }
             var route = candidate.Routes.FileTransfer ?? throw new InvalidOperationException("The peer has no resolved file-transfer route.");
-            var control = candidate.Routes.Control ?? throw new InvalidOperationException("The peer has no resolved control route.");
-            if (RemoteControlHandshakeBinding.CanonicalDeviceId(candidate.Peer.DeviceId) != _peer.PeerDeviceId ||
-                candidate.Peer.PublicKeyFingerprint != _peer.PeerPublicKeyFingerprint || control != _controlEndpoint ||
-                route.Service != SkyBridgeProtocolConstants.FileTransferDnsSdService || route.Provenance != "resolved-dns-sd-endpoint" ||
+            if (route.Service != SkyBridgeProtocolConstants.FileTransferDnsSdService || route.Provenance != "resolved-dns-sd-endpoint" ||
                 !string.Equals(route.HostName.TrimEnd('.'), control.HostName.TrimEnd('.'), StringComparison.OrdinalIgnoreCase) ||
-                route.Port != identity.FileTransferPort || identity.Capabilities?.Contains("file_transfer", StringComparer.Ordinal) != true)
+                route.Port != recipient.Port)
                 throw new InvalidDataException("The authenticated control identity did not admit the selected file-transfer route.");
+            return recipient;
         }
     }
 
@@ -524,6 +559,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                                 _fileRouteLifetime = new();
                             }
                             Volatile.Write(ref _remoteIdentity, identity);
+                            if (GeneralFilePort(identity) is not null) _initialFileOffer.TrySetResult();
                         }
                         if (retiredRoute is not null)
                         {

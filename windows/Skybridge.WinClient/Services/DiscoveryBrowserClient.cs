@@ -536,6 +536,20 @@ public sealed record DiscoveryBrowserPeerCandidate(
     string CapabilitiesSummary,
     string TrustSummary)
 {
+    // Linux creates a per-peer listener only after MAIN is authenticated.
+    // The control SRV permits offering a connection, never a file socket.
+    internal bool IsLinuxFileControl =>
+        Peer is { ServiceKind: CoreDiscoveryServiceKind.TcpFallback, Platform: CorePeerPlatform.Unknown,
+            PlatformLabel: "linux", ProtocolVersion: "2" } &&
+        RemoteControlHandshakeBinding.CanonicalDeviceIdOrNull(Peer.DeviceId) is not null &&
+        Peer.PublicKeyFingerprint.Length == 64 && Peer.PublicKeyFingerprint.All(char.IsAsciiHexDigitLower) &&
+        Routes is { FileTransfer: null, RemoteDesktop: null, Control: {
+            Service: SkyBridgeProtocolConstants.TcpControlDnsSdService, Port: > 0, Provenance: "resolved-dns-sd-endpoint"
+        } control } && !string.IsNullOrWhiteSpace(control.HostName);
+
+    internal bool CanRequestFileConnection => !string.IsNullOrEmpty(Peer.PublicKeyFingerprint) &&
+        (Routes.FileTransfer is not null || IsLinuxFileControl);
+
     internal AdvertisedSignal? Signal { get; init; }
     public DiscoveryPeerRoutes Routes { get; init; } = DiscoveryPeerRoutes.Empty;
 
@@ -548,20 +562,46 @@ public sealed record DiscoveryBrowserPeerCandidate(
 // without pulling in this file's browse machinery, codec, and protocol tables.
 public sealed partial record DiscoveryPeerRoutes
 {
+    internal static IReadOnlyList<DiscoveryBrowserPeerCandidate> FileConnectionChoices(
+        IReadOnlyList<DiscoveryBrowserPeerCandidate> peers)
+    {
+        var explicitFiles = peers.Where(p => p.Routes.FileTransfer is not null && p.CanRequestFileConnection)
+            .DistinctBy(p => (p.Peer.DeviceId, p.Peer.PublicKeyFingerprint, p.Routes.FileTransfer)).ToArray();
+        var advertised = explicitFiles.Select(p => (RemoteControlHandshakeBinding.CanonicalDeviceIdOrNull(p.Peer.DeviceId),
+            p.Peer.PublicKeyFingerprint)).ToHashSet();
+        var sessionControls = peers.Where(p => p.IsLinuxFileControl)
+            .Where(p => !advertised.Contains((RemoteControlHandshakeBinding.CanonicalDeviceId(p.Peer.DeviceId), p.Peer.PublicKeyFingerprint)))
+            .DistinctBy(p => (RemoteControlHandshakeBinding.CanonicalDeviceId(p.Peer.DeviceId), p.Peer.PublicKeyFingerprint, p.Routes.Control));
+        return [..explicitFiles, ..sessionControls];
+    }
+
     internal static DiscoveryBrowserPeerCandidate JoinFileTransferServices(DiscoveryBrowserPeerCandidate filePeer,
         IEnumerable<DiscoveryBrowserPeerCandidate> peers)
     {
+        var identity = RemoteControlHandshakeBinding.CanonicalDeviceId(filePeer.Peer.DeviceId);
+        var matched = peers.Where(p => RemoteControlHandshakeBinding.CanonicalDeviceIdOrNull(p.Peer.DeviceId) == identity).ToArray();
+        if (!matched.Contains(filePeer) || string.IsNullOrWhiteSpace(filePeer.Peer.PublicKeyFingerprint) ||
+            matched.Any(p => p.Peer.PublicKeyFingerprint != filePeer.Peer.PublicKeyFingerprint))
+            throw new InvalidDataException("The selected discovery identity changed. Refresh device discovery.");
+
+        var tcp = matched.Select(p => p.Routes.Control).OfType<DiscoveryPeerEndpoint>()
+            .Where(route => route.Service == SkyBridgeProtocolConstants.TcpControlDnsSdService &&
+                route.Provenance == "resolved-dns-sd-endpoint" && route.Port > 0)
+            .Distinct().ToArray();
+        if (filePeer.IsLinuxFileControl)
+        {
+            if (tcp.Length != 1 || tcp[0] != filePeer.Routes.Control)
+                throw new InvalidDataException("The file connection requires one resolved Linux control service.");
+            // A separately published file SRV must still be checked exactly.
+            var advertised = matched.Where(p => p.Routes.FileTransfer is not null).DistinctBy(p => p.Routes.FileTransfer).ToArray();
+            if (advertised.Length == 0) return filePeer;
+            if (advertised.Length != 1) throw new InvalidDataException("Ambiguous file-transfer service.");
+            filePeer = advertised[0];
+        }
         var fileRoute = filePeer.Routes.FileTransfer
             ?? throw new InvalidOperationException("The selected device has no resolved file-transfer service.");
-        var identity = RemoteControlHandshakeBinding.CanonicalDeviceId(filePeer.Peer.DeviceId);
-        var controls = peers.Where(peer => peer.Peer.PublicKeyFingerprint == filePeer.Peer.PublicKeyFingerprint &&
-                RemoteControlHandshakeBinding.CanonicalDeviceId(peer.Peer.DeviceId) == identity)
-            .Select(peer => peer.Routes.Control)
-            .OfType<DiscoveryPeerEndpoint>()
-            .Where(route => route.Service == SkyBridgeProtocolConstants.TcpControlDnsSdService &&
-                route.Provenance == "resolved-dns-sd-endpoint" &&
-                string.Equals(route.HostName.TrimEnd('.'), fileRoute.HostName.TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
-            .Distinct().ToArray();
+        var controls = tcp.Where(route => string.Equals(route.HostName.TrimEnd('.'), fileRoute.HostName.TrimEnd('.'),
+            StringComparison.OrdinalIgnoreCase)).ToArray();
         if (controls.Length != 1)
             throw new InvalidDataException("The selected file service requires one matching resolved LAN control service. Refresh device discovery.");
         return filePeer with { Routes = filePeer.Routes with { Control = controls[0] } };

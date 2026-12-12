@@ -19,6 +19,8 @@ In a VNC or camera window, choose **Stats** to see the frame size, picture paylo
 
 For **USB**, pair the phone first and keep its SkyBridge app active. Select the physical cable entry and its trusted signing identity. Apple connections need a local usbmux service. Android accessory mode needs a compatible driver and explicit permission to switch modes. The verified state requires a fresh authenticated handshake. File delivery on the cable also requires a file endpoint on the same device.
 
+A Linux device using discovery protocol v2 can identify a file recipient before it advertises a file port. Select the device, compare the pairing code when prompted, and keep reception enabled on Linux. Windows waits for the authenticated session to confirm the receiver’s port and file approval capability.
+
 For **classic file resume**, enable reception on the receiver. Select the same source and paired recipient after an interruption. If both sides advertise support, the receiver confirms the retained prefix before transmission continues. Retry settings apply to recoverable interruptions before completion. WebRTC uses its own delivery receipt. A missing final receipt remains unconfirmed.
 
 ## Current entrypoints

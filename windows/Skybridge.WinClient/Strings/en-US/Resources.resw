@@ -1843,6 +1843,8 @@
   <data name="FileTransferLiveDestinationLabel" xml:space="preserve">
     <value>Receive location</value>
   </data>
+  <data name="FileTransferLinuxCheck" xml:space="preserve"><value>Linux · Check reception on connect</value></data>
+  <data name="FileTransferLinuxUnavailable" xml:space="preserve"><value>The Linux device has not offered a file channel. Enable classic file reception on that device and reconnect.</value></data>
   <data name="FileTransferLiveNoPeers" xml:space="preserve">
     <value>No file-transfer devices found. Open both apps on the same network.</value>
   </data>

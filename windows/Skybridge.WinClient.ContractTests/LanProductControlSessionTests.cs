@@ -32,6 +32,9 @@ internal static class LanProductControlSessionTests
     ];
     internal static IReadOnlyList<(string Name, Func<Task> Run)> ConnectedFileCases =>
     [
+        ("Linux session-only offers reject unverified hints, conflicts and stale routes", LinuxFileHints),
+        ("Linux control-only discovery stops on cancellation, timeout and missing file approval", LinuxFileUnavailable),
+        ("Linux control-only discovery requires an authenticated session file port before selection", LinuxFileService),
         ("connected LAN file recipient sends multi-chunk bytes with a verified receipt for either MAIN role", ConnectedFile),
         ("authenticated LAN reopens a reset stream once, honors a smaller MACed offset and only transmits the suffix", AutomaticResume),
         ("connected LAN file recipient retires a changed route and rejects same-peer replacement", ChangedFileRoute)
@@ -209,6 +212,89 @@ internal static class LanProductControlSessionTests
             Require(attempt.LastAccepted == 65536 && receipt.Bytes == data.Length && !listener.Pending(), "Resume offset, receipt or retry budget changed.");
         }
         finally { CryptographicOperations.ZeroMemory(key); File.Delete(file); }
+    }
+
+    private static DiscoveryBrowserPeerCandidate LinuxHint(Fixture source) => source.Candidate with
+    {
+        Peer = source.Candidate.Peer with
+        {
+            Platform = CorePeerPlatform.Unknown, PlatformLabel = "linux", ServiceKind = CoreDiscoveryServiceKind.TcpFallback,
+            ProtocolVersion = "2", CapabilityTokens = "", Capabilities = new(CorePeerPlatform.Unknown, false, false, false, false, false, false)
+        },
+        Routes = source.Candidate.Routes with { FileTransfer = null }
+    };
+
+    private static async Task LinuxFileHints()
+    {
+        await using var source = await Fixture.Connect();
+        var candidate = LinuxHint(source);
+        var control = candidate.Routes.Control ?? throw new InvalidOperationException("Missing fixture control.");
+        DiscoveryBrowserPeerCandidate Route(DiscoveryPeerEndpoint route) =>
+            candidate with { Routes = candidate.Routes with { Control = route } };
+        var other = candidate with { Peer = candidate.Peer with { PublicKeyFingerprint = new string('a', 64) } };
+        var moved = Route(control with { Port = 9001 });
+        Require(DiscoveryPeerRoutes.FileConnectionChoices([
+            candidate with { Peer = candidate.Peer with { PlatformLabel = "macOS" } },
+            candidate with { Peer = candidate.Peer with { Platform = CorePeerPlatform.Windows } },
+            candidate with { Peer = candidate.Peer with { ProtocolVersion = "1" } },
+            candidate with { Peer = candidate.Peer with { DeviceId = "192.0.2.10" } },
+            candidate with { Peer = candidate.Peer with { PublicKeyFingerprint = "" } },
+            candidate with { Peer = candidate.Peer with { PublicKeyFingerprint = new string('x', 64) } },
+            Route(control with { Provenance = "txt" }),
+            Route(control with { Port = 0 }),
+            Route(control with { Service = SkyBridgeProtocolConstants.FileTransferDnsSdService })
+        ]).Count == 0, "Unverified or unrelated candidates became session file targets.");
+        Throws<InvalidDataException>(() => DiscoveryPeerRoutes.JoinFileTransferServices(candidate, [moved]));
+        Throws<InvalidDataException>(() => DiscoveryPeerRoutes.JoinFileTransferServices(candidate, [candidate, other]));
+        Throws<InvalidDataException>(() => DiscoveryPeerRoutes.JoinFileTransferServices(candidate, [candidate, moved]));
+        var choices = DiscoveryPeerRoutes.FileConnectionChoices([candidate, source.Candidate]);
+        Require(choices.Single() == source.Candidate, "An advertised file service was bypassed.");
+        var explicitPeer = DiscoveryPeerRoutes.JoinFileTransferServices(candidate, [candidate, source.Candidate]);
+        Require(explicitPeer.Routes == source.Candidate.Routes, "The explicit SRV vanished during route joining.");
+        await source.Admit(peerFilePort: 18765, extensions: true);
+        await ThrowsAsync<InvalidDataException>(() => source.Session.ResolveFileRecipientAsync(explicitPeer, source.Token));
+        await ThrowsAsync<InvalidDataException>(() => source.Session.ResolveFileRecipientAsync(other, source.Token));
+        await ThrowsAsync<InvalidDataException>(() => source.Session.ResolveFileRecipientAsync(moved, source.Token));
+    }
+
+    private static async Task LinuxFileUnavailable()
+    {
+        await using var source = await Fixture.Connect();
+        var selected = LinuxHint(source);
+        await source.AdmitIdentity(Identity() with { FileTransferPort = null, Capabilities = [] });
+        using var cancel = new CancellationTokenSource();
+        var pending = source.Session.ResolveFileRecipientAsync(selected, cancel.Token);
+        Require(!pending.IsCompleted, "An unconfirmed file port was used.");
+        cancel.Cancel();
+        await ThrowsAsync<OperationCanceledException>(() => pending);
+        await ThrowsAsync<FileServiceUnavailableException>(() => source.Session.ResolveFileRecipientAsync(selected, source.Token));
+        await source.Send(LanControlMessageKind.Identity, Identity());
+        await source.Barrier();
+        await ThrowsAsync<InvalidDataException>(() => source.Session.ResolveFileRecipientAsync(selected, source.Token));
+    }
+
+    private static async Task LinuxFileService()
+    {
+        await using var source = await Fixture.Connect();
+        var candidate = LinuxHint(source);
+        var choice = DiscoveryPeerRoutes.FileConnectionChoices([candidate, candidate]).Single();
+        var selected = DiscoveryPeerRoutes.JoinFileTransferServices(choice, [candidate]);
+        Require(selected.Routes.Control == candidate.Routes.Control && selected.Routes.FileTransfer is null,
+            "An unauthenticated file endpoint was invented.");
+        await source.AdmitIdentity(Identity() with { FileTransferPort = null, Capabilities = [] });
+        var pending = source.Session.ResolveFileRecipientAsync(selected, source.Token);
+        Require(!pending.IsCompleted, "Control admission was mistaken for file admission.");
+        await source.Send(LanControlMessageKind.Identity, Identity() with { FileTransferPort = 18765,
+            Capabilities = ["file_transfer", "classic_approval_v1", "classic_resume"] });
+        var recipient = await pending;
+        Require(recipient is { Port: 18765, SupportsApproval: true, SupportsResume: true, IsUsb: false },
+            "The approved port did not come from the encrypted MAIN identity.");
+        var route = source.Session.RequireFileRecipient(recipient);
+        await source.Send(LanControlMessageKind.Identity, Identity() with { FileTransferPort = null, Capabilities = [] });
+        await source.Barrier();
+        Require(route.IsCancellationRequested, "A withdrawn Linux file route remained usable.");
+        Throws<InvalidOperationException>(() => source.Session.RequireFileRecipient(recipient));
+        await ThrowsAsync<InvalidDataException>(() => source.Session.ResolveFileRecipientAsync(selected, source.Token));
     }
 
     private static async Task ChangedFileRoute()
@@ -563,13 +649,15 @@ internal static class LanProductControlSessionTests
             return new(local, remote, role, extensions ?? Array.Empty<byte>(), localFilePort, generalFiles, inboundOnly);
         }
         internal void Cancel() => _deadline.Cancel();
-        internal async Task Admit(string? peerSpelling = null, ushort peerFilePort = 8080, bool extensions = false)
+        internal Task Admit(string? peerSpelling = null, ushort peerFilePort = 8080, bool extensions = false) =>
+            AdmitIdentity(Identity() with { DeviceId = peerSpelling ?? PeerId, FileTransferPort = peerFilePort,
+                Capabilities = extensions ? ["file_transfer", "classic_resume", "classic_approval_v1"] : ["file_transfer"] });
+        internal async Task AdmitIdentity(LanProductIdentity identity)
         {
             var admission = Session.CompleteAdmissionAsync(Token);
             Require((await Read()).Kind == LanControlMessageKind.Identity, "Missing local identity.");
             var ping = LanProductControlMessages.Payload<LanProductPing>(await Read());
-            await Send(LanControlMessageKind.Identity, Identity() with { DeviceId = peerSpelling ?? PeerId, FileTransferPort = peerFilePort,
-                Capabilities = extensions ? ["file_transfer", "classic_resume", "classic_approval_v1"] : ["file_transfer"] });
+            await Send(LanControlMessageKind.Identity, identity);
             await Send(LanControlMessageKind.Pong, ping);
             await admission;
         }

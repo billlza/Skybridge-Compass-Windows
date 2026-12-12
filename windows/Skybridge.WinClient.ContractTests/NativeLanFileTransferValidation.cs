@@ -20,9 +20,10 @@ internal static class NativeLanFileTransferValidation
             SkyBridgeProtocolConstants.TcpControlDnsSdService, "", "", false, 5));
         Console.WriteLine(JsonSerializer.Serialize(snapshot.Peers.Select(peer => new {
             peer.Peer.DeviceId, peer.Peer.DisplayName, peer.Peer.PublicKeyFingerprint, peer.Routes })));
-        var files = snapshot.Peers.Where(peer => RemoteControlHandshakeBinding.CanonicalDeviceId(peer.Peer.DeviceId) == peerMaterial.DeviceId &&
-            peer.Peer.PublicKeyFingerprint == peerMaterial.ProtocolPublicKeyFingerprint && peer.Routes.FileTransfer is not null).ToArray();
-        if (files.Length != 1) throw new InvalidOperationException("Native discovery did not resolve exactly one selected file-transfer service.");
+        var files = DiscoveryPeerRoutes.FileConnectionChoices(snapshot.Peers).Where(peer =>
+            RemoteControlHandshakeBinding.CanonicalDeviceIdOrNull(peer.Peer.DeviceId) == peerMaterial.DeviceId &&
+            peer.Peer.PublicKeyFingerprint == peerMaterial.ProtocolPublicKeyFingerprint).ToArray();
+        if (files.Length != 1) throw new InvalidOperationException("Native discovery did not resolve exactly one selected file connection.");
         var candidate = DiscoveryPeerRoutes.JoinFileTransferServices(files[0], snapshot.Peers);
         await using var workspace = new WindowsDeviceWorkspace();
         var stored = new SessionStore().Load();
@@ -32,9 +33,8 @@ internal static class NativeLanFileTransferValidation
             new RemoteControlViewerAccount(displayName, nebulaId), deadline.Token);
         await using var session = await LanProductControlSession.ConnectAsync(authority, null, deadline.Token);
         Console.WriteLine("Authenticated LAN admission completed.");
-        session.RequireFileTransferRoute(candidate);
-        var recipient = session.CurrentFileRecipient() ?? throw new IOException("The peer did not offer a file channel.");
-        if (recipient.IsUsb || recipient.Port != candidate.Routes.FileTransfer!.Port)
+        var recipient = await session.ResolveFileRecipientAsync(candidate, deadline.Token);
+        if (recipient.IsUsb || (candidate.Routes.FileTransfer is { } service && service.Port != recipient.Port))
             throw new InvalidDataException("The authenticated route differs from the selected LAN service.");
         var attempt = new ClassicSendAttempt();
         var result = await ClassicFileTransferSender.SendToRecipientAsync(session, recipient, attempt.Id, options.SourcePath, null,

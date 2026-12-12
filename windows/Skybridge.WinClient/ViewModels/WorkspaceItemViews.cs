@@ -514,7 +514,7 @@ public sealed record DiscoveredPeerView(
         }).ToArray();
     }
 
-    public bool HasFileService => Candidate?.Routes.FileTransfer is not null && !string.IsNullOrEmpty(PublicKeyFingerprint);
+    public bool HasFileService => Candidate?.CanRequestFileConnection == true;
     private bool CanStartProductConnection => !string.IsNullOrWhiteSpace(DeviceId) && !string.IsNullOrWhiteSpace(PublicKeyFingerprint) &&
         (Candidate?.Routes.Control is not null || Candidate?.Routes.RemoteDesktop is not null);
     internal static IReadOnlyList<DiscoveredPeerView> ForDiscoveryList(IReadOnlyList<DiscoveredPeerView> observations, bool connectableOnly) =>
@@ -523,7 +523,7 @@ public sealed record DiscoveredPeerView(
         new(
             candidate.Peer.DeviceId,
             candidate.Peer.DisplayName,
-            candidate.Peer.Platform.ToString(),
+            candidate.Peer.PlatformLabel == "linux" ? "Linux" : candidate.Peer.Platform.ToString(),
             candidate.Peer.ServiceKind.ToString(),
             candidate.Peer.PublicKeyFingerprint,
             candidate.CapabilitiesSummary,
