@@ -186,7 +186,7 @@ Assert-True -Condition ($contractProtectedDataVersion -eq $protectedDataVersion)
 Assert-True -Condition ($sipsorceryVersion -eq "10.0.22") -Message "SIPSorcery must stay on latest stable 10.0.22, got $sipsorceryVersion"
 Assert-Contains -Text $cargoManifest -Needle 'edition = "2021"' -Message "Rust core must stay on Rust 2021 edition until a dedicated migration is scheduled."
 Assert-Contains -Text $cargoManifest -Needle 'crate-type = ["rlib", "cdylib"]' -Message "Rust core must build both reusable rlib and native cdylib artifacts."
-Assert-True -Condition ([string]$globalJson.sdk.version -eq "10.0.405") -Message "global.json must pin the latest .NET 10 SDK 10.0.404."
+Assert-True -Condition ([string]$globalJson.sdk.version -eq "10.0.405") -Message "global.json must pin the latest .NET 10 SDK 10.0.405."
 Assert-True -Condition ([string]$globalJson.sdk.rollForward -eq "latestPatch") -Message "global.json must roll forward only within the pinned feature band."
 Assert-True -Condition (-not [bool]$globalJson.sdk.allowPrerelease) -Message "global.json must reject prerelease SDKs."
 Assert-Contains -Text $rustToolchain -Needle 'channel = "1.100.1"' -Message "rust-toolchain.toml must pin stable Rust 1.100.1."
@@ -259,12 +259,22 @@ foreach ($agentSignal in @(
 }
 Assert-True -Condition (-not $agents.Contains("Target WinUI 3 + .NET 9")) -Message "AGENTS.md must not point Windows agents back to the retired .NET 9 target."
 
+$runtimePin = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'Scripts/desktop-layout/runtime-win-x64.json') | ConvertFrom-Json
+Assert-True -Condition ($runtimePin.version -ceq '10.0.16' -and $runtimePin.architecture -ceq 'win-x64' -and
+    $runtimePin.sha512 -cmatch '^[0-9a-f]{128}$' -and
+    $runtimePin.files.'coreclr.dll' -cmatch '^[0-9a-f]{64}$' -and
+    $runtimePin.files.'System.Private.CoreLib.dll' -cmatch '^[0-9a-f]{64}$') -Message 'Incomplete Release CLR reference.'
 if ($CheckOnline) {
     $dotnet10 = Invoke-RestMethod -Uri $sourceUris.dotnetReleaseMetadata
     Assert-True -Condition ($dotnet10."channel-version" -eq "10.0") -Message ".NET release metadata channel mismatch."
     Assert-True -Condition ($dotnet10."support-phase" -eq "active") -Message ".NET 10 must remain active."
     Assert-True -Condition ($dotnet10."eol-date" -eq "2028-11-14") -Message ".NET 10 EOL date changed: $($dotnet10.'eol-date')"
     Assert-True -Condition ($dotnet10."latest-runtime" -eq "10.0.16") -Message ".NET 10 latest runtime changed: $($dotnet10.'latest-runtime')"
+    $distribution = @($dotnet10.releases | Where-Object { $_.'release-version' -ceq $runtimePin.version } |
+        ForEach-Object { $_.runtime.files } |
+        Where-Object { $_.rid -ceq $runtimePin.architecture -and $_.name -ceq 'dotnet-runtime-win-x64.zip' })
+    Assert-True -Condition ($distribution.Count -eq 1 -and $distribution[0].url -ceq $runtimePin.source -and
+        $distribution[0].hash.ToLowerInvariant() -ceq $runtimePin.sha512) -Message 'Windows CLR reference differs from Microsoft release metadata.'
     Assert-True -Condition ($dotnet10."latest-sdk" -eq [string]$globalJson.sdk.version) -Message ".NET 10 SDK pin is stale: project=$($globalJson.sdk.version) latest=$($dotnet10.'latest-sdk')"
 
     $latestWindowsAppSdk = Get-LatestStableNuGetVersion -PackageId "Microsoft.WindowsAppSDK"

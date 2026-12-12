@@ -24,8 +24,18 @@ $module = @($Client.Modules | Where-Object { $_.ModuleName -ieq 'coreclr.dll' })
 if ($framework.Count -ne 1 -or $module.Count -ne 1 -or $module[0].FileName -ine (Join-Path $bundle 'coreclr.dll')) {
     throw 'The measured process must load its bundled CLR.'
 }
-$version = $module[0].FileVersionInfo.ProductVersion.Split('+')[0]
-if ($version -cne $framework[0].version) { throw 'Loaded CLR differs from the self-contained runtime declaration.' }
+# coreclr.dll reports a native build number. Compare its actual bytes
+# and the CoreLib image to the same declared Microsoft runtime archive.
+$release = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'runtime-win-x64.json') | ConvertFrom-Json
+$version = $framework[0].version
+if ($version -cne $release.version -or $release.architecture -cne 'win-x64') {
+    throw 'The Release runtime declaration differs from the qualified Windows distribution.'
+}
+foreach ($name in @('coreclr.dll', 'System.Private.CoreLib.dll')) {
+    if ($files[$name] -cne $release.files.$name) { throw "The shipped $name differs from the Microsoft runtime archive." }
+}
+$loaded = (Get-FileHash -LiteralPath $module[0].FileName).Hash.ToLowerInvariant()
+if ($loaded -cne $release.files.'coreclr.dll') { throw 'The active CLR image differs from the qualified runtime.' }
 $reference = $null
 if ($IdleReference) {
     $reference = Get-Content -LiteralPath $IdleReference -Raw | ConvertFrom-Json
@@ -93,6 +103,8 @@ $mode = if ($IdleReference) { 'idle' } else { 'navigation' }
     pages = @('FileTransfer','Settings')
     warmupRoundTrips = 5
     runtime = $version
+    nativeBuild = $module[0].FileVersionInfo.ProductVersion
+    loadedClrSHA256 = $loaded
     files = $files
     samples = $samples
 } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 -LiteralPath $Report

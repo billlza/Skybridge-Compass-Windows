@@ -1,0 +1,10 @@
+{
+  "version": "10.0.16",
+  "architecture": "win-x64",
+  "source": "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip",
+  "sha512": "49d59abed15d08c1369a9b8b4441dc472ef95a915d38c0c1090d0b2d6b5fa9e430cf4e6a410629afeab54dac4b3b0d102ebcdc07ae3930f5954dcf8fe0c30858",
+  "files": {
+    "coreclr.dll": "14e0754bf3a6ac6643d16b1813ac716eb20193ec741e2614c73f1b6e3b4495b2",
+    "System.Private.CoreLib.dll": "d13612758547cc809930abb1c3ed60e147576b9d6805d4484c9778952b778a23"
+  }
+}
