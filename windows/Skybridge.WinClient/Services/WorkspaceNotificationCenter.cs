@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace Skybridge.WinClient.Services;
 
@@ -19,7 +20,11 @@ public sealed class WorkspaceNotificationCenter : ITopBarNotificationCenterClien
     public const int Capacity = 100;
     private readonly Action _open;
     private readonly ObservableCollection<WorkspaceNotification> _items = [];
-    private HashSet<FileTransferHistoryItem> _observedTransfers = new(ReferenceEqualityComparer.Instance);
+    // Each completion is a distinct immutable object. Keep its observation as
+    // long as a queued UI callback can still carry it, without retaining files
+    // or paths after the window and all snapshots release the object.
+    private readonly object _seenMarker = new();
+    private readonly ConditionalWeakTable<FileTransferHistoryItem, object> _observedTransfers = new();
     private int _unreadCount;
     private bool _isOpen;
 
@@ -54,8 +59,7 @@ public sealed class WorkspaceNotificationCenter : ITopBarNotificationCenterClien
     {
         _items.Clear();
         _unreadCount = 0;
-        // Retain the bounded transfer observation set: clearing the center must
-        // not replay completed transfers on the next progress snapshot.
+        // Clearing the visible list must not rearm already delivered events.
         Notify();
     }
 
@@ -73,22 +77,25 @@ public sealed class WorkspaceNotificationCenter : ITopBarNotificationCenterClien
     public void ObserveTransfers(IReadOnlyList<FileTransferHistoryItem> history, Func<string, string> text, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(history);
-        // Each history entry is immutable and retained across progress snapshots.
-        // Reference identity distinguishes two real transfers of identical files.
-        var current = new HashSet<FileTransferHistoryItem>(history.Take(Capacity), ReferenceEqualityComparer.Instance);
         foreach (var item in history.Take(Capacity).Reverse())
+            ObserveTransfer(item, text, enabled);
+    }
+
+    internal void ObserveTransfer(FileTransferHistoryItem item, Func<string, string> text, bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(text);
+        var key = item.Result switch
         {
-            if (_observedTransfers.Contains(item) || !enabled) continue;
-            var key = item.Result switch
-            {
-                "Sent" => "NotificationsTransferSent",
-                "Received" => "NotificationsTransferReceived",
-                "Failed" => "NotificationsTransferFailed",
-                _ => throw new InvalidOperationException("Unknown terminal file-transfer notification state.")
-            };
-            Add(text(key), item.Name + "\n" + item.Detail, item.Result == "Failed" ? "\uEA39" : "\uE73E", isTransfer: true);
-        }
-        _observedTransfers = current;
+            "Sent" => "NotificationsTransferSent",
+            "Received" => "NotificationsTransferReceived",
+            "Failed" => "NotificationsTransferFailed",
+            _ => throw new InvalidOperationException("Unknown terminal file-transfer notification state.")
+        };
+        // Record muted completions as well. An older delivery may omit a newer
+        // item, but cannot forget it or replay it after a preference change.
+        if (!_observedTransfers.TryAdd(item, _seenMarker) || !enabled) return;
+        Add(text(key), item.Name + "\n" + item.Detail, item.Result == "Failed" ? "\uEA39" : "\uE73E", isTransfer: true);
     }
 
     private void Notify()

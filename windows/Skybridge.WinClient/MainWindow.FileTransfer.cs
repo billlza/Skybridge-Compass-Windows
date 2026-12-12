@@ -138,7 +138,7 @@ public sealed partial class MainWindow
         if (!DispatcherQueue.TryEnqueue(() =>
         {
             if (!_hostShutdownComplete)
-                _notifications.ObserveTransfers([item], RemoteControlText, ViewModel.Settings.ShowFileTransferNotifications);
+                _notifications.ObserveTransfer(item, RemoteControlText, ViewModel.Settings.ShowFileTransferNotifications);
         }) && !_hostShutdownComplete)
             WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "notifications", "The transfer notification could not be dispatched.");
     }

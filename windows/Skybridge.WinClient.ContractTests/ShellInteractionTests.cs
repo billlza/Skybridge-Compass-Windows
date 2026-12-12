@@ -9,9 +9,11 @@ internal static class ShellInteractionTests
     [
         ("notification center opens the real surface and bounds unread history", NotificationsAsync),
         ("transfer notifications distinguish repeated files and do not replay after clear", TransfersAsync),
+        ("late transfer snapshots cannot rearm cleared, muted or newer notifications", DelayedTransferNotificationsAsync),
         ("recent connections omit active, remembered and other-account peers", RecentDevicesAsync),
         ("file batches append distinct selections and retain their authenticated recipient until cleared", DraftAsync),
         ("transfer history survives restart and respects clear and opt-out ordering", HistoryAsync),
+        ("clearing a full transfer archive survives reopen and leaves received files intact", FullHistoryAsync),
         ("appearance menu and settings share persisted theme ownership", AppearanceAsync),
         ("legacy dark setting survives migration and invalid backgrounds are rejected", MigrationAsync)
     ];
@@ -100,6 +102,49 @@ internal static class ShellInteractionTests
         finally { directory.Delete(recursive: true); }
     }
 
+    private static async Task FullHistoryAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("skybridge-completed-");
+        try
+        {
+            var archive = new FileTransferHistoryArchive(directory.FullName);
+            await archive.SetEnabledAsync(true);
+            var entries = new List<FileTransferHistoryItem>();
+            for (int i = 0; i <= 100; ++i)
+            {
+                string name = $"received-{i}.bin";
+                string path = Path.Combine(directory.FullName, name);
+                var bytes = BitConverter.GetBytes(i);
+                await File.WriteAllBytesAsync(path, bytes);
+                var item = new FileTransferHistoryItem(name, "Received",
+                    Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), path, $"transfer-{i}", bytes.Length);
+                entries.Add(item);
+                archive.Record(item);
+                if (i == 99) await archive.DrainAsync();
+            }
+            await archive.DrainAsync();
+            var full = archive.Snapshot();
+            Check(full.Error is null && full.Entries.SequenceEqual(entries.Skip(1).Reverse()),
+                "Capacity did not evict only the oldest transfer");
+            await archive.ClearAsync();
+            Check(archive.Snapshot() is { Entries.Count: 0, Error: null }, "Clear left earlier terminal events in the live archive");
+            var reopened = new FileTransferHistoryArchive(directory.FullName);
+            await reopened.SetEnabledAsync(true);
+            Check(reopened.Snapshot() is { Entries.Count: 0, Error: null }, "Reopening resurrected cleared records");
+            foreach (var entry in entries)
+            {
+                var bytes = await File.ReadAllBytesAsync(entry.Detail);
+                Check(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) == entry.FileHash,
+                    "Clearing history changed the received file");
+            }
+            var completed = entries[^1] with { TransferId = "completed-after-clear" };
+            reopened.Record(completed);
+            await reopened.DrainAsync();
+            Check(reopened.Snapshot().Entries.SequenceEqual([completed]), "Late completion invalidated the previous clear");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private static Task NotificationsAsync()
     {
         int opened = 0;
@@ -119,6 +164,44 @@ internal static class ShellInteractionTests
         var failure = new WorkspaceNotificationCenter(() => throw new InvalidOperationException("surface failed"));
         try { failure.OpenNotifications(); throw new Exception("A failed popup was reported as opened."); }
         catch (InvalidOperationException error) { Check(error.Message == "surface failed", "Original popup error was lost."); }
+        return Task.CompletedTask;
+    }
+
+    private static Task DelayedTransferNotificationsAsync()
+    {
+        foreach (bool delayed in new[] { true, false })
+        foreach (bool clearAgain in new[] { false, true })
+        for (int repeat = 0; repeat < 3; ++repeat)
+        {
+            var center = new WorkspaceNotificationCenter(() => { });
+            var first = new FileTransferHistoryItem("first.txt", "Received", "hash", "verified");
+            var second = new FileTransferHistoryItem("second.txt", "Sent", "hash", "verified");
+            var third = new FileTransferHistoryItem("third.txt", "Sent", "hash", "verified");
+            int events = 0;
+            center.NotificationAdded += _ => events++;
+            void Deliver(params FileTransferHistoryItem[] entries) => center.ObserveTransfers(entries, k => k, true);
+
+            Deliver();
+            Deliver(first);
+            Deliver(first);
+            center.Clear();
+            if (!delayed) Deliver(first);
+            Deliver(second, first);
+            if (clearAgain) center.Clear();
+            if (delayed) Deliver(first);
+            Deliver(third, second, first);
+            Check(events == 3 && center.UnreadCount == (clearAgain ? 1 : 2) && center.Items.Count == center.UnreadCount,
+                $"Late snapshot replayed an event (delayed={delayed}, cleared={clearAgain}, events={events}, unread={center.UnreadCount}).");
+            Check(center.Items[0].Detail.StartsWith("third.txt", StringComparison.Ordinal), "Latest completion lost its position");
+            var muted = new FileTransferHistoryItem("muted", "Failed", "", "interrupted");
+            center.ObserveTransfers([muted], k => k, false);
+            Deliver();
+            Deliver(muted, second);
+            Check(events == 3, "A stale empty snapshot revived a previously muted event");
+            FileTransferHistoryItem sameFileAgain = third with { };
+            Deliver(sameFileAgain, sameFileAgain);
+            Check(events == 4, "Duplicated references or identical files were counted incorrectly");
+        }
         return Task.CompletedTask;
     }
 
