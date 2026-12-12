@@ -165,16 +165,21 @@ internal sealed class WorkspaceCommandGateCoordinator
         CanUseSelectedWorkspaceFeature(state, FeatureEntryId.RemoteDesktop);
 
     public bool CanRecommendedRemoteDesktopConnect(WorkspaceCommandGateState state) =>
-        CanUseRemoteDesktopAction(
-            state,
-            _remoteDesktopClient.CanStartRecommendedSession()
-                && (_remoteDesktopClient.HasEndpointPicker || BuildRemoteDesktopProductActionGate(state).IsReady));
+        CanChooseDesktopEndpoint(state, _remoteDesktopClient.CanStartRecommendedSession());
 
     public bool CanAdvancedRemoteDesktopConnect(WorkspaceCommandGateState state) =>
-        CanUseRemoteDesktopAction(
-            state,
-            _remoteDesktopClient.CanStartAdvancedSession()
-                && (_remoteDesktopClient.HasEndpointPicker || BuildRemoteDesktopProductActionGate(state).IsReady));
+        CanChooseDesktopEndpoint(state, _remoteDesktopClient.CanStartAdvancedSession());
+
+    private bool CanChooseDesktopEndpoint(WorkspaceCommandGateState state, bool available)
+    {
+        // Only a native endpoint picker can coexist with a scheduled browse.
+        // Actions on an established SkyBridge peer still require the product gate.
+        if (!_remoteDesktopClient.HasEndpointPicker)
+            return CanUseRemoteDesktopAction(state, available && BuildRemoteDesktopProductActionGate(state).IsReady);
+        return _workspaceCommandStateClient.CanUseRemoteDesktopAction(
+            state.InteractiveActionBusy ?? state.IsBusy,
+            IsFeatureSelected(state.SelectedFeature, FeatureEntryId.RemoteDesktop), available);
+    }
 
     public bool CanShowRemoteDesktopPerformanceOverlay(WorkspaceCommandGateState state) =>
         CanUseRemoteDesktopAction(

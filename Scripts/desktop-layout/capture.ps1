@@ -240,11 +240,19 @@ function Test-DiscoveryPanels($Window, $ClientProcess, $Folder) {
 function Test-AdvancedConnectionForm($Window) {
     Activate-TestWindow -Window $Window
     Select-Feature -Window $Window -FeatureId 'RemoteDesktop' -AnchorAutomationId 'Skybridge.RemoteDesktop.PrimaryHeading'
-    $row = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.RemoteDesktop.SessionChoices' -TimeoutSeconds 8
-    $action = Wait-ForElementByAutomationId -Root $row -AutomationId 'WorkspaceAction.RemoteDesktop.AdvancedConnect' -TimeoutSeconds 8
+    # The command catalog replaces its item containers as the workspace changes.
+    # Read readiness on the button currently in the session row, not a detached UIA peer.
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
-    while (!$action.Current.IsEnabled -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    do {
+        $row = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.RemoteDesktop.SessionChoices'
+        $action = if ($null -ne $row) { Find-ByAutomationId -Root $row -AutomationId 'WorkspaceAction.RemoteDesktop.AdvancedConnect' }
+        if ($null -ne $action -and $action.Current.IsOffscreen) { Try-ScrollIntoView -Element $action }
+        $ready = $null -ne $action -and $action.Current.IsEnabled -and !$action.Current.IsOffscreen
+        if (!$ready) { Start-Sleep -Milliseconds 80 }
+    } until ($ready -or [DateTime]::UtcNow -ge $deadline)
+    Assert-True ($null -ne $action) 'Missing native advanced action in the current session row.'
     Assert-True $action.Current.IsEnabled 'The native advanced picker needs no preselected SkyBridge peer.'
+    Assert-True (!$action.Current.IsOffscreen) 'Cannot reach the native advanced picker in the current window.'
     Invoke-OrClickElement -Element $action
     $protocol = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Protocol' -TimeoutSeconds 10
     $address = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Advanced.Address'

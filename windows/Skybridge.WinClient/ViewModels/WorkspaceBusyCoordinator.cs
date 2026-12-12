@@ -44,6 +44,9 @@ internal sealed class WorkspaceBusyCoordinator
     public Task RunFileSelectionAsync(Func<Task> action) =>
         RunInteractiveActionAsync(WorkspaceErrorScope.FileTransfer, action);
 
+    public Task RunRemoteDesktopPickerAsync(Func<Task> action) =>
+        RunInteractiveActionAsync(WorkspaceErrorScope.RemoteDesktop, action);
+
     private async Task RunInteractiveActionAsync(WorkspaceErrorScope errorScope, Func<Task> action)
     {
         if (InteractiveActionIsBusy) return;

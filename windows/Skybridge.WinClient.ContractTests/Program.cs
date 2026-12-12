@@ -8,6 +8,8 @@ using Skybridge.WinClient.ViewModels;
 
 if (args.SequenceEqual(["--native-desktop-connections"]))
 {
+    await VerifyEndpointPickerDuringDiscoveryAsync();
+    Console.WriteLine("PASS manual remote picker owns one foreground slot alongside scheduled discovery");
     foreach (var test in AdvancedRemoteSessionTests.Cases.Concat(ClassicFileTransferOperationTests.Cases.Where(t => t.Name.StartsWith("USB ", StringComparison.Ordinal))))
     {
         await test.Run();
@@ -456,6 +458,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("webrtc authenticated route binding consumer writes action-gate snapshot", TestWebRtcAuthenticatedRouteBindingConsumerWritesActionGateSnapshot),
     ("webrtc authenticated route binding timestamp overflow fails closed", TestWebRtcAuthenticatedRouteBindingTimestampOverflowFailsClosed),
     ("remote desktop actions revalidate product gate before execution", TestRemoteDesktopActionsRevalidateProductGateBeforeExecution),
+    ("manual remote picker owns one foreground slot alongside scheduled discovery", VerifyEndpointPickerDuringDiscoveryAsync),
     ("native dns-sd TXT codec rejects separator injection", TestNativeDnsSdTxtCodecRejectsSeparatorInjection),
     ("webrtc file transfer wire uses cross-network op schema", TestWebRtcFileTransferWireUsesCrossNetworkOpSchema),
     ("webrtc file transfer proof round trips sbwc receipt", TestWebRtcFileTransferProofRoundTrip),
@@ -3222,6 +3225,52 @@ static async Task TestWebRtcAuthenticatedRouteBindingTimestampOverflowFailsClose
     finally
     {
         await store.StopAsync(storeLease);
+    }
+}
+
+static async Task VerifyEndpointPickerDuringDiscoveryAsync()
+{
+    foreach (var scanEndsFirst in new[] { false, true })
+    {
+        var coordinator = BuildBusyCoordinator(out var message, out var status);
+        var endScan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeForm = new TaskCompletionSource<RemoteDesktopWorkspaceActionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int opens = 0;
+        var client = new RemoteDesktopWorkspaceClient(new CoreBridge());
+        Require(!client.CanStartAdvancedSession() && !client.HasEndpointPicker, "Unbound runtime claimed a manual picker.");
+        client.Bind(new DesktopConnectionPickers(
+            () => throw new InvalidOperationException("Unexpected recommended connection."),
+            () => { opens++; return closeForm.Task; },
+            () => Array.Empty<RemoteDesktopSessionItem>()));
+        var actions = new RemoteDesktopWorkspaceActions(coordinator, client, new ProductSessionActionGateClient(),
+            () => new ConnectionWorkspaceValidatedState(null, null, null, null), () => "Medium", () => "Fps60",
+            value => status.Value = value, value => message.Value = value);
+        var scanning = coordinator.RunScheduledDiscoveryAsync(() => endScan.Task);
+        Require(client.HasEndpointPicker && client.CanStartAdvancedSession(), "Picker binding missing.");
+        var selecting = actions.AdvancedConnectAsync();
+        Require(opens == 1 && coordinator.InteractiveActionIsBusy, "A background DNS-SD scan consumed the first manual connection.");
+        await actions.AdvancedConnectAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        var overlappingFilePicker = false;
+        await coordinator.RunFileSelectionAsync(() => { overlappingFilePicker = true; return Task.CompletedTask; });
+        Require(opens == 1 && !overlappingFilePicker, "Two foreground pickers opened.");
+        if (scanEndsFirst)
+        {
+            endScan.SetResult(); await scanning;
+            Require(coordinator.InteractiveActionIsBusy, "The background scan released the desktop form.");
+        }
+        closeForm.SetResult(new("cancelled", "picker closed", ""));
+        await selecting;
+        Require(status.Value == "cancelled" && !coordinator.InteractiveActionIsBusy, "Closing the picker left an owner behind.");
+        if (!scanEndsFirst)
+        {
+            Require(coordinator.ScheduledDiscoveryActive, "The picker ended the background scan.");
+            endScan.SetResult(); await scanning;
+        }
+        var finishExclusive = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exclusive = coordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery, () => finishExclusive.Task);
+        await actions.AdvancedConnectAsync();
+        Require(opens == 1, "A foreground discovery operation lost exclusivity.");
+        finishExclusive.SetResult(); await exclusive;
     }
 }
 

@@ -39,13 +39,15 @@ internal sealed class RemoteDesktopWorkspaceActions
         RunAsync(
             _remoteDesktopClient.BuildRecommendedConnectPendingStatus,
             RequireTargetOrPicker,
-            _remoteDesktopClient.BuildRecommendedConnectActionAsync);
+            _remoteDesktopClient.BuildRecommendedConnectActionAsync,
+            choosingEndpoint: true);
 
     public Task AdvancedConnectAsync() =>
         RunAsync(
             _remoteDesktopClient.BuildAdvancedConnectPendingStatus,
             RequireTargetOrPicker,
-            _remoteDesktopClient.BuildAdvancedConnectActionAsync);
+            _remoteDesktopClient.BuildAdvancedConnectActionAsync,
+            choosingEndpoint: true);
 
     public Task ShowPerformanceOverlayAsync() =>
         RunAsync(
@@ -84,17 +86,21 @@ internal sealed class RemoteDesktopWorkspaceActions
     private Task RunAsync(
         Func<string> buildPendingStatus,
         Action validateBeforeAction,
-        Func<Task<RemoteDesktopWorkspaceActionResult>> buildActionAsync) =>
-        _busyCoordinator.RunAsync(
-            WorkspaceErrorScope.RemoteDesktop,
-            async () =>
-            {
-                _setRemoteDesktopStatus(buildPendingStatus());
-                validateBeforeAction();
-                var result = await buildActionAsync();
-                _setRemoteDesktopStatus(result.Status);
-                _setStatusMessage(result.Message);
-            });
+        Func<Task<RemoteDesktopWorkspaceActionResult>> buildActionAsync,
+        bool choosingEndpoint = false)
+    {
+        async Task ApplyAsync()
+        {
+            _setRemoteDesktopStatus(buildPendingStatus());
+            validateBeforeAction();
+            var result = await buildActionAsync();
+            _setRemoteDesktopStatus(result.Status);
+            _setStatusMessage(result.Message);
+        }
+        return choosingEndpoint && _remoteDesktopClient.HasEndpointPicker
+            ? _busyCoordinator.RunRemoteDesktopPickerAsync(ApplyAsync)
+            : _busyCoordinator.RunAsync(WorkspaceErrorScope.RemoteDesktop, ApplyAsync);
+    }
 
     private void RequireTargetOrPicker()
     {
