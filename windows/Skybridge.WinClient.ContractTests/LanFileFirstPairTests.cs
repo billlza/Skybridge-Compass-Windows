@@ -13,10 +13,19 @@ internal static class LanFileFirstPairTests
         internal bool Accept;
         internal TaskCompletionSource<string> Digits = NewDigits();
         internal static TaskCompletionSource<string> NewDigits() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public bool StageCandidate => true;
+        internal int Decisions;
+        public Task ShowCodeAsync(LanPibApprovalRequest request, CancellationToken token)
+        {
+            request.RequireCurrent(); token.ThrowIfCancellationRequested();
+            Digits.TrySetResult(request.SasCode);
+            return Task.Delay(Timeout.Infinite, token);
+        }
         public Task<bool> ShowAsync(LanPibApprovalRequest request, CancellationToken token)
         {
-            request.RequireCurrent(); token.ThrowIfCancellationRequested(); Digits.TrySetResult(request.SasCode);
+            request.RequireCurrent(); token.ThrowIfCancellationRequested();
+            if (!Digits.Task.IsCompletedSuccessfully || Digits.Task.Result != request.SasCode)
+                throw new InvalidOperationException("Signed approval did not match the preview.");
+            Decisions++;
             return Task.FromResult(Accept);
         }
     }
@@ -98,6 +107,7 @@ internal static class LanFileFirstPairTests
             {
                 Require(name == host.DeviceName && code == await approval.Digits.Task.WaitAsync(token), "The screens did not show the same transaction.");
                 Require(left.FileTransferPeers.Count == 0 && right.FileTransferPeers.Count == 0, "A preview or local match prematurely committed a peer.");
+                Require(approval.Decisions == comparisons, "An unsigned candidate requested a receiving decision.");
                 comparisons++; return true;
             }
             async Task MustFail(Func<Task> attempt)
@@ -148,7 +158,7 @@ internal static class LanFileFirstPairTests
                 ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound : WebRtcProductHandshakeCodec.SuiteXWingMldsa65;
             Require(outgoing.NegotiatedSuite == expected && incoming.NegotiatedSuite == expected,
                 "MAIN must use the exact shared SKR-3 suite and must not silently substitute its forward-secret variant.");
-            Require(comparisons == 2 && left.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == host.ProtocolPublicKeyFingerprint &&
+            Require(comparisons == 2 && approval.Decisions == 2 && left.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == host.ProtocolPublicKeyFingerprint &&
                 right.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == left.PublicMaterial.ProtocolPublicKeyFingerprint &&
                 left.TrustedPeers.Count == 0 && right.TrustedPeers.Count == 0 && incoming.LocalIdentity.Capabilities is ["file_transfer", "classic_resume", "classic_approval_v1"],
                 "First pairing did not create only mutually approved file authorities.");

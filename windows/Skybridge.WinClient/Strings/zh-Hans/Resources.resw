@@ -1994,7 +1994,9 @@
   <data name="AudioReceiveUnbound" xml:space="preserve"><value>有设备缺少音频所需的身份绑定。请重新连接该设备后再请求播放。</value></data>
   <data name="AudioReceiveFileListenerActive" xml:space="preserve"><value>请先停止局域网文件接收，或选择已验证的 USB 连接来接收音频。</value></data>
   <data name="LanPairingTitle" xml:space="preserve"><value>配对此设备</value></data>
-  <data name="LanPairingCompare" xml:space="preserve"><value>请确认这六位配对码与手机上显示的完全一致。</value></data>
+  <data name="LanPairingPreviewTitle" xml:space="preserve"><value>配对码</value></data>
+  <data name="LanPairingPreviewDetail" xml:space="preserve"><value>请先在另一台设备上核对并确认配对码。此电脑会在保存配对前征求你的同意。</value></data>
+  <data name="LanPairingCompare" xml:space="preserve"><value>请核对六位配对码是否与另一台设备显示的完全一致。</value></data>
   <data name="LanPairingSaveDetail" xml:space="preserve"><value>配对会在此电脑保存该设备身份。播放音频仍需通过账户验证，并单独批准播放请求。</value></data>
   <data name="LanPairingSave" xml:space="preserve"><value>一致，保存配对</value></data>
   <data name="FileReceiveStartButton.Content" xml:space="preserve"><value>接收文件 / 配对设备</value></data>
@@ -2012,7 +2014,7 @@
   <data name="WebRtcPairingOnce" xml:space="preserve"><value>号码一致，仅限本次</value></data>
   <data name="WebRtcPairingMismatch" xml:space="preserve"><value>号码不一致</value></data>
   <data name="LanPairingReject" xml:space="preserve"><value>拒绝</value></data>
-  <data name="LanPairingEnded" xml:space="preserve"><value>配对请求已结束，可以从手机重新发起。</value></data>
+  <data name="LanPairingEnded" xml:space="preserve"><value>配对请求已结束，可以从另一台设备重新发起。</value></data>
   <data name="AudioConnectionCopy.Label" xml:space="preserve"><value>复制连接信息</value></data>
   <data name="AudioConnectionCopied" xml:space="preserve"><value>已复制连接信息</value></data>
   <data name="AudioConnectionCopyDetail" xml:space="preserve"><value>在手机打开“直连电脑”并粘贴此信息。请保持接收开启，配对和播放仍需批准。</value></data>

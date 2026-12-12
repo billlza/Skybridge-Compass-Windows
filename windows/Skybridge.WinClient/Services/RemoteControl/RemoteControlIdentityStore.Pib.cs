@@ -57,7 +57,7 @@ public sealed partial class RemoteControlIdentityStore
         }
     }
 
-    private void PreflightPibIdentity(RemoteControlPairingMaterial material, bool filesOnly)
+    private bool PreflightPibIdentity(RemoteControlPairingMaterial material, bool filesOnly)
     {
         lock (_gate)
         {
@@ -65,8 +65,10 @@ public sealed partial class RemoteControlIdentityStore
             CheckKnownSigner(material.DeviceId, material.ProtocolPublicKeyFingerprint);
             RequireLanPeerCapacity(material);
             var members = filesOnly ? _filePaired : _trusted;
-            if (CheckImport(material, PublicMaterial, members) && members.Count >= MaximumTrustedPeers)
+            var known = !CheckImport(material, PublicMaterial, members);
+            if (!known && members.Count >= MaximumTrustedPeers)
                 throw new InvalidOperationException("The trusted peer limit is reached.");
+            return known;
         }
     }
     internal static void VerifyPibSignature(ImmutableArray<byte> key, byte[] preimage, ImmutableArray<byte> signature)

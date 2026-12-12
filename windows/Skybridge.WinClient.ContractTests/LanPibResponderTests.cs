@@ -12,6 +12,14 @@ internal static class LanPibResponderTests
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
         ("file PIB displays both pages' comparison before signed confirm and cannot commit on one vote", EarlyComparison),
+        ("PIB delayed candidate sends cannot revive a confirmed or pending decision", LateSend),
+        ("PIB matching confirmation drains only its own read-only preview", IndependentDisplays),
+        ("PIB owning listener cancellation retires the comparison without granting trust", PreviewCanceled),
+        ("PIB delayed UI cannot publish an expired comparison", PreviewExpiry),
+        ("PIB remembered identity grace suppresses only the preview and still requests consent", RememberedComparison),
+        ("PIB display failure is reported before any prompt or persistence", DisplayFailure),
+        ("PIB remembered peer comparison remains available after the grace period", RememberedWait),
+        ("PIB monotonic deadline removes the visible number without another connection", VisibleExpiry),
         ("PIB candidate verifies possession without approval or trust commit", CandidateOnly),
         ("PIB final ACK waits for actual approval and persistence completion", ApprovalAndCommitOrder),
         ("PIB invalid request and confirmation signatures never reach approval", BadSignatures),
@@ -61,9 +69,11 @@ internal static class LanPibResponderTests
         { _stamp += TimeSpan.FromSeconds(seconds).Ticks; if (wall) Now += TimeSpan.FromSeconds(seconds); }
         internal double Reference => Now.ToUnixTimeMilliseconds() / 1000.0 - 978307200.0;
     }
-    private sealed class Approval(Func<LanPibApprovalRequest, CancellationToken, Task<bool>> show, bool stage = false) : ILanPibApprovalPresenter
+    private sealed class Approval(Func<LanPibApprovalRequest, CancellationToken, Task<bool>> show,
+        Func<LanPibApprovalRequest, CancellationToken, Task>? preview = null) : ILanPibApprovalPresenter
     {
-        public bool StageCandidate => stage;
+        public Task ShowCodeAsync(LanPibApprovalRequest request, CancellationToken token) =>
+            preview?.Invoke(request, token) ?? throw new InvalidOperationException("Unexpected comparison.");
         public Task<bool> ShowAsync(LanPibApprovalRequest request, CancellationToken token) => show(request, token);
     }
     private sealed class Fixture
@@ -78,7 +88,9 @@ internal static class LanPibResponderTests
         internal Func<LanPibApprovalRequest, CancellationToken, Task<bool>>? Show;
         internal Func<Action, CancellationToken, Task>? Persist;
         internal Action<int>? OnSign;
-        internal Fixture(bool stage = false)
+        internal Func<LanPibApprovalRequest, CancellationToken, Task>? Preview;
+        internal int Previews;
+        internal Fixture(bool remembered = false)
         {
             Request = NewRequest(0);
             // Deliberately controlled SHA-256 ports isolate the actual transaction,
@@ -92,7 +104,7 @@ internal static class LanPibResponderTests
                 Require(key.Length == 1952, "Verification did not receive a frozen ML-DSA-65 key.");
                 if (!signature.AsSpan().SequenceEqual(SHA256.HashData(bytes)))
                     throw new LanPibRejectedException("signatureInvalid", "Controlled fixture signature differs.");
-            }, _ => { }, async (material, guard, token) =>
+            }, _ => remembered, async (material, guard, token) =>
             {
                 if (Persist is not null) await Persist(guard, token);
                 guard();
@@ -103,7 +115,11 @@ internal static class LanPibResponderTests
                 Approvals++; request.RequireCurrent();
                 Require(request.SasCode.Length == 6, "Approval did not contain a six-digit transcript SAS.");
                 return Show?.Invoke(request, token) ?? Task.FromResult(true);
-            }, stage), () => { if (!Current) throw new InvalidOperationException("fixture account revoked"); }, Clock);
+            }, (request, token) =>
+            {
+                Interlocked.Increment(ref Previews);
+                return Preview?.Invoke(request, token) ?? Task.CompletedTask;
+            }), () => { if (!Current) throw new InvalidOperationException("fixture account revoked"); }, Clock);
         }
         internal LanPibRequest NewRequest(byte identity, bool upperFingerprint = false)
         {
@@ -137,19 +153,177 @@ internal static class LanPibResponderTests
     }
     private static async Task EarlyComparison()
     {
-        var f = new Fixture(stage: true);
-        var shown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var f = new Fixture();
+        var shown = new TaskCompletionSource<LanPibApprovalRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var consent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var vote = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        f.Show = (request, token) => { shown.SetResult(request.SasCode); return vote.Task.WaitAsync(token); };
+        f.Preview = async (request, token) =>
+        {
+            request.RequireCurrent(); shown.SetResult(request);
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { cleared.SetResult(); }
+        };
+        f.Show = (request, token) =>
+        {
+            Require(cleared.Task.IsCompletedSuccessfully && request.SasCode == shown.Task.Result.SasCode,
+                "Approval appeared before the matching preview was removed.");
+            consent.SetResult(); return vote.Task.WaitAsync(token);
+        };
         var candidate = f.Candidate();
-        Require(await shown.Task.WaitAsync(TimeSpan.FromSeconds(2)) == LanPibCanonical.SasCode(f.Request, candidate), "The receiver did not show the requester's same digits before confirmation.");
-        _ = f.Candidate(); vote.SetResult(true);
-        Require(f.Approvals == 1 && f.Commits == 0 && f.Trusted.Length == 0, "An early or duplicate candidate granted trust.");
+        f.Responder.CandidateSent(candidate, default);
+        var display = await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Require(display.SasCode == LanPibCanonical.SasCode(f.Request, candidate), "Both devices must display the same digits.");
+        f.Responder.CandidateSent(f.Candidate(), default);
+        Require(f.Approvals == 0 && f.Commits == 0 && f.Trusted.Length == 0, "A candidate exposed an approval before the signed confirmation.");
         var confirm = f.Confirm(candidate);
         await Reject(() => f.Responder.ConfirmAsync(confirm with { RequesterSignature = Bytes(0, 32) }, default), "signatureInvalid");
-        Require(f.Commits == 0, "A forged confirming signature consumed the early acceptance.");
-        var ack = await f.Responder.ConfirmAsync(confirm, default);
-        Require(ack.Accepted && f.Commits == 1 && f.Approvals == 1, "Both real decisions did not consume the exact staged approval once.");
+        display.RequireCurrent();
+        Require(f.Approvals == 0 && f.Previews == 1 && !cleared.Task.IsCompleted, "A failed signature affected the comparison.");
+        var pending = f.Responder.ConfirmAsync(confirm, default);
+        await consent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Reject(() => { display.RequireCurrent(); return Task.CompletedTask; });
+        Require(!pending.IsCompleted && f.Commits == 0 && f.Trusted.Length == 0, "The other peer alone granted trust.");
+        vote.SetResult(true);
+        Require((await pending).Accepted && f.Commits == 1 && f.Approvals == 1 && f.Previews == 1, "The exact signed decision was not consumed once.");
+    }
+
+    private static async Task LateSend()
+    {
+        var f = new Fixture(); var candidate = f.Candidate();
+        var consent = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Show = (_, token) => { asked.SetResult(); return consent.Task.WaitAsync(token); };
+        var confirming = f.Responder.ConfirmAsync(f.Confirm(candidate), default);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        f.Responder.CandidateSent(f.Candidate(), default);
+        consent.SetResult(true); _ = await confirming;
+        f.Responder.CandidateSent(f.Candidate(), default);
+        Require(f.Previews == 0 && f.Approvals == 1 && f.Commits == 1, "A late send reopened the comparison.");
+    }
+
+    private static async Task IndependentDisplays()
+    {
+        var f = new Fixture();
+        using var owner = new CancellationTokenSource();
+        var first = f.Candidate();
+        var otherRequest = f.NewRequest(1);
+        var other = f.Responder.CreateCandidate(otherRequest, default);
+        var a = new TaskCompletionSource<LanPibApprovalRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var b = new TaskCompletionSource<LanPibApprovalRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Preview = (request, token) =>
+        {
+            (request.Candidate == first ? a : b).SetResult(request);
+            return Task.Delay(Timeout.Infinite, token);
+        };
+        f.Responder.CandidateSent(first, owner.Token);
+        f.Responder.CandidateSent(other, owner.Token);
+        await Task.WhenAll(a.Task, b.Task).WaitAsync(TimeSpan.FromSeconds(5));
+        _ = await f.Responder.ConfirmAsync(f.Confirm(first), owner.Token);
+        await Reject(() => { a.Task.Result.RequireCurrent(); return Task.CompletedTask; });
+        b.Task.Result.RequireCurrent();
+        f.Show = (_, _) => Task.FromResult(false);
+        await Reject(() => f.Responder.ConfirmAsync(Fixture.MakeConfirm(otherRequest, other, f.Clock.Reference), owner.Token), "userRejected");
+        Require(f.Previews == 2 && f.Approvals == 2 && f.Commits == 1 && f.Trusted.Single().DeviceId == PeerId,
+            "One comparison affected the unrelated transaction.");
+    }
+
+    private static async Task PreviewCanceled()
+    {
+        var f = new Fixture(); using var owner = new CancellationTokenSource();
+        var candidate = f.Candidate();
+        var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Preview = async (_, token) =>
+        {
+            shown.SetResult();
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { removed.SetResult(); }
+        };
+        f.Responder.CandidateSent(candidate, owner.Token);
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await owner.CancelAsync();
+        await removed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Reject(() => f.Responder.ConfirmAsync(f.Confirm(candidate), default));
+        Require(f.Approvals == 0 && f.Commits == 0, "The canceled owner reached consent.");
+    }
+
+    private static async Task PreviewExpiry()
+    {
+        var f = new Fixture(); using var owner = new CancellationTokenSource();
+        var candidate = f.Candidate();
+        var queued = new TaskCompletionSource<LanPibApprovalRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Preview = (request, token) => { queued.SetResult(request); return Task.Delay(Timeout.Infinite, token); };
+        f.Responder.CandidateSent(candidate, owner.Token);
+        var callback = await queued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        f.Clock.Advance(301, wall: false);
+        await Reject(() => { callback.RequireCurrent(); return Task.CompletedTask; }, "expired");
+        await Reject(() => Task.FromResult(f.Candidate()), "expired");
+        await owner.CancelAsync();
+        Require(f.Previews == 1 && f.Approvals == 0 && f.Commits == 0, "An expired comparison was resurrected.");
+    }
+
+    private static async Task RememberedComparison()
+    {
+        var f = new Fixture(remembered: true);
+        var candidate = f.Candidate();
+        f.Responder.CandidateSent(candidate, default);
+        f.Show = (_, _) => Task.FromResult(false);
+        await Reject(() => f.Responder.ConfirmAsync(f.Confirm(candidate), default), "userRejected");
+        Require(f.Previews == 0 && f.Approvals == 1 && f.Commits == 0, "A known signer bypassed the decision.");
+    }
+
+    private static async Task RememberedWait()
+    {
+        var f = new Fixture(remembered: true); var candidate = f.Candidate();
+        using var owner = new CancellationTokenSource();
+        var shown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Preview = (request, token) =>
+        {
+            request.RequireCurrent(); shown.SetResult(request.SasCode);
+            return Task.Delay(Timeout.Infinite, token);
+        };
+        var started = TimeProvider.System.GetTimestamp();
+        f.Responder.CandidateSent(candidate, owner.Token);
+        var digits = await shown.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Require(TimeProvider.System.GetElapsedTime(started) >= TimeSpan.FromMilliseconds(1950) &&
+            digits == LanPibCanonical.SasCode(f.Request, candidate) && f.Approvals == 0,
+            "The grace period changed the identity, consent or comparison.");
+        _ = await f.Responder.ConfirmAsync(f.Confirm(candidate), owner.Token);
+        Require(f.Approvals == 1 && f.Commits == 1, "A known peer never reached the signed approval.");
+    }
+
+    private static async Task VisibleExpiry()
+    {
+        var f = new Fixture(); var candidate = f.Candidate();
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Preview = async (request, token) =>
+        {
+            request.RequireCurrent();
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { removed.SetResult(); }
+        };
+        f.Clock.Advance(299.5, wall: false);
+        f.Responder.CandidateSent(candidate, default);
+        await removed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Reject(() => f.Responder.ConfirmAsync(f.Confirm(candidate), default), "expired");
+        Require(f.Previews == 1 && f.Approvals == 0 && f.Commits == 0, "Expiry caused an approval.");
+    }
+
+    private static async Task DisplayFailure()
+    {
+        var f = new Fixture(); var candidate = f.Candidate();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Preview = (_, _) => { started.SetResult(); throw new InvalidOperationException("preview unavailable"); };
+        f.Responder.CandidateSent(candidate, default);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try { await f.Responder.ConfirmAsync(f.Confirm(candidate), default); }
+        catch (InvalidOperationException error) when (error.Message == "preview unavailable")
+        {
+            Require(f.Approvals == 0 && f.Commits == 0, "Presentation failure granted trust.");
+            return;
+        }
+        throw new InvalidOperationException("The presentation error was not surfaced.");
     }
 
     private static Task CandidateOnly()

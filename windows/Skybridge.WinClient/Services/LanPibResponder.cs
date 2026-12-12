@@ -8,7 +8,7 @@ internal sealed record LanPibApprovalRequest(LanPibRequest Request, LanPibCandid
     string SasCode, Action RequireCurrent);
 internal interface ILanPibApprovalPresenter
 {
-    bool StageCandidate => false;
+    Task ShowCodeAsync(LanPibApprovalRequest request, CancellationToken token);
     Task<bool> ShowAsync(LanPibApprovalRequest request, CancellationToken token);
 }
 internal sealed class LanPibRejectedException(string code, string message, Exception? inner = null) : IOException(message, inner)
@@ -29,7 +29,7 @@ internal sealed class LanPibResponder
     private readonly string _fingerprint;
     private readonly Func<byte[], ImmutableArray<byte>> _sign;
     private readonly Action<ImmutableArray<byte>, byte[], ImmutableArray<byte>> _verify;
-    private readonly Action<RemoteControlPairingMaterial> _preflight;
+    private readonly Func<RemoteControlPairingMaterial, bool> _preflight;
     private readonly Func<RemoteControlPairingMaterial, Action, CancellationToken, Task> _commit;
     private readonly ILanPibApprovalPresenter _approval;
     private readonly Action _requireCurrent;
@@ -47,12 +47,15 @@ internal sealed class LanPibResponder
         internal string? ConfirmHash;
         internal Task<LanPibFinalAck>? Finalization;
         internal LanPibFinalAck? Ack;
-        internal Task<(bool Match, Exception? Failure)>? EarlyApproval;
+        internal bool Remembered;
+        internal CancellationToken Listener;
+        internal readonly TaskCompletionSource Retired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Task<Exception?>? Presentation;
     }
 
     internal LanPibResponder(LanPibLocalIdentity local, Func<byte[], ImmutableArray<byte>> sign,
         Action<ImmutableArray<byte>, byte[], ImmutableArray<byte>> verify,
-        Action<RemoteControlPairingMaterial> preflight,
+        Func<RemoteControlPairingMaterial, bool> preflight,
         Func<RemoteControlPairingMaterial, Action, CancellationToken, Task> commit,
         ILanPibApprovalPresenter approval, Action requireCurrent, TimeProvider? time = null)
     {
@@ -69,7 +72,7 @@ internal sealed class LanPibResponder
         _commit = commit; _approval = approval; _requireCurrent = requireCurrent; _time = time ?? TimeProvider.System;
     }
 
-    internal LanPibCandidate CreateCandidate(LanPibRequest request, CancellationToken token, CancellationToken? ownerLifetime = null)
+    internal LanPibCandidate CreateCandidate(LanPibRequest request, CancellationToken token)
     {
         RequireCurrent(token);
         var now = ObserveTime();
@@ -104,8 +107,10 @@ internal sealed class LanPibResponder
                 _entries.Values.Count(e => LanPibCanonical.Hex(e.Request.RequesterProtocolIdentityFingerprint) == material.ProtocolPublicKeyFingerprint) >= MaximumPerRequester)
                 throw Reject("capacityReached", "PIB transaction capacity is exhausted until existing entries expire.");
             _verify(request.RequesterProtocolIdentityPublicKey, LanPibCanonical.RequestPreimage(request), request.RequesterSignature);
-            RequireCurrent(token); _preflight(material);
-            var entry = new Entry(request, _time.GetTimestamp()); _entries.Add(id, entry);
+            RequireCurrent(token);
+            var remembered = _preflight(material);
+            var entry = new Entry(request, _time.GetTimestamp()) { Remembered = remembered };
+            _entries.Add(id, entry);
             try
             {
                 var issued = ObserveTime().Wall / 1000.0 - 978307200.0;
@@ -118,29 +123,68 @@ internal sealed class LanPibResponder
                 if (_time.GetElapsedTime(entry.Admitted, _time.GetTimestamp()) >= TimeSpan.FromMinutes(5))
                     throw Reject("expired", "Candidate generation outlived its transaction.");
                 entry.Candidate = candidate; entry.Phase = Phase.Candidate;
-                if (_approval.StageCandidate) entry.EarlyApproval = StageAsync(entry, candidate, ownerLifetime ?? token);
                 return candidate;
             }
             catch { entry.Phase = Phase.Failed; throw; }
         }
     }
 
-    // The receiver must show the digits while the requester is comparing them.
-    // Its choice alone cannot sign an ACK or write an identity.
-    private async Task<(bool Match, Exception? Failure)> StageAsync(Entry entry, LanPibCandidate candidate, CancellationToken lifetime)
+    // A send can finish after a second socket already confirmed this transaction.
+    // Publish only the exact signed candidate, once, for the listener lifetime.
+    internal void CandidateSent(LanPibCandidate candidate, CancellationToken lifetime)
+    {
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(LanPibCanonical.Transaction(candidate.TransactionId), out var entry) ||
+                !ReferenceEquals(entry.Candidate, candidate) || entry.Phase != Phase.Candidate ||
+                entry.Presentation is not null) return;
+            RequireLive(entry, lifetime);
+            entry.Listener = lifetime;
+            entry.Presentation = DisplayAsync(entry, candidate, lifetime);
+        }
+    }
+
+    private async Task<Exception?> DisplayAsync(Entry entry, LanPibCandidate candidate, CancellationToken lifetime)
     {
         await Task.Yield();
-        using var scope = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        var now = _time.GetTimestamp();
+        var remaining = TimeSpan.FromMinutes(5) - _time.GetElapsedTime(entry.Admitted, now);
+        if (remaining <= TimeSpan.Zero) return Reject("expired", "The pairing code has expired.");
+        using var deadline = new CancellationTokenSource(remaining, _time);
+        using var scope = CancellationTokenSource.CreateLinkedTokenSource(lifetime, deadline.Token);
+        var retired = entry.Retired.Task;
+        var displayToken = scope.Token;
+        void Check()
+        {
+            if (retired.IsCompleted) throw new OperationCanceledException(displayToken);
+            RequireLive(entry, displayToken);
+        }
         try
         {
-            scope.CancelAfter(TimeSpan.FromMinutes(5));
-            void Check() => RequireLive(entry, scope.Token);
+            // Suppress a flash on a known peer's immediate confirmation. A stored
+            // identity never substitutes for the local authorization below.
+            if (entry.Remembered)
+            {
+                var grace = Task.Delay(TimeSpan.FromSeconds(2), _time, scope.Token);
+                if (await Task.WhenAny(grace, retired).ConfigureAwait(false) == retired) return null;
+                await grace.ConfigureAwait(false);
+            }
             Check();
             var request = new LanPibApprovalRequest(entry.Request, candidate, LanPibCanonical.SasCode(entry.Request, candidate), Check);
-            var match = await _approval.ShowAsync(request, scope.Token).ConfigureAwait(false);
-            Check(); return (match, null);
+            var showing = _approval.ShowCodeAsync(request, scope.Token);
+            if (await Task.WhenAny(showing, retired).ConfigureAwait(false) == retired)
+                await scope.CancelAsync().ConfigureAwait(false);
+            await showing.ConfigureAwait(false);
+            return null;
         }
-        catch (Exception failure) { return (false, failure); }
+        catch (OperationCanceledException error) when (error.CancellationToken == scope.Token &&
+            error.InnerException is null && retired.IsCompleted && !lifetime.IsCancellationRequested && !deadline.IsCancellationRequested)
+        { return null; } // Only the verified confirmation retired this exact preview.
+        catch (OperationCanceledException error) when (error.CancellationToken == displayToken &&
+            error.InnerException is null && deadline.IsCancellationRequested && !lifetime.IsCancellationRequested)
+        { return new LanPibRejectedException("expired", "The pairing code has expired.", error); }
+        catch (Exception error) { return error; }
+        finally { entry.Retired.TrySetResult(); }
     }
 
     internal async Task<LanPibFinalAck> ConfirmAsync(LanPibConfirm confirm, CancellationToken token)
@@ -170,6 +214,7 @@ internal sealed class LanPibResponder
                 _verify(entry.Request.RequesterProtocolIdentityPublicKey, LanPibCanonical.ConfirmPreimage(confirm), confirm.RequesterSignature);
                 RequireLive(entry, token);
                 entry.ConfirmHash = hash; entry.Phase = Phase.Confirming;
+                entry.Retired.TrySetResult();
                 entry.Finalization = FinalizeAsync(entry, confirm, token);
             }
             completion = entry.Finalization ?? throw new InvalidOperationException("A PIB confirmation has no owned finalization.");
@@ -202,14 +247,14 @@ internal sealed class LanPibResponder
             RequireConfirmation();
             var request = new LanPibApprovalRequest(entry.Request, candidate,
                 LanPibCanonical.SasCode(entry.Request, candidate), RequireConfirmation);
-            bool approved;
-            if (entry.EarlyApproval is { } pending)
+            if (entry.Presentation is { } presentation)
             {
-                var early = await pending.WaitAsync(scope.Token).ConfigureAwait(false);
-                if (early.Failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(early.Failure).Throw();
-                approved = early.Match;
+                // Drain actual UI removal before presenting the consent operation.
+                var failure = await presentation.ConfigureAwait(false);
+                if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
             }
-            else approved = await _approval.ShowAsync(request, scope.Token).ConfigureAwait(false);
+            RequireConfirmation();
+            var approved = await _approval.ShowAsync(request, scope.Token).ConfigureAwait(false);
             RequireConfirmation();
             if (!approved) throw Reject("userRejected", "The local operator declined the pairing code.");
             var now = ObserveTime().Wall / 1000.0 - 978307200.0;
@@ -273,6 +318,7 @@ internal sealed class LanPibResponder
     {
         // No transaction monitor here: persistence invokes this under the identity
         // store lock immediately before its atomic commit. Avoid lock inversion.
+        entry.Listener.ThrowIfCancellationRequested();
         RequireCurrent(token); var now = ObserveTime();
         if (_time.GetElapsedTime(entry.Admitted, now.Stamp) >= TimeSpan.FromMinutes(5) ||
             LanPibCanonical.Milliseconds(RequireCandidate(entry).ExpiresAt) <= now.Wall)
@@ -295,7 +341,11 @@ internal sealed class LanPibResponder
         // resurrect a transaction whose monotonic TTL has elapsed.
         foreach (var pair in _entries.Where(p => p.Value.Phase is not (Phase.Building or Phase.Confirming) &&
             _time.GetElapsedTime(p.Value.Admitted, stamp) >= TimeSpan.FromMinutes(5) &&
-            (decimal)wall - LanPibCanonical.Milliseconds(p.Value.Request.SentAt) > 120_000).ToArray()) _entries.Remove(pair.Key);
+            (decimal)wall - LanPibCanonical.Milliseconds(p.Value.Request.SentAt) > 120_000).ToArray())
+        {
+            pair.Value.Retired.TrySetResult();
+            _entries.Remove(pair.Key);
+        }
         while (_attempts.TryPeek(out var attempt) && _time.GetElapsedTime(attempt.Stamp, stamp) >= TimeSpan.FromSeconds(10)) _attempts.Dequeue();
     }
     private void AdmitAttempt(string fingerprint, long stamp)

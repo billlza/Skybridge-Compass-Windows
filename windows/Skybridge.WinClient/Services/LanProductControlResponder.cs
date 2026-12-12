@@ -169,12 +169,13 @@ internal static class LanProductControlResponder
             scope.CancelAfter(TimeSpan.FromSeconds(30));
             try
             {
-                var candidate = pairing.CreateCandidate(request, scope.Token, token);
+                var candidate = pairing.CreateCandidate(request, scope.Token);
                 await transport.SendAdmittedAsync(() =>
                 {
                     pairing.RequireCandidateSend(request, candidate, scope.Token);
                     return LanPibWire.EncodeCandidate(candidate);
                 }, scope.Token).ConfigureAwait(false);
+                pairing.CandidateSent(candidate, token);
             }
             catch (LanPibRejectedException rejection)
             {

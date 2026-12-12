@@ -1734,11 +1734,13 @@
                 </Grid>
             </Grid>
 
-            <remoteControl:RemoteControlHostBanner
-                x:Name="RemoteControlHostBanner"
-                Grid.Row="1"
-                Margin="24,8,24,0"
-                Visibility="{Binding IsEnabled, Converter={StaticResource BoolToVisibilityConverter}}" />
+            <StackPanel Grid.Row="1">
+                <remoteControl:RemoteControlHostBanner
+                    x:Name="RemoteControlHostBanner"
+                    Margin="24,8,24,0"
+                    Visibility="{Binding IsEnabled, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <StackPanel x:Name="PairingCodeHost" />
+            </StackPanel>
 
             <Border x:Name="DiscoveryModeRail" Grid.Row="2" Margin="31,24,23,0" Tag="{Binding SelectedDiscoveryMode}"
                 Visibility="{Binding IsDeviceDiscoverySelected, Converter={StaticResource BoolToVisibilityConverter}}"

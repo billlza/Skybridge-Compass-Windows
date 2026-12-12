@@ -230,6 +230,8 @@ internal static class LanProductControlResponderTests
 
     private sealed class UnusedApproval : ILanPibApprovalPresenter
     {
+        public Task ShowCodeAsync(LanPibApprovalRequest request, CancellationToken token) =>
+            throw new InvalidOperationException("MessageA must not enter PIB comparison.");
         public Task<bool> ShowAsync(LanPibApprovalRequest request, CancellationToken token) =>
             throw new InvalidOperationException("MessageA must not enter PIB approval.");
     }

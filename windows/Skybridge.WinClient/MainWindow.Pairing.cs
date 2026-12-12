@@ -33,7 +33,56 @@ public sealed partial class MainWindow
 
     private sealed class NativePairingApproval(MainWindow window, bool filesOnly = false) : ILanPibApprovalPresenter
     {
-        public bool StageCandidate => filesOnly;
+        // Keep the comparison visible across the two short connections without
+        // owning a modal slot. Dismissing it cannot approve or remember a peer.
+        public Task ShowCodeAsync(LanPibApprovalRequest request, CancellationToken token)
+        {
+            var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!window.DispatcherQueue.TryEnqueue(async () =>
+            {
+                try
+                {
+                    await ShowOnWindowAsync(request, token);
+                    removed.TrySetResult();
+                }
+                catch (Exception error) { removed.TrySetException(error); }
+            })) throw new InvalidOperationException("The window cannot display the pairing code.");
+            return removed.Task;
+        }
+
+        private async Task ShowOnWindowAsync(LanPibApprovalRequest request, CancellationToken token)
+        {
+            request.RequireCurrent();
+            var host = window.PairingCodeHost.Children;
+            if (host.Count != 0) return;
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var body = new StackPanel { Spacing = 4 };
+            var code = new TextBlock { Text = request.SasCode, FontSize = 32 };
+            AutomationProperties.SetAutomationId(code, "Skybridge.Pairing.PreviewCode");
+            body.Children.Add(code);
+            body.Children.Add(new TextBlock { Text = request.Request.RequesterDeviceId, TextWrapping = TextWrapping.Wrap });
+            var preview = new InfoBar
+            {
+                Title = window.RemoteControlText("LanPairingPreviewTitle"),
+                Message = window.RemoteControlText("LanPairingPreviewDetail"),
+                Content = body, Margin = new Thickness(24, 8, 24, 0), IsClosable = true
+            };
+            AutomationProperties.SetAutomationId(preview, "Skybridge.Pairing.Preview");
+            preview.Closed += (_, _) => closed.TrySetResult();
+            request.RequireCurrent();
+            host.Add(preview);
+            try
+            {
+                preview.IsOpen = true;
+                await closed.Task.WaitAsync(token);
+            }
+            finally
+            {
+                // Remove only this transaction, including on listener shutdown.
+                host.Remove(preview);
+            }
+        }
+
         public async Task<bool> ShowAsync(LanPibApprovalRequest request, CancellationToken token)
         {
             return await window._dialogs.ShowAsync(() =>
