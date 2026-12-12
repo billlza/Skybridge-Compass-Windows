@@ -8,11 +8,11 @@ public sealed partial class RemoteControlIdentityStore
 {
     // An approved signer and a freshly negotiated KEM are separate facts. Only
     // the selected, signed suite may appear in this connection's MessageA.
-    internal sealed record FileHandshakePlan(RemoteControlPairingMaterial Peer, ushort SuiteWireId);
+    internal sealed record PairedHandshakePlan(RemoteControlPairingMaterial Peer, ushort SuiteWireId);
 
     // Discovery identifies a candidate and a route. Only the two signed decisions
     // authorize the initial signer. Later connections fetch fresh signed KEM material.
-    internal async Task<FileHandshakePlan> PrepareLanFilePeerAsync(string deviceId, string fingerprint, DiscoveryPeerEndpoint route,
+    internal async Task<PairedHandshakePlan> PrepareLanFilePeerAsync(string deviceId, string fingerprint, DiscoveryPeerEndpoint route,
         Func<string, string, CancellationToken, Task<bool>> compare, Action requireCurrent, CancellationToken token)
     {
         RequireCurrentMode();
@@ -36,8 +36,49 @@ public sealed partial class RemoteControlIdentityStore
             peer = await PairSignerAsync(deviceId, fingerprint, route, compare, requireCurrent, transaction.Token).ConfigureAwait(false);
         }
         requireCurrent(); token.ThrowIfCancellationRequested();
-        return await RefreshFileKeysAsync(deviceId, fingerprint, peer, authProfile, null,
+        return await RefreshSignedKeysAsync(deviceId, fingerprint, peer, authProfile, null,
             (message, ct) => ExchangeBootstrapAsync(route, message, TimeSpan.FromSeconds(15), ct), requireCurrent, token).ConfigureAwait(false);
+    }
+
+    // An inbound PIB transaction can remember a full desktop signer without
+    // installing a KEM. Only MAIN can supply the matching, signed SKR-3
+    // inventory. A file or WebRTC comparison is never a desktop approval.
+    internal async Task<WebRtcProductPqcHandshakeCryptoProvider> PrepareTrustedInitiatorAsync(
+        string deviceId, string fingerprint, DiscoveryPeerEndpoint? main, CancellationToken token)
+    {
+        var id = RemoteControlHandshakeBinding.CanonicalDeviceId(deviceId);
+        RemoteControlPairingMaterial RequireFullApproval()
+        {
+            lock (_gate)
+            {
+                token.ThrowIfCancellationRequested();
+                ThrowIfDisposed();
+                RequireCurrentMode();
+                CheckKnownSigner(id, fingerprint);
+                return _trusted.SingleOrDefault(p => p.DeviceId == id && p.ProtocolPublicKeyFingerprint == fingerprint)
+                    ?? throw new InvalidOperationException("The selected device is not paired for remote desktop control.");
+            }
+        }
+        var peer = RequireFullApproval();
+        string? profile;
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            if (!peer.IsProtocolIdentityOnly) return CreateInitiatorCryptoProvider(id, fingerprint);
+            profile = _qSession?.AuthProfile;
+        }
+        if (main is null || main.Service != SkyBridgeProtocolConstants.TcpControlDnsSdService ||
+            main.Provenance != "resolved-dns-sd-endpoint" || main.Port == 0 || string.IsNullOrWhiteSpace(main.HostName))
+            throw new InvalidDataException("Resolve this device's MAIN endpoint before requesting a desktop.");
+        var plan = await RefreshSignedKeysAsync(deviceId, fingerprint, peer, profile, null,
+            (message, ct) => ExchangeBootstrapAsync(main, message, TimeSpan.FromSeconds(15), ct),
+            () => RequireFullApproval(), token).ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (!RequireFullApproval().HasSameProtocolIdentity(plan.Peer))
+                throw new InvalidOperationException("Desktop approval changed during the signed key refresh.");
+            return CreateInitiator(plan.Peer, plan.SuiteWireId);
+        }
     }
 
     internal RemoteControlPairingMaterial RequirePairedCablePeer(string deviceId, string fingerprint)
@@ -53,18 +94,18 @@ public sealed partial class RemoteControlIdentityStore
         }
     }
 
-    internal Task<FileHandshakePlan> PrepareUsbPeerAsync(string deviceId, string fingerprint, NativeUsbCable cable,
+    internal Task<PairedHandshakePlan> PrepareUsbPeerAsync(string deviceId, string fingerprint, NativeUsbCable cable,
         Action requireCurrent, CancellationToken token)
     {
         requireCurrent(); token.ThrowIfCancellationRequested();
         var peer = RequirePairedCablePeer(deviceId, fingerprint);
         string? profile;
         lock (_gate) { ThrowIfDisposed(); profile = _qSession?.AuthProfile; }
-        return RefreshFileKeysAsync(deviceId, fingerprint, peer, profile, cable.EndpointDigest,
+        return RefreshSignedKeysAsync(deviceId, fingerprint, peer, profile, cable.EndpointDigest,
             async (message, ct) => await cable.ExchangeAsync(message, ct).ConfigureAwait(false), requireCurrent, token);
     }
 
-    private async Task<FileHandshakePlan> RefreshFileKeysAsync(string deviceId, string fingerprint,
+    private async Task<PairedHandshakePlan> RefreshSignedKeysAsync(string deviceId, string fingerprint,
         RemoteControlPairingMaterial peer, string? authProfile, string? endpointDigest,
         Func<byte[],CancellationToken,Task<ReadOnlyMemory<byte>>> exchange, Action requireCurrent, CancellationToken token)
     {
@@ -95,7 +136,7 @@ public sealed partial class RemoteControlIdentityStore
         {
             ThrowIfDisposed(); CheckKnownSigner(id, fingerprint);
             if (!_trusted.Concat(_filePaired).Any(p => p.HasSameProtocolIdentity(material)))
-                throw new InvalidDataException("The file pairing ended during KEM refresh.");
+                throw new InvalidDataException("The paired signing identity changed during KEM refresh.");
         }
         // RequireResponseBindings already checked the entire signed SKR-3
         // intersection, including the Q profile. 0x0102 uses a different KDF

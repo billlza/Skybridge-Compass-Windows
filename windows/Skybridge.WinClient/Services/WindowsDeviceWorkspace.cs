@@ -612,22 +612,26 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     private async Task<ProductPeerAuthentication> PreparePeerAuthenticationAsync(DiscoveryBrowserPeerCandidate candidate,
         RemoteControlViewerAccount account, DiscoveryPeerEndpoint endpoint, CancellationToken cancellationToken)
     {
-        WebRtcProductPqcHandshakeCryptoProvider crypto;
-        RemoteControlSecurityIdentity localIdentity;
-        RemoteControlPairingMaterial localPairing;
-        await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var identity = await GetConnectionIdentityAsync(cancellationToken).ConfigureAwait(false);
+        var local = identity.PublicMaterial;
+        var localIdentity = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId, local.DeviceId, local.DeviceName);
+        localIdentity.Validate();
+        var peer = new ProductHandshakePeerContext(RemoteControlHandshakeBinding.CanonicalDeviceId(candidate.Peer.DeviceId),
+            candidate.Peer.PublicKeyFingerprint);
+        // Wait for network I/O outside the workspace lifecycle lock.
+        var crypto = await identity.PrepareTrustedInitiatorAsync(candidate.Peer.DeviceId, candidate.Peer.PublicKeyFingerprint,
+            candidate.Routes.Control, cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _identity = await OpenIdentityLockedAsync(cancellationToken).ConfigureAwait(false);
-            localIdentity = new(account.AccountDisplayName, account.NebulaId, _identity.PublicMaterial.DeviceId, _identity.PublicMaterial.DeviceName);
-            localIdentity.Validate();
-            localPairing = _identity.PublicMaterial;
-            crypto = _identity.CreateInitiatorCryptoProvider(candidate.Peer.DeviceId, candidate.Peer.PublicKeyFingerprint);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(endpoint, peer, crypto, localIdentity, local);
         }
-        finally { _operations.Release(); }
-        return new(endpoint, new ProductHandshakePeerContext(RemoteControlHandshakeBinding.CanonicalDeviceId(candidate.Peer.DeviceId),
-            candidate.Peer.PublicKeyFingerprint), crypto, localIdentity, localPairing);
+        catch
+        {
+            crypto.Dispose();
+            throw;
+        }
     }
 
     internal async Task<CurrentPathProtocolIdentityBinding> AccountIdentityAsync(CancellationToken cancellationToken)

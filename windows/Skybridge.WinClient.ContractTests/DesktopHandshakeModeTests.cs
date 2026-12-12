@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Net;
 using System.Security.Cryptography;
 using Skybridge.WinClient.ContractTests;
 using Skybridge.WinClient.Services;
@@ -8,6 +10,8 @@ internal static class DesktopHandshakeModeTests
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
         ("X-Wing completes signed MAIN and WebRTC JOIN with a stable protected identity", Hybrid),
+        ("desktop signers refresh one signed MAIN suite without importing the session key", DesktopRefresh),
+        ("desktop bootstrap rejects comparison-only trust, invalid routes and changed approval", DesktopRefusal),
         ("strict desktop modes reject incompatible and stale offers before authentication", Strict),
         ("a saved Q requirement cannot turn into another mode after moving a profile", SavedMode)
     ];
@@ -28,11 +32,22 @@ internal static class DesktopHandshakeModeTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = deadline.Token;
-        var sender = left.PublicMaterial;
         var receiver = right.PublicMaterial;
         var joined = new WebRtcRoomIdentity(receiver.DeviceId, receiver.DeviceName, WindowsWebRtcPairing.JoinPayload(receiver));
         Require(joined.Material.HasSameAuthority(receiver), "A room lost the selected key.");
         using var initiator = left.CreateWebRtcInitiator(joined.Material, joined);
+        await Complete(left, right, wire, initiator, token);
+        var identity = LanProductControlMessages.LocalIdentity(
+            new("Account", "account", receiver.DeviceId, receiver.DeviceName), receiver, 32123, DateTimeOffset.UtcNow);
+        joined.RequireEcho(receiver, identity.KemPublicKeys);
+        LanProductControlMessages.ValidateIdentity(identity, new(receiver.DeviceId, receiver.ProtocolPublicKeyFingerprint), wire);
+    }
+
+    private static async Task Complete(RemoteControlIdentityStore left, RemoteControlIdentityStore right, ushort wire,
+        WebRtcProductPqcHandshakeCryptoProvider initiator, CancellationToken token)
+    {
+        var sender = left.PublicMaterial;
+        var receiver = right.PublicMaterial;
         using var responder = right.CreateCryptoProvider();
         var (a, b) = RemoteControlProtocolContractTests.TestTransport.Pair();
         var sending = new ProductHandshakeCore(initiator).StartInitiatorAsync(a,
@@ -53,10 +68,82 @@ internal static class DesktopHandshakeModeTests
             origin.Keys.SendKey.Span.SequenceEqual(accepted.Keys.ReceiveKey.Span) &&
             origin.Keys.ReceiveKey.Span.SequenceEqual(accepted.Keys.SendKey.Span) &&
             origin.Keys.SessionId == accepted.Keys.SessionId, "The signed handshake or Finished did not bind this suite.");
-        var identity = LanProductControlMessages.LocalIdentity(
-            new("Account", "account", receiver.DeviceId, receiver.DeviceName), receiver, 32123, DateTimeOffset.UtcNow);
-        joined.RequireEcho(receiver, identity.KemPublicKeys);
-        LanProductControlMessages.ValidateIdentity(identity, new(receiver.DeviceId, receiver.ProtocolPublicKeyFingerprint), wire);
+    }
+
+    private static Task DesktopRefresh() => ExerciseRefresh(false);
+    private static Task DesktopRefusal() => ExerciseRefresh(true);
+
+    private static async Task ExerciseRefresh(bool reject)
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-refresh-");
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            var token = deadline.Token;
+            var mode = DesktopPqcMode.MlKem;
+            using var caller = await Open(Path.Combine(root.FullName, "viewer"), Protection(), () => Volatile.Read(ref mode));
+            using var target = await Open(Path.Combine(root.FullName, "host"), Protection(), () => DesktopPqcMode.MlKem);
+            var peer = target.PublicMaterial;
+            var signer = RemoteControlPairingMaterial.CreateProtocolIdentity(peer.DeviceId, peer.DeviceName, peer.ProtocolPublicKey.Span);
+            Require(await target.ImportTrustedPeerAsync(caller.PublicMaterial, token), "The target did not approve the caller.");
+            var refresh = target.CreateKemRefreshResponder(token.ThrowIfCancellationRequested, Environment.OSVersion.VersionString);
+            var exchanges = 0;
+            await using var server = new LanProductControlListener(async (client, ct) =>
+            {
+                await using var wire = new TcpProductControlTransport(client, LanBootstrapWire.MaximumBytes, LanBootstrapWire.MaximumBytes);
+                var request = SignedLanKemRefreshWire.DecodeRequest((await wire.ReadAsync(ct)).Span);
+                var response = refresh.Respond(request, ct);
+                int count = Interlocked.Increment(ref exchanges);
+                if (reject && count == 1)
+                {
+                    byte[] signature = response.Signature.ToArray();
+                    signature[^1] ^= 1;
+                    response = response with { Signature = signature.ToImmutableArray() };
+                }
+                if (reject && count == 2) Volatile.Write(ref mode, DesktopPqcMode.XWing);
+                await wire.SendAsync(SignedLanKemRefreshWire.EncodeResponse(response), ct);
+            }, () => !token.IsCancellationRequested);
+            server.Start(IPAddress.Loopback, token);
+            var endpoint = new DiscoveryPeerEndpoint(SkyBridgeProtocolConstants.TcpControlDnsSdService, IPAddress.Loopback.ToString(),
+                checked((ushort)((IPEndPoint)server.RequireLiveListener().LocalEndpoint).Port), "Host._skybridge._tcp.local", "resolved-dns-sd-endpoint");
+
+            Task<WebRtcProductPqcHandshakeCryptoProvider> Prepare(DiscoveryPeerEndpoint? route, CancellationToken ct) =>
+                caller.PrepareTrustedInitiatorAsync(peer.DeviceId, peer.ProtocolPublicKeyFingerprint, route, ct);
+            async Task Refused<T>(DiscoveryPeerEndpoint? route, CancellationToken ct, Func<T, bool> expected) where T : Exception
+            {
+                try { using var unexpected = await Prepare(route, ct); }
+                catch (T e) when (expected(e)) { return; }
+                throw new InvalidOperationException("An unapproved desktop bootstrap produced a provider.");
+            }
+
+            if (reject)
+            {
+                caller.RememberComparedWebRtcPeer(peer, token);
+                await Refused<InvalidOperationException>(endpoint, token, e => e.Message.Contains("not paired for remote desktop"));
+            }
+            Require(await caller.ImportTrustedPeerAsync(signer, token), "An explicit signer approval must be preserved.");
+            if (reject)
+            {
+                await Refused<OperationCanceledException>(endpoint, new CancellationToken(true), e => e.CancellationToken.IsCancellationRequested);
+                foreach (var route in new DiscoveryPeerEndpoint?[] { null, endpoint with { Port = 0 },
+                    endpoint with { Provenance = "unresolved" }, endpoint with { Service = SkyBridgeProtocolConstants.FileTransferDnsSdService } })
+                    await Refused<InvalidDataException>(route, token, e => e.Message.Contains("MAIN endpoint"));
+                Require(Volatile.Read(ref exchanges) == 0, "A rejected route or grant initiated a refresh.");
+                await Refused<LanPibRejectedException>(endpoint, token, e => e.Code == "signatureInvalid");
+                await Refused<InvalidOperationException>(endpoint, token, e => e.Message.Contains("handshake mode changed"));
+            }
+            else
+            {
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    using var provider = await Prepare(endpoint, token);
+                    await Complete(caller, target, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, provider, token);
+                }
+            }
+            Require(Volatile.Read(ref exchanges) == 2 && caller.TrustedMaterials.Single().IsProtocolIdentityOnly,
+                "Each session needs its own signed response without replacing the stored signer.");
+        }
+        finally { root.Delete(true); }
     }
 
     private static async Task Hybrid()

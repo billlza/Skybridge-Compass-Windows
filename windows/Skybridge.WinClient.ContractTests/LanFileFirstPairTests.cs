@@ -152,6 +152,16 @@ internal static class LanFileFirstPairTests
                 right.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == left.PublicMaterial.ProtocolPublicKeyFingerprint &&
                 left.TrustedPeers.Count == 0 && right.TrustedPeers.Count == 0 && incoming.LocalIdentity.Capabilities is ["file_transfer", "classic_resume", "classic_approval_v1"],
                 "First pairing did not create only mutually approved file authorities.");
+            try
+            {
+                using var unexpected = await left.PrepareTrustedInitiatorAsync(host.DeviceId, host.ProtocolPublicKeyFingerprint,
+                    selected.Routes.Control, ct);
+                throw new InvalidOperationException("File-only authority obtained a desktop provider.");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("not paired for remote desktop"))
+            {
+                Require(left.TrustedPeers.Count == 0 && right.TrustedPeers.Count == 0, "A desktop attempt changed a file grant.");
+            }
             await using (var changedKem = new LanProductControlListener(async (client, token) =>
             {
                 await using var wire = new TcpProductControlTransport(client, LanBootstrapWire.MaximumBytes, LanBootstrapWire.MaximumBytes);

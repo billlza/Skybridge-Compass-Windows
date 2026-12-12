@@ -254,7 +254,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         }
     }
 
-    internal WebRtcProductPqcHandshakeCryptoProvider CreateFileInitiator(FileHandshakePlan plan)
+    internal WebRtcProductPqcHandshakeCryptoProvider CreateFileInitiator(PairedHandshakePlan plan)
     {
         lock (_gate)
         {

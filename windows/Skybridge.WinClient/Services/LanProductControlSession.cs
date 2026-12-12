@@ -193,7 +193,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     }
 
     internal static async Task<LanProductControlSession> ConnectUsbAsync(NativeUsbCable cable,
-        RemoteControl.RemoteControlIdentityStore identity, RemoteControl.RemoteControlIdentityStore.FileHandshakePlan plan,
+        RemoteControl.RemoteControlIdentityStore identity, RemoteControl.RemoteControlIdentityStore.PairedHandshakePlan plan,
         RemoteControl.RemoteControlSecurityIdentity account, Action requireCurrent, CancellationToken token)
     {
         var peer = plan.Peer;
