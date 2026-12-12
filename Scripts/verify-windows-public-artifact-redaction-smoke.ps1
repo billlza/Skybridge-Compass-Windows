@@ -117,7 +117,27 @@ a=candidate:1 1 UDP 2122252543 10.20.30.46 54325 typ host
 Authorization: Bearer <redacted> session=ref:05d9cb246274 trackId=ref:0654c593e80f connect <redacted-code> code <redacted-code> path=<redacted-path> endpoint=<redacted-url> jwt=<redacted-jwt> peerPublicKey=ref:ffcded9c9679
 "@
 
+    $dated = Join-Path $publicDir "time-series.jsonl"
+    Set-Content -LiteralPath $dated -Encoding UTF8 -Value @(
+        '{"generatedAtUtc":"2026-12-12T08:23:56.123Z","events":[]}',
+        '{"events":[{"time":"2026-10-18T04:56:00+02:00"},"2026-12-12T08:23:56Z"],"count":0}',
+        '{"time":"2026-12-12T08:23:56Z","sessionId":"<redacted>"}'
+    )
     & $scanner -RepoRoot $RepoRoot -ArtifactPath $publicDir
+    $badDate = Join-Path $tempRoot "private-attribute.json"
+    foreach ($payload in @(
+        '{"sessionId":["2026-12-12T08:23:56Z"]}',
+        '{"events":[{"time":"2026-12-12T08:23:56Z"},{"sessionId":123}]}'
+    )) {
+        Set-Content -LiteralPath $badDate -Encoding UTF8 -Value $payload
+        $found = $false
+        try { & $scanner -RepoRoot $RepoRoot -ArtifactPath $badDate | Out-Null }
+        catch {
+            if ($_.Exception.Message -notmatch 'raw sensitive JSON field sessionId') { throw }
+            $found = $true
+        }
+        Assert-True $found "A dated record lost the sensitive field check."
+    }
 }
 finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

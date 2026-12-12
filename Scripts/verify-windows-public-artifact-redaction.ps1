@@ -264,6 +264,15 @@ function Test-IsRedactedPublicArtifactValue {
     return $false
 }
 
+function Test-ArtifactJsonScalar {
+    param([AllowEmptyCollection()][AllowEmptyString()]$Value)
+
+    # ConvertFrom-Json can project an ISO string as a date. Its .Date
+    # property is itself a date, not a child JSON object.
+    return $Value -is [string] -or $Value.GetType().IsPrimitive -or $Value -is [decimal] -or
+        $Value -is [DateTime] -or $Value -is [DateTimeOffset]
+}
+
 function Test-ContainsUnredactedSensitiveValue {
     param([AllowNull()]$Value)
 
@@ -272,6 +281,10 @@ function Test-ContainsUnredactedSensitiveValue {
     }
     if ($Value -is [string]) {
         return -not (Test-IsRedactedPublicArtifactValue -Value $Value)
+    }
+    if (Test-ArtifactJsonScalar -Value $Value) {
+        # A date (or another scalar) under a sensitive key is not redacted.
+        return $true
     }
     if ($Value -is [System.Collections.IDictionary]) {
         foreach ($item in $Value.Values) {
@@ -316,7 +329,7 @@ function Add-StructuredJsonFindings {
     if ($null -eq $Value) {
         return
     }
-    if ($Value -is [string] -or $Value.GetType().IsPrimitive -or $Value -is [decimal]) {
+    if (Test-ArtifactJsonScalar -Value $Value) {
         return
     }
     if ($Value -is [System.Collections.IDictionary]) {

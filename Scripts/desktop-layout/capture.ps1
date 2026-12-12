@@ -46,7 +46,7 @@ function Get-Rect($Element, $Frame, $DpiScale) {
 function Save-Scene($Window, $ClientProcess, $Folder, $Feature, $Scene, $Category) {
     [void](Assert-SelectedFeature -Window $Window -FeatureId $Feature)
     Set-WorkspaceScrollPercent -Window $Window -VerticalPercent 0
-    $shell = [IntPtr]$Window.Current.NativeWindowHandle
+    $shell = [NativeMethods]::OwnedRoot([IntPtr]$Window.Current.NativeWindowHandle, $ClientProcess.Id)
     $dpi = [NativeMethods]::GetDpiForWindow($shell)
     $frame = $Window.Current.BoundingRectangle
     $controls = [ordered]@{}
@@ -493,7 +493,7 @@ try {
     $window=Wait-ForMainWindow -Process $proc -TimeoutSeconds 55
     Restore-TestWindow -Window $window
     Activate-TestWindow -Window $window
-    $handle=[IntPtr]$window.Current.NativeWindowHandle
+    $handle=[NativeMethods]::OwnedRoot([IntPtr]$window.Current.NativeWindowHandle, $proc.Id)
     $appearance=Wait-ForElementByAutomationId -Root $window -AutomationId 'WorkspaceAction.TopBarActions.Theme' -TimeoutSeconds 15
     $limit=[DateTime]::UtcNow.AddSeconds(12)
     while ($appearance.Current.ItemStatus -ne 'custom' -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 120 }

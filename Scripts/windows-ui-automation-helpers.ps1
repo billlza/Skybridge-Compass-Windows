@@ -441,7 +441,10 @@ function Set-TestWindowLogicalSize {
         [int]$Height
     )
 
-    $handle = [IntPtr]$Window.Current.NativeWindowHandle
+    $providerHandle = [IntPtr]$Window.Current.NativeWindowHandle
+    $owner = $Window.Current.ProcessId
+    $handle = [NativeMethods]::OwnedRoot($providerHandle, $owner)
+    Write-Host "Native resize target $Width x $Height, UIA provider is child: $($providerHandle -ne $handle)"
     $dpi = [NativeMethods]::GetDpiForWindow($handle)
     Assert-True -Condition ($dpi -gt 0) -Message "Unable to resolve window DPI before resizing the WinUI test window."
 
@@ -461,7 +464,6 @@ function Set-TestWindowLogicalSize {
     # The first WinUI layout can still be publishing its startup rectangle.
     # Reacquire the provider for this exact HWND and require the caller's UIA
     # reference to agree with it on two consecutive, stationary observations.
-    $owner = $Window.Current.ProcessId
     $resizeClock = [Diagnostics.Stopwatch]::StartNew()
     $lastBounds = $null
     $stable = $false
@@ -476,8 +478,10 @@ function Set-TestWindowLogicalSize {
         $heightError = [Math]::Abs($actual.Height - $physicalHeight)
         # WinUI publishes its accessibility rectangle after the native resize. Observe both
         # rectangles from the same pass before using them for clicks or photographs.
-        $current = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        Assert-True ($current.Current.ProcessId -eq $owner -and $current.Current.NativeWindowHandle -eq $handle.ToInt64()) "Window owner changed during the native resize."
+        $current = [System.Windows.Automation.AutomationElement]::FromHandle($providerHandle)
+        Assert-True ($current.Current.ProcessId -eq $owner -and $current.Current.NativeWindowHandle -eq $providerHandle.ToInt64() -and
+            $Window.Current.NativeWindowHandle -eq $providerHandle.ToInt64() -and
+            [NativeMethods]::OwnedRoot($providerHandle, $owner) -eq $handle) "Window owner changed during the native resize."
         $visible = $current.Current.BoundingRectangle
         $sameProviderBounds = $visible.Equals($Window.Current.BoundingRectangle)
         $contentInside = $visible.Width -gt 0 -and $visible.Height -gt 0 -and
@@ -500,7 +504,7 @@ function Set-TestWindowLogicalSize {
 function Restore-TestWindow {
     param([System.Windows.Automation.AutomationElement]$Window)
 
-    $handle = [IntPtr]$Window.Current.NativeWindowHandle
+    $handle = [NativeMethods]::OwnedRoot([IntPtr]$Window.Current.NativeWindowHandle, $Window.Current.ProcessId)
     [void][NativeMethods]::ShowWindow($handle, 9)
     [void][NativeMethods]::SetForegroundWindow($handle)
     Start-Sleep -Milliseconds 200
@@ -509,7 +513,7 @@ function Restore-TestWindow {
 function Activate-TestWindow {
     param([System.Windows.Automation.AutomationElement]$Window)
 
-    $handle = [IntPtr]$Window.Current.NativeWindowHandle
+    $handle = [NativeMethods]::OwnedRoot([IntPtr]$Window.Current.NativeWindowHandle, $Window.Current.ProcessId)
     [void][NativeMethods]::ShowWindow($handle, 5)
     [void][NativeMethods]::SetForegroundWindow($handle)
     Start-Sleep -Milliseconds 200
@@ -928,6 +932,26 @@ using System.Runtime.InteropServices;
 public static class NativeMethods
 {
     private const uint MonitorDefaultToNearest = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    // A WinUI provider can identify a content child. MoveWindow coordinates
+    // are parent-relative for a child. Always position its owned top-level
+    // frame in screen coordinates and keep checking the original UIA provider.
+    public static IntPtr OwnedRoot(IntPtr provider, int expectedProcess)
+    {
+        const uint GA_ROOT = 2;
+        IntPtr root = GetAncestor(provider, GA_ROOT);
+        if (provider == IntPtr.Zero || expectedProcess <= 0 || root == IntPtr.Zero ||
+            GetWindowThreadProcessId(provider, out uint original) == 0 || original != expectedProcess ||
+            GetWindowThreadProcessId(root, out uint actual) == 0 || actual != original)
+            throw new InvalidOperationException("The accessibility provider and root window must belong to the tested process.");
+        return root;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct NativeRect

@@ -267,6 +267,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release WebRTC file and receipt verification failed' }
           dotnet $contractAssembly --native-weather-cloud (Join-Path $bundle 'Skybridge.WinClient.dll') Scripts/desktop-layout/signed-mac-cloud-frames.json artifacts/desktop-layout/weather-cloud
           if ($LASTEXITCODE -ne 0) { throw 'Packaged weather frames differ from the signed Mac reference' }
+          dotnet $contractAssembly --native-desktop-power
+          if ($LASTEXITCODE -ne 0) { throw 'Native desktop and file transfer power ownership checks failed' }
           dotnet $contractAssembly --monitor-native artifacts/desktop-layout/native-monitor.json
           if ($LASTEXITCODE -ne 0) { throw 'Native Windows monitor validation failed' }
           $client = Start-Process -FilePath (Join-Path $bundle 'Skybridge.WinClient.exe') -WorkingDirectory $bundle -PassThru
