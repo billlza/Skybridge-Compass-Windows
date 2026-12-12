@@ -33,6 +33,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     private int _disposed;
     private int _admissionStarted;
     private bool _ready;
+    private bool _transportInterrupted;
+    internal bool TransportInterrupted => Volatile.Read(ref _transportInterrupted);
     private bool _receivedAdmissionPong;
     private LanProductIdentity? _remoteIdentity;
     private Guid _fileRouteGeneration = Guid.NewGuid();
@@ -570,7 +572,15 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         var failures = new List<Exception>();
         try { await first.ConfigureAwait(false); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception error) { failures.Add(error); }
+        catch (Exception error)
+        {
+            // Publish the transport cause before Lifetime wakes the file workers.
+            // Local cancellation, protocol rejection and explicit departure grant
+            // no permission to retain a partial file.
+            if (!_lifetime.IsCancellationRequested && FileTransfer.ClassicFileTransferOperation.LostStream(error))
+                Volatile.Write(ref _transportInterrupted, true);
+            failures.Add(error);
+        }
         Volatile.Write(ref _ready, false);
         _lifetime.Cancel();
         _transport.Close();

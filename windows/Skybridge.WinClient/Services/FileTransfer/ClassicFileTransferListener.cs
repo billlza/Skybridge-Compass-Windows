@@ -184,7 +184,8 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
                     RequireCurrent();
                     using var power = WindowsPowerKeepAwake.ForFileTransfer(_keepAwake?.Invoke() == true);
                     var result = await ClassicFileTransferReceiver.ReceiveAsync(stream, metadata!, key,
-                        _destination, _progress, operation.Token, RequireCurrent, _publish, checkpoint, retained, accepted).ConfigureAwait(false);
+                        _destination, _progress, operation.Token, RequireCurrent, _publish, checkpoint, retained, accepted,
+                        new ClassicReceiveOwner(_lifetime.Token, () => session.TransportInterrupted, _requireCurrent)).ConfigureAwait(false);
                     _completed(metadata, result, null);
                 }
                 finally { CryptographicOperations.ZeroMemory(key); }

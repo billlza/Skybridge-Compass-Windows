@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using Skybridge.WinClient.Services;
@@ -17,6 +18,18 @@ internal static class LanFileFirstPairTests
         {
             request.RequireCurrent(); token.ThrowIfCancellationRequested(); Digits.TrySetResult(request.SasCode);
             return Task.FromResult(Accept);
+        }
+    }
+
+    private sealed class InterruptMain : IProgress<ClassicFileTransferProgress>
+    {
+        private Socket? _connection;
+        internal void Arm(Socket connection) => Interlocked.Exchange(ref _connection, connection);
+
+        public void Report(ClassicFileTransferProgress progress)
+        {
+            if (progress.Bytes == 65536)
+                Interlocked.Exchange(ref _connection, null)?.Shutdown(SocketShutdown.Both);
         }
     }
 
@@ -40,6 +53,8 @@ internal static class LanFileFirstPairTests
             var pib = right.CreatePibResponder(approval, ct.ThrowIfCancellationRequested, filesOnly: true);
             var skr = right.CreateKemRefreshResponder(ct.ThrowIfCancellationRequested, QPeriaptPeerPlatform.LocalVersion(), filesOnly: true);
             var ready = new TaskCompletionSource<LanProductControlSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var progress = new InterruptMain();
+            Socket? admittedSocket = null;
             int offers = 0;
             var saved = new TaskCompletionSource<ClassicFileTransferResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             await using var file = new ClassicFileTransferListener(id =>
@@ -47,7 +62,7 @@ internal static class LanFileFirstPairTests
                 var session = ready.Task.IsCompletedSuccessfully ? ready.Task.Result : throw new IOException("Missing admitted MAIN.");
                 Require(RemoteControlHandshakeBinding.CanonicalDeviceId(id) == session.PeerDeviceId, "File socket changed sender.");
                 return session;
-            }, dest.FullName, (_, _, _) => { offers++; return Task.FromResult(true); }, new Progress<ClassicFileTransferProgress>(),
+            }, dest.FullName, (_, _, _) => { Interlocked.Increment(ref offers); return Task.FromResult(true); }, progress,
                 (_, result, failure) => { if (failure != null) saved.TrySetException(failure); else if (result != null) saved.TrySetResult(result); },
                 ct, IPAddress.Loopback, ct.ThrowIfCancellationRequested);
             var receiverPort = file.Port;
@@ -64,6 +79,7 @@ internal static class LanFileFirstPairTests
                     () => right.FileTransferPeers, right.CreateCryptoProvider, receiverPort, token, skr, pib, advertiseGeneralFiles: true);
                 if (accepted is not LanIncomingControlResult.Main admitted) return;
                 await using var session = admitted.Session;
+                admittedSocket = client.Client;
                 ready.TrySetResult(session);
                 await session.Completion;
             }, () => !ct.IsCancellationRequested);
@@ -162,6 +178,50 @@ internal static class LanFileFirstPairTests
             Require(back.Bytes == bytes.Length && back.FileHash == receipt.FileHash &&
                 (await File.ReadAllBytesAsync(Path.Combine(senderDownloads.FullName, "first-ordinary.bin"), ct)).SequenceEqual(bytes),
                 "The reverse first-session file lost its signed owner, disk bytes or receipt.");
+            // Stop the real control socket before the data socket closes. The
+            // receive listener must suspend the approved prefix under DPAPI.
+            Require(target.SupportsApproval && target.SupportsResume, "The Windows MAIN exchange lost its file capabilities.");
+            var interrupted = RandomNumberGenerator.GetBytes(393217);
+            var staged = Path.Combine(sourceDir.FullName, "control-loss.bin");
+            var delivered = Path.Combine(dest.FullName, "control-loss.bin");
+            await File.WriteAllBytesAsync(staged, interrupted, ct);
+            var attempt = new ClassicSendAttempt();
+            saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            progress.Arm(admittedSocket ?? throw new InvalidOperationException("Missing MAIN socket."));
+            try
+            {
+                await ClassicFileTransferSender.SendToRecipientAsync(outgoing, target, attempt.Id, staged, null, ct,
+                    new FileSendSettings(65536, 0.25, false), attempt);
+                throw new InvalidOperationException("An interrupted send succeeded.");
+            }
+            catch (ClassicFilePausedException) { }
+            try
+            {
+                await saved.Task.WaitAsync(ct);
+                throw new InvalidOperationException("An incomplete receive succeeded.");
+            }
+            catch (ClassicFilePausedException) { }
+            await outgoing.Completion.WaitAsync(ct);
+            await incoming.Completion.WaitAsync(ct);
+            Require(!File.Exists(delivered) && offers == 2 && attempt.Offered >= 65536 &&
+                incoming.TransportInterrupted && outgoing.TransportInterrupted, "Control loss did not retire both sides.");
+            ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fresh = await caller.ConnectControlAsync(selected, account, senderPort, ct,
+                (_, _, _) => throw new InvalidOperationException("Trusted reconnect asked for another comparison."), ct.ThrowIfCancellationRequested);
+            var acceptedAgain = await ready.Task.WaitAsync(ct);
+            Require(fresh.SessionId != outgoing.SessionId && acceptedAgain.SessionId != incoming.SessionId, "The old MAIN session was reused.");
+            var renewed = fresh.CurrentFileRecipient() ?? throw new InvalidOperationException("Missing renewed file route.");
+            attempt.Begin();
+            var final = await ClassicFileTransferSender.SendToRecipientAsync(fresh, renewed, attempt.Id, staged, null, ct,
+                new FileSendSettings(131072, 0, false), attempt);
+            var verified = await saved.Task.WaitAsync(ct);
+            Require(offers == 2 && attempt.LastAccepted == 65536 && final.Bytes == interrupted.Length &&
+                final.TransferId == attempt.Id && verified.FileHash == final.FileHash &&
+                final.FileHash == Convert.ToHexStringLower(SHA256.HashData(interrupted)) &&
+                (await File.ReadAllBytesAsync(delivered, ct)).SequenceEqual(interrupted),
+                "Renewed MAIN did not deliver the remaining bytes with the original consent, offset and receipt.");
+            Console.WriteLine("PASS native MAIN transport loss, DPAPI checkpoint, fresh signed session and file readback from 65536");
             await caller.DisconnectControlSessionsAsync();
             await main.StopAsync();
         }

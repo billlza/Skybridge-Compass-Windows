@@ -42,6 +42,11 @@ internal static class ClassicFileTransferSender
                 }
             }
         }
+        catch (OperationCanceledException failure) when (session.TransportInterrupted && continuation is { HasPrefix: true })
+        {
+            // A new MAIN session needs explicit selection. Never reconnect with retired keys.
+            throw new ClassicFilePausedException(continuation.Offered, failure);
+        }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 

@@ -5,12 +5,19 @@ namespace Skybridge.WinClient.Services.FileTransfer;
 internal delegate Task<string> PublishReceivedFile(string partial, string root, string name, string sha256,
     Action<Action> authorize, CancellationToken token);
 
+/// <summary>Only the approved receiving service may preserve progress after MAIN transport loss.</summary>
+internal sealed record ClassicReceiveOwner(CancellationToken Lifetime, Func<bool> TransportInterrupted, Action? RequireOwner)
+{
+    internal bool CanSuspend => !Lifetime.IsCancellationRequested && TransportInterrupted();
+}
+
 internal static class ClassicFileTransferReceiver
 {
     internal static async Task<ClassicFileTransferResult> ReceiveAsync(Stream network, ClassicFileMetadata metadata,
         ReadOnlyMemory<byte> key, string destinationDirectory, IProgress<ClassicFileTransferProgress>? progress,
         CancellationToken cancellationToken, Action? requireCurrent = null, PublishReceivedFile? publish = null,
-        ClassicFileCheckpoints.Lease? checkpoint = null, ClassicPrefixRecord? retained = null, long accepted = 0)
+        ClassicFileCheckpoints.Lease? checkpoint = null, ClassicPrefixRecord? retained = null, long accepted = 0,
+        ClassicReceiveOwner? owner = null)
     {
         ClassicFileTransferWire.Verify(metadata, key.Span);
         requireCurrent?.Invoke();
@@ -57,13 +64,23 @@ internal static class ClassicFileTransferReceiver
                     }, () => { cancellationToken.ThrowIfCancellationRequested(); requireCurrent?.Invoke(); },
                     digest, received, cancellationToken).ConfigureAwait(false);
                 }
-                catch (ClassicStreamInterruptedException interruption) when (checkpoint != null && received > 0 && !cancellationToken.IsCancellationRequested)
+                catch (Exception interruption) when (checkpoint != null && received > 0 &&
+                    ((interruption is ClassicStreamInterruptedException && !cancellationToken.IsCancellationRequested) ||
+                     (owner?.CanSuspend == true && (interruption is OperationCanceledException or ClassicStreamInterruptedException ||
+                         ClassicFileTransferOperation.LostStream(interruption)))))
                 {
-                    requireCurrent?.Invoke();
+                    var suspension = owner is { CanSuspend: true } ? owner : null;
+                    if (suspension != null) suspension.RequireOwner?.Invoke();
+                    else requireCurrent?.Invoke();
                     try
                     {
-                        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                        await checkpoint.SaveAsync(metadata, output, received, cancellationToken).ConfigureAwait(false);
+                        using var saving = CancellationTokenSource.CreateLinkedTokenSource(suspension?.Lifetime ?? cancellationToken);
+                        saving.CancelAfter(TimeSpan.FromMinutes(2));
+                        await output.FlushAsync(saving.Token).ConfigureAwait(false);
+                        // A cancelled local write may leave the start of the next chunk.
+                        // Only whole authenticated writes count towards the resumable prefix.
+                        if (suspension != null && output.Length > received) output.SetLength(received);
+                        await checkpoint.SaveAsync(metadata, output, received, saving.Token).ConfigureAwait(false);
                         suspended = true;
                     }
                     catch (Exception persistence) { throw new AggregateException("Could not retain the verified file prefix.", interruption, persistence); }

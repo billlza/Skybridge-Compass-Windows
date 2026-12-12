@@ -14,6 +14,7 @@ internal static class ClassicFileTransferOperationTests
         ("file channels preserve IPv6 and use an IPv4 socket for dual-mode mapped IPv4 peers", FileAddressFamily),
         ("USB discovery cannot replace a saved device ID, fingerprint or cable type", UsbBinding),
         ("classic user pause resumes the retained on-disk prefix after reopening, with new session keys and a verified receipt", ResumeAfterPause),
+        ("MAIN loss before file EOF retains only verified bytes and user cancellation drops the partial", ControlLoss),
         ("changed sources, wrong owners and altered retained bytes cannot resume or publish", ChangedCheckpoint),
         ("a lost final receipt requires checking the recipient and a verified rejection does not", MissingReceipt),
         ("classic scan refusal discards staged bytes and produces a verified negative receipt", () => ScanAtCommit(null)),
@@ -151,6 +152,46 @@ internal static class ClassicFileTransferOperationTests
         Require(attempt.LastAccepted == 65536 && saved.Bytes == data.Length && receipt.FileHash == Convert.ToHexStringLower(SHA256.HashData(data)) &&
             receipt.TransferId == attempt.Id && (await File.ReadAllBytesAsync(saved.SavedPath!)).SequenceEqual(data) && reopened.Load() == null,
             "Resumed file, readback, receipt or checkpoint cleanup differed.");
+    }
+
+    private sealed class RetireControl(CancellationTokenSource control) : IProgress<ClassicFileTransferProgress>
+    {
+        public void Report(ClassicFileTransferProgress value)
+        {
+            if (value.Bytes == 65536) control.Cancel();
+        }
+    }
+
+    private static async Task ControlLoss()
+    {
+        foreach (var lost in new[] { false, true })
+        {
+            await using var fixture = await Fixture.Connect();
+            var bytes = RandomNumberGenerator.GetBytes(65549);
+            var id = Guid.NewGuid().ToString("D");
+            var file = ClassicFileTransferWire.Authenticate(new ClassicFileMetadata(id, "interrupted.bin", bytes.Length,
+                Convert.ToHexStringLower(SHA256.HashData(bytes)), 65536, 2, SenderDeviceId: Identity.DeviceId,
+                ApprovalProtocol: ClassicFileTransferWire.ApprovalProtocol), Key);
+            var owner = new ClassicCheckpointOwner("local", "local-sign", Identity.DeviceId, "peer-sign", fixture.Destination);
+            ISessionProtector protector = OperatingSystem.IsWindows() ? new DpapiSessionProtector() : new IsolatedProtector();
+            using var checkpoint = new ClassicFileCheckpoints(Path.Combine(fixture.Root, "prefixes"), protector).Acquire(owner, id);
+            using var control = CancellationTokenSource.CreateLinkedTokenSource(fixture.Token);
+            var receiving = ClassicFileTransferReceiver.ReceiveAsync(fixture.Receive, file, Key, fixture.Destination,
+                new RetireControl(control), control.Token, checkpoint: checkpoint,
+                owner: new(fixture.Token, () => lost && control.IsCancellationRequested, fixture.Token.ThrowIfCancellationRequested));
+            var decision = await ClassicFileTransferFrames.ReadAsync(fixture.Send, fixture.Token);
+            Require(decision.Type == ClassicFileFrameType.Approval, "Missing approval.");
+            ClassicFileTransferWire.Verify(ClassicFileTransferWire.Decode<ClassicFileApproval>(decision.Payload), file, Key);
+            var chunk = ClassicFileTransferWire.SealChunk(0, bytes.AsSpan(0, 65536), Key);
+            await ClassicFileTransferFrames.WriteAsync(fixture.Send, ClassicFileFrameType.Chunk, ClassicFileTransferWire.Encode(chunk), fixture.Token);
+            try { await receiving; throw new Exception("The interrupted file was published."); }
+            catch (ClassicFilePausedException) when (lost) { }
+            catch (OperationCanceledException) when (!lost && control.IsCancellationRequested && !fixture.Token.IsCancellationRequested) { }
+            Require(!Directory.EnumerateFileSystemEntries(fixture.Destination).Any(), "The partial appeared in the receive directory.");
+            var record = checkpoint.Load();
+            Require(lost ? record?.Bytes == 65536 && record.Sha256 == Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan(0, 65536))) : record == null,
+                "MAIN loss dropped the verified prefix or cancellation retained it.");
+        }
     }
 
     private static async Task ChangedCheckpoint()
