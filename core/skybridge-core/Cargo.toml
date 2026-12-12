@@ -30,7 +30,7 @@ zeroize = { version = "1.9.2", features = ["zeroize_derive"] }
 # Post-quantum cryptography (pure Rust, no C/liboqs — keeps the CI hermetic/offline).
 # ML-KEM-768 (FIPS 203) for the pure-PQC suite, X-Wing (X25519+ML-KEM-768 IETF hybrid)
 # for the preferred hybrid suite, ML-DSA-65 (FIPS 204) for PQC handshake signatures.
-ml-kem = { version = "0.3.7", features = ["getrandom", "zeroize"] }
+ml-kem = { version = "0.3.8", features = ["getrandom", "zeroize"] }
 ml-dsa = { version = "0.1.3", features = ["getrandom", "zeroize"] }
 x-wing = { version = "0.1.1", features = ["getrandom", "zeroize"] }
 
