@@ -54,6 +54,7 @@ public sealed class SystemMonitorIndicatorView(SystemMonitorIndicator indicator)
 {
     public string Label => Key;
     public string State => Sample.State;
+    public string StateAutomationId => "Skybridge.Monitor.State." + Key;
     public string Detail => Sample.Detail;
     public static SystemMonitorIndicatorView FromIndicator(SystemMonitorIndicator indicator) => new(indicator);
 
@@ -80,6 +81,46 @@ public sealed class SystemMonitorInsightView(SystemMonitorInsight insight) : Mon
 
 internal static class MonitorSnapshotRows
 {
+    // A manual refresh, a dashboard read and the polling worker can all finish
+    // after a command. Keep measured values but publish the current control rows.
+    internal static SystemMonitorWorkspaceSnapshot ReconcileControls(
+        ISystemMonitorWorkspaceClient client, SystemMonitorWorkspaceSnapshot snapshot)
+    {
+        if (client is not ISystemMonitorControlSource source) return snapshot;
+        var controls = source.ReadControls();
+        if (snapshot.Indicators.Contains(controls.Monitoring) && snapshot.Indicators.Contains(controls.Advanced)
+            && snapshot.Details.Contains(controls.Detail)) return snapshot;
+        return snapshot with
+        {
+            Indicators = snapshot.Indicators.Select(row => row.Label switch
+            {
+                "Monitoring" => controls.Monitoring,
+                "Advanced" => controls.Advanced,
+                _ => row
+            }).ToArray(),
+            Details = snapshot.Details.Select(row => row.Label == "Advanced" ? controls.Detail : row).ToArray()
+        };
+    }
+
+    internal static void PublishControls(ISystemMonitorWorkspaceClient client,
+        ObservableCollection<SystemMonitorIndicatorView> indicators,
+        ObservableCollection<SystemMonitorMetricView> details)
+    {
+        if (client is not ISystemMonitorControlSource source) return;
+        var controls = source.ReadControls();
+        // A command can precede the first full snapshot. Only create the rows
+        // the provider already knows, without synthesizing hardware readings.
+        foreach (var control in new[] { controls.Monitoring, controls.Advanced })
+        {
+            var row = indicators.SingleOrDefault(item => item.Label == control.Label);
+            if (row == null) indicators.Add(SystemMonitorIndicatorView.FromIndicator(control));
+            else row.Update(control);
+        }
+        var detail = details.SingleOrDefault(item => item.Label == controls.Detail.Label);
+        if (detail == null) details.Add(SystemMonitorMetricView.FromMetric(controls.Detail));
+        else detail.Update(controls.Detail);
+    }
+
     // Keep WinUI containers and registered glass surfaces alive while a rate changes.
     internal static void Apply<T, TRow>(ObservableCollection<TRow> target, IReadOnlyList<T> samples,
         Func<T, string> keyOf, Func<T, TRow> create) where T : class where TRow : MonitorSnapshotRow<T>

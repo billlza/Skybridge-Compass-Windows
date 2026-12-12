@@ -90,7 +90,17 @@ public sealed class InMemorySystemMonitorAdvancedModeClient : ISystemMonitorAdva
     }
 }
 
-public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient, IDisposable
+// Sampling and command presentation share the actual provider state. Observing the
+// controls must never increment the hardware sample count or allocate new counters.
+internal interface ISystemMonitorControlSource
+{
+    SystemMonitorControls ReadControls();
+}
+
+internal sealed record SystemMonitorControls(
+    SystemMonitorIndicator Monitoring, SystemMonitorIndicator Advanced, SystemMonitorMetric Detail);
+
+public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient, IDisposable, ISystemMonitorControlSource
 {
     private readonly ISystemMonitorAdvancedModeClient _advancedModeClient;
     private readonly object _monitoringLock = new();
@@ -262,8 +272,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
     {
         return Task.Run(async () =>
         {
-            var monitoring = CaptureMonitoringSample();
-            var advanced = _advancedModeClient.CaptureSnapshot();
+            var controls = CaptureControls(countSample: true);
             var memory = GC.GetGCMemoryInfo();
             var processMemoryBytes = Environment.WorkingSet;
             var physicalMemory = WindowsPhysicalMemory.Read();
@@ -299,7 +308,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                     ? new("Process working set", FormatBytes(processMemoryBytes), "SkyBridge process resident memory")
                     : new("Process working set", "Unavailable", "Windows did not return the SkyBridge resident memory size"),
                 new("GC heap", FormatBytes(memory.HeapSizeBytes), $"fragmented={FormatBytes(memory.FragmentedBytes)}"),
-                new("Advanced", advanced.IsEnabled ? "read-only enabled" : "off", BuildAdvancedMonitoringDetail(advanced)),
+                controls.Detail,
                 cpu,
                 gpuTemperature,
                 zone,
@@ -309,8 +318,8 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
             var indicators = new List<SystemMonitorIndicator>
             {
                 new("Health", overallHealth, "derived from memory, disk, and network adapter availability"),
-                new("Monitoring", monitoring.IsActive ? "Active" : "Idle", BuildMonitoringDetail(monitoring)),
-                new("Advanced", advanced.IsEnabled ? "Read-only" : "Off", BuildAdvancedMonitoringDetail(advanced)),
+                controls.Monitoring,
+                controls.Advanced,
                 new("Thermal", thermal.Value, thermal.Detail),
                 new("Load", cpu.Value, cpu.Detail)
             };
@@ -414,7 +423,20 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
         }
     }
 
-    private MonitoringSessionSnapshot CaptureMonitoringSample()
+    SystemMonitorControls ISystemMonitorControlSource.ReadControls() => CaptureControls(countSample: false);
+
+    private SystemMonitorControls CaptureControls(bool countSample)
+    {
+        var monitoring = CaptureMonitoringSample(countSample);
+        var advanced = _advancedModeClient.CaptureSnapshot();
+        string detail = BuildAdvancedMonitoringDetail(advanced);
+        return new(
+            new("Monitoring", monitoring.IsActive ? "Active" : "Idle", BuildMonitoringDetail(monitoring)),
+            new("Advanced", advanced.IsEnabled ? "Read-only" : "Off", detail),
+            new("Advanced", advanced.IsEnabled ? "read-only enabled" : "off", detail));
+    }
+
+    private MonitoringSessionSnapshot CaptureMonitoringSample(bool countSample)
     {
         lock (_monitoringLock)
         {
@@ -423,7 +445,7 @@ public sealed class SystemMonitorWorkspaceClient : ISystemMonitorWorkspaceClient
                 return new MonitoringSessionSnapshot(false, null, _monitoringSampleCount);
             }
 
-            _monitoringSampleCount++;
+            if (countSample) _monitoringSampleCount++;
             return new MonitoringSessionSnapshot(true, _monitoringStartedAt, _monitoringSampleCount);
         }
     }

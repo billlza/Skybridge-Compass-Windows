@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$ClientPath,
     [Parameter(Mandatory)][string]$Directory,
     [string]$MonitorReport,
+    [string]$LanguageReport,
     [string]$NavigationReport,
     [string]$IdleReference,
     [switch]$HistoryCounterexample
@@ -168,6 +169,61 @@ function Get-OnscreenElement($Window, $Id) {
     if ($null -eq $element -or $element.Current.IsOffscreen) { return }
     $r=$element.Current.BoundingRectangle; $f=$Window.Current.BoundingRectangle
     if (!$r.IsEmpty -and $r.Width -gt 0 -and $r.Height -gt 0 -and $r.Top -ge $f.Top -and $r.Bottom -le $f.Bottom) { return $element }
+}
+
+function Test-AccessibleLanguage($Window, $ClientProcess, $Language) {
+    $expected = @{'zh-Hans'='界面语言';'ja'='表示言語';'en-US'='UI Language'}
+    $locale = $Language
+    if ($Language -ceq 'system') {
+        $locale = switch ([Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName) {
+            'en' { 'en-US' }
+            'ja' { 'ja' }
+            'zh' { 'zh-Hans' }
+            default { throw 'The follow-system control requires a runner with a supported display language.' }
+        }
+    }
+    $box = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Settings.Language' -TimeoutSeconds 8
+    $state = $box.Current
+    Assert-True ($state.ProcessId -eq $ClientProcess.Id -and $state.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox) 'Incorrect language picker.'
+    Assert-True ($state.IsEnabled -and !$state.IsOffscreen -and $state.IsKeyboardFocusable) 'The language picker is inaccessible.'
+    Assert-True ($state.Name -ceq $expected[$locale]) "Wrong language picker name in $Language. Read '$($state.Name)'."
+    $box.SetFocus()
+    $limit = [DateTime]::UtcNow.AddSeconds(4)
+    while (!$box.Current.HasKeyboardFocus -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 60 }
+    Assert-True $box.Current.HasKeyboardFocus "The language picker did not receive keyboard focus in $Language."
+    return [ordered]@{language=$Language;display=$locale;name=$state.Name;focus=$box.Current.HasKeyboardFocus}
+}
+
+function Test-MonitorTransitions($Window) {
+    $sample = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.Monitor.Sample'
+    $advanced = 'WorkspaceAction.SystemMonitorControls.EnableAdvancedMonitoring'
+    $rows = @()
+    foreach ($step in @('initial','EnableAdvancedMonitoring','Monitoring','StopMonitoring')) {
+        if ($step -ne 'initial') {
+            $button = Assert-VisibleByAutomationId -Root $Window -AutomationId "WorkspaceAction.SystemMonitorControls.$step"
+            Assert-True $button.Current.IsEnabled "Monitor action $step is unavailable."
+            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        }
+        $expectedMode = if ($step -eq 'initial') { 'Off' } else { 'Read-only' }
+        $expectedActivity = if ($step -eq 'Monitoring') { 'Active' } else { 'Idle' }
+        $limit = [DateTime]::UtcNow.AddSeconds(12)
+        do {
+            $mode = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.Monitor.State.Advanced'
+            $activity = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.Monitor.State.Monitoring'
+            $switch = Find-ByAutomationId -Root $Window -AutomationId $advanced
+            $status = $sample.Current.ItemStatus
+            $running = $status -cmatch '^running/[0-9]+$'
+            $ok = $mode -and $activity -and $switch -and $switch.Current.IsEnabled -eq ($step -eq 'initial') -and
+                $mode.Current.Name -and $mode.Current.ItemStatus -ceq $expectedMode -and $activity.Current.Name -and
+                $activity.Current.ItemStatus -ceq $expectedActivity -and $running -eq ($step -eq 'Monitoring') -and
+                ($running -or $status -cmatch '^stopped/[0-9]+$')
+            if (!$ok) { Start-Sleep -Milliseconds 150 }
+        } until ($ok -or [DateTime]::UtcNow -ge $limit)
+        Assert-True $ok "Monitor did not publish $step. Mode '$($mode.Current.ItemStatus)' activity '$($activity.Current.ItemStatus)' sample '$status'."
+        $rows += @{step=$step;mode=$mode.Current.ItemStatus;activity=$activity.Current.ItemStatus;signal=$status}
+    }
+    Assert-True ($rows[0].signal -ceq $rows[1].signal) 'Activating diagnostics while paused published a sample.'
+    return $rows
 }
 
 function Test-MonitorScroll($Window, $ClientProcess, $Folder) {
@@ -488,7 +544,7 @@ try {
     }
     $captureSettings=@{SchemaVersion=1;BackgroundTheme='custom';CustomBackgroundPath=$wallpaper;AppearanceMode='dark';EnableRealTimeWeather=$false;Language='zh-Hans'}
     if ($MonitorReport) { $captureSettings.EnableAutoRefresh=$false; $captureSettings.SystemMonitorRefreshInterval=1.0; $captureSettings.AutoScanOnStartup=$true; $captureSettings.ScanInterval=30 }
-    if ($NavigationReport) {
+    if ($NavigationReport -or $LanguageReport) {
         $captureSettings.EnableAutoRefresh=$false
         $captureSettings.AutoScanOnStartup=$false
         $captureSettings.CloseToTray=$false
@@ -534,6 +590,46 @@ try {
 
     Activate-TestWindow -Window $window
     [void](New-Item -ItemType Directory -Force $Directory)
+    $assembly=Join-Path (Split-Path $client) 'Skybridge.WinClient.dll'
+    if ($LanguageReport) {
+        $results = @()
+        $modes = @('zh-Hans','ja','en-US','system','zh-Hans')
+        for ($index=0; $index -lt $modes.Count; $index++) {
+            $language = $modes[$index]
+            Assert-True ((Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json).Language -ceq $language) 'Unexpected saved language on restart.'
+            if ($index -gt 0) {
+                $proc = Start-Process -FilePath $client -WorkingDirectory (Split-Path $client) -PassThru
+                $window = Wait-ForMainWindow -Process $proc -TimeoutSeconds 55
+                Activate-TestWindow -Window $window
+            }
+            Restore-TestWindow -Window $window
+            Set-TestWindowLogicalSize -Window $window -Width 1280 -Height 772
+            $tab = Get-NavigationItemByFeatureId -Window $window -FeatureId 'Settings'
+            $tab.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            [void](Assert-SelectedFeature -Window $window -FeatureId 'Settings')
+            $results += Test-AccessibleLanguage $window $proc $language
+            Write-Host "Verified the localized picker and actual keyboard focus after starting in $language."
+            if ($index + 1 -lt $modes.Count) {
+                $next = $modes[$index+1]
+                $key = if ($next -ceq 'system') { '{HOME}' } else { '{DOWN}' }
+                [Windows.Forms.SendKeys]::SendWait($key)
+                $limit = [DateTime]::UtcNow.AddSeconds(10)
+                do {
+                    Start-Sleep -Milliseconds 150
+                    $saved = (Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json).Language
+                } until ($saved -ceq $next -or [DateTime]::UtcNow -ge $limit)
+                Assert-True ($saved -ceq $next) "The keyboard choice from $language to $next was not persisted (read $saved)."
+            }
+            if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(12000) -or $proc.ExitCode -ne 0) {
+                throw "The settings client did not exit cleanly after checking $language."
+            }
+            $proc.Dispose()
+            $proc = $null
+        }
+        @{schema=1;commit=$env:GITHUB_SHA;assemblySHA256=(Get-FileHash $assembly).Hash.ToLowerInvariant();observations=$results} |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $LanguageReport
+        return
+    }
     if ($NavigationReport) {
         Restore-TestWindow -Window $window
         Set-TestWindowLogicalSize -Window $window -Width 1280 -Height 772
@@ -547,9 +643,11 @@ try {
         Restore-TestWindow -Window $window
         Set-TestWindowLogicalSize -Window $window -Width 1280 -Height 772
         & (Join-Path $PSScriptRoot '../measure-windows-monitor.ps1') -ProcessId $proc.Id -OutputPath $MonitorReport
+        $controls = @(Test-MonitorTransitions $window)
+        @{schema=1;commit=$env:GITHUB_SHA;assemblySHA256=(Get-FileHash $assembly).Hash.ToLowerInvariant();observations=$controls} |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($MonitorReport, 'controls.json'))
         return
     }
-    $assembly=Join-Path (Split-Path $client) 'Skybridge.WinClient.dll'
     $bundle = Split-Path $client
     $assets = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Where-Object {
         $_.Name -in @('Skybridge.WinClient.dll','Skybridge.WinClient.pri','MainWindow.xbf')

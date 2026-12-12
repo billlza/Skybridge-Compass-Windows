@@ -404,7 +404,8 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         FramerateProfiles = collections.FramerateProfiles;
         _readOnlyWorkspaceSnapshotHandlers = new ReadOnlyWorkspaceSnapshotHandlers(
             _workspaceSnapshotApplier,
-            collections);
+            collections,
+            _systemMonitorClient);
         _readOnlyWorkspaceRefreshActions = new ReadOnlyWorkspaceRefreshActions(
             readOnlyWorkspaceRefreshCoordinator,
             _readOnlyWorkspaceSnapshotHandlers,
@@ -438,7 +439,8 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             _systemMonitorClient,
             value => SystemMonitorStatus = value,
             value => StatusMessage = value,
-            RequestMonitoringAsync);
+            RequestMonitoringAsync,
+            _readOnlyWorkspaceSnapshotHandlers.ApplyMonitorControls);
         // NOTE: _settingsWorkspaceActions is constructed LATER (after _settingsCoordinator exists),
         // so its real Export/Import/Reset/Apply work can route through the coordinator. See the
         // `_settingsWorkspaceActions = new SettingsWorkspaceActions(...)` block just after the

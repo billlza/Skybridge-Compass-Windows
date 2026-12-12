@@ -589,6 +589,8 @@
                         VerticalAlignment="Center" />
                     <TextBlock
                         Text="{Binding State, Converter={StaticResource LabelKeyToLocalizedConverter}}"
+                        AutomationProperties.AutomationId="{Binding StateAutomationId}"
+                        AutomationProperties.ItemStatus="{Binding State}"
                         Foreground="{Binding State, Converter={StaticResource SystemIndicatorStateBrushConverter}}"
                         VerticalAlignment="Center" />
                 </StackPanel>

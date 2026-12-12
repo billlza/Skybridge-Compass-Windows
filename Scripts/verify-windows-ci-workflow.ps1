@@ -50,6 +50,8 @@ foreach ($signal in @(
     'dotnet $contractAssembly --native-desktop-power',
     'msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e',
     'dotnet $contractAssembly --audio-alac-product',
+    '--audio-alac-package $state',
+    'Verify localized language picker focus and persisted keyboard changes across five launches',
     'dotnet $contractAssembly --audio-flac-product',
     'Release ALAC package differs from its verified native build',
     'Licenses/ALAC-sources.zip',

@@ -69,6 +69,47 @@ internal static class HardwareMonitorTests
     }
 
 
+    internal static async Task ControlSnapshotAsync(bool native = false)
+    {
+        using var client = new SystemMonitorWorkspaceClient();
+        var previous = native ? await client.BuildDashboardSnapshotAsync() : new SystemMonitorWorkspaceSnapshot(
+            DateTimeOffset.UtcNow, [], [new("Advanced", "off", "")],
+            [new("Monitoring", "Idle", ""), new("Advanced", "Off", "")], []);
+        var indicators = new System.Collections.ObjectModel.ObservableCollection<SystemMonitorIndicatorView>();
+        var details = new System.Collections.ObjectModel.ObservableCollection<SystemMonitorMetricView>();
+        void Deliver(SystemMonitorWorkspaceSnapshot result)
+        {
+            result = MonitorSnapshotRows.ReconcileControls(client, result);
+            MonitorSnapshotRows.Apply(indicators, result.Indicators, x => x.Label, SystemMonitorIndicatorView.FromIndicator);
+            MonitorSnapshotRows.Apply(details, result.Details, x => x.Label, SystemMonitorMetricView.FromMetric);
+        }
+        Deliver(previous);
+        var mode = indicators.Single(x => x.Label == "Advanced");
+        var detail = details.Single(x => x.Label == "Advanced");
+        var activity = indicators.Single(x => x.Label == "Monitoring");
+        Require(mode.State == "Off" && activity.State == "Idle", "Unexpected initial monitor mode");
+        await client.BuildAdvancedMonitoringActionAsync();
+        MonitorSnapshotRows.PublishControls(client, indicators, details);
+        Require(mode.State == "Read-only" && detail.Value == "read-only enabled" && activity.State == "Idle",
+            "Advanced controls stayed stale while periodic sampling was paused");
+        await client.BuildStartMonitoringActionAsync();
+        MonitorSnapshotRows.PublishControls(client, indicators, details);
+        Require(activity.State == "Active" && activity.Detail.Contains("samples=0"), "Control refresh counted a hardware sample");
+        Deliver(previous);
+        Require(activity.State == "Active" && mode.State == "Read-only", "A late dashboard read rolled back live settings");
+        var active = native ? await client.BuildDashboardSnapshotAsync() : new SystemMonitorWorkspaceSnapshot(
+            DateTimeOffset.UtcNow, [], [new("Advanced", "read-only enabled", "")],
+            [new("Monitoring", "Active", ""), new("Advanced", "Read-only", "")], []);
+        Deliver(active);
+        Require(activity.Detail.Contains(native ? "samples=1" : "samples=0"), "A single real read changed the sample count more than once");
+        await client.BuildStopMonitoringActionAsync();
+        MonitorSnapshotRows.PublishControls(client, indicators, details);
+        Require(activity.State == "Idle" && detail.Detail.Contains("activations=1"), "Stopping left the controls stale");
+        Deliver(active);
+        Require(activity.State == "Idle" && mode.State == "Read-only" && ReferenceEquals(mode, indicators.Single(x => x.Label == "Advanced")),
+            "A late read undid stop or replaced the visible advanced indicator");
+    }
+
     internal static async Task SessionBoundaries()
     {
         var client = new DelayedMonitor();

@@ -94,12 +94,7 @@ public sealed partial class SessionViewModel
         OnPropertyChanged(nameof(MonitorSignal));
         _workspaceShellRefreshCoordinator.RefreshCommandStates();
         TraceMonitorCommandState("sampler");
-        if (!_monitorPoll.IsSampling)
-        {
-            for (int i = 0; i < SystemMonitorIndicators.Count; i++)
-                if (SystemMonitorIndicators[i].Label == "Monitoring")
-                    SystemMonitorIndicators[i].Update(new("Monitoring", "Idle", "Periodic sampling is stopped"));
-        }
+        _readOnlyWorkspaceSnapshotHandlers.ApplyMonitorControls();
     }
 
     private void ReportMonitorFailure(Exception error)

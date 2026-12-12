@@ -85,6 +85,7 @@
                             x:Name="LanguageComboBox"
                             AutomationProperties.AutomationId="Skybridge.Settings.Language"
                             AutomationProperties.LabeledBy="{Binding ElementName=LanguageRowLabel}"
+                            AutomationProperties.Name="{Binding Text, ElementName=LanguageRowLabel}"
                             Grid.Column="1"
                             MinWidth="180"
                             HorizontalAlignment="Right"

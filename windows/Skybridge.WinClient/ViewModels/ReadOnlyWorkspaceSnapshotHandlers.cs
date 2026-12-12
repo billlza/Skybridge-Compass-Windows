@@ -6,13 +6,16 @@ internal sealed class ReadOnlyWorkspaceSnapshotHandlers
 {
     private readonly WorkspaceSnapshotApplier _snapshotApplier;
     private readonly WorkspaceObservableCollections _collections;
+    private readonly ISystemMonitorWorkspaceClient _monitor;
 
     public ReadOnlyWorkspaceSnapshotHandlers(
         WorkspaceSnapshotApplier snapshotApplier,
-        WorkspaceObservableCollections collections)
+        WorkspaceObservableCollections collections,
+        ISystemMonitorWorkspaceClient monitor)
     {
         _snapshotApplier = snapshotApplier;
         _collections = collections;
+        _monitor = monitor;
     }
 
     public void ApplyCoreDiagnostics(CoreDiagnosticsSnapshot snapshot) =>
@@ -40,11 +43,14 @@ internal sealed class ReadOnlyWorkspaceSnapshotHandlers
 
     public void ApplySystemMonitor(SystemMonitorWorkspaceSnapshot snapshot) =>
         _snapshotApplier.ApplySystemMonitor(
-            snapshot,
+            MonitorSnapshotRows.ReconcileControls(_monitor, snapshot),
             _collections.SystemMonitorOverview,
             _collections.SystemMonitorDetails,
             _collections.SystemMonitorIndicators,
             _collections.SystemMonitorInsights);
+
+    public void ApplyMonitorControls() =>
+        MonitorSnapshotRows.PublishControls(_monitor, _collections.SystemMonitorIndicators, _collections.SystemMonitorDetails);
 
     public void ApplySettings(SettingsWorkspaceSnapshot snapshot) =>
         _snapshotApplier.ApplySettings(
