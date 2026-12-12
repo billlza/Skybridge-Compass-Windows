@@ -1,3 +1,8 @@
+mod xwing;
+pub use xwing::{
+    skybridge_xwing_decapsulate, skybridge_xwing_encapsulate, skybridge_xwing_public_key,
+};
+
 use crate::channel::{map_channel, AdapterChannelBinding, ChannelProfile};
 use crate::connection::{
     plan_connection, ConnectionPlan, ConnectionPlanError, ConnectionRequest, TrafficPaddingPlan,

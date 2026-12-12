@@ -27,7 +27,7 @@ public sealed partial class MainWindow : Window
 
     public SessionViewModel ViewModel { get; }
     public RemoteControlHostViewModel RemoteControlHost { get; }
-    private readonly WindowsDeviceWorkspace _remoteControlWorkspace = new();
+    private readonly WindowsDeviceWorkspace _remoteControlWorkspace;
     private readonly FileTransferWorkspaceClient _fileTransferWorkspace;
     private readonly Services.FileTransfer.FileTransferSlots _fileTransferSlots = new();
     private readonly WindowsLiveConnectionCodes _liveCodes;
@@ -57,6 +57,9 @@ public sealed partial class MainWindow : Window
         ConfigureShellGlass();
         ConfigureTitleBar();
 
+        var settings = new SettingsService();
+        _operatorSettings = settings;
+        _remoteControlWorkspace = new WindowsDeviceWorkspace(settings);
         var selection = new NativeFileTransferSelection(this);
         _liveCodes = new(_remoteControlWorkspace, GetCodeAccountAsync,
             Path.Combine(AppContext.BaseDirectory, "WebRTC", "skybridge-webrtc-helper.exe"),
@@ -65,8 +68,6 @@ public sealed partial class MainWindow : Window
                 selection.PublishIncoming, () => selection.KeepAwakeDuringTransfer, selection.TransferSlots), CopyConnectionCode, CompareWebRtcPairingAsync);
         _fileTransferWorkspace = new(_remoteControlWorkspace, selection,
             ReadCurrentDeviceAccount, RemoteControlText, _liveCodes, ReadFileAccountOwner);
-        var settings = new SettingsService();
-        _operatorSettings = settings;
         _notifications = new WorkspaceNotificationCenter(ShowNotifications);
         ViewModel = new SessionViewModel(SessionViewModelDependencyFactory.CreateConfigured(_fileTransferWorkspace, _notifications, settings, ShowAppearanceMenu, _liveCodes.StartAsync, CreateDesktopPickers()));
         _liveCodes.Changed += OnCodeSessionChanged;

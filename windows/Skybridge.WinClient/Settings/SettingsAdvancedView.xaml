@@ -15,8 +15,7 @@
                            OMIT-APPLE-ONLY (disabled, "macOS 专属").
     • 实验性功能 Experimental — IPv6 (Toggle) / 新发现算法 (Toggle) / P2P直连 (Toggle) + warning text.
     • 后量子密码 PQC      — 启用应用层PQC (LOCKED-STATUS) / 混合TLS (LOCKED-STATUS) /
-                           优先X-Wing混合 (Toggle, REAL-PERSIST) / 签名算法 (ComboBox ML-DSA-65/87,
-                           REAL-PERSIST) / Secure Enclave ML-DSA (OMIT-APPLE-ONLY) /
+                           自动协商或指定单个套件 / 已部署的签名身份 / Secure Enclave ML-DSA (OMIT-APPLE-ONLY) /
                            ML-KEM 密钥协商 (LOCKED-STATUS) + note.
     • 信号平滑 Signal Smoothing — EMA系数 alpha (Slider 0.10…0.95 step 0.05, REAL-FULL).
     • 重置 Reset          — guidance text pointing at the existing Settings maintenance/toolbar
@@ -483,32 +482,39 @@
                         Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                 </Grid>
 
-                <!-- 优先X-Wing混合 — REAL-PERSIST → crypto suite negotiation priority -->
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="2">
-                        <TextBlock
-                            x:Uid="SettingsAdvancedPreferXWingLabel"
-                            Text="优先 X-Wing 混合套件"
-                            VerticalAlignment="Center"
-                            Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-                        <TextBlock
-                            x:Uid="SettingsAdvancedPreferXWingCaption"
-                            Text="影响后量子密钥协商套件的优先级"
-                            FontSize="11"
-                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                    </StackPanel>
-                    <ToggleSwitch
+                    <TextBlock
+                        x:Name="PqcModeLabel"
+                        x:Uid="SettingsAdvancedModeLabel"
+                        Text="安全连接方式"
+                        TextWrapping="Wrap"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ComboBox
                         Grid.Column="1"
-                        MinWidth="0"
-                        IsOn="{Binding Settings.PreferXWingHybrid, Mode=TwoWay}"
-                        HorizontalAlignment="Right" />
+                        AutomationProperties.AutomationId="Skybridge.Settings.PqcMode"
+                        AutomationProperties.LabeledBy="{Binding ElementName=PqcModeLabel}"
+                        MinWidth="190"
+                        SelectedValuePath="Tag"
+                        SelectedValue="{Binding Settings.PqcMode, Mode=TwoWay}">
+                        <ComboBoxItem x:Uid="SettingsAdvancedAutomatic" Tag="automatic" Content="自动选择（推荐）" />
+                        <ComboBoxItem Tag="q-periapt" Content="Q-Periapt ABI2 (Beta)"
+                            IsEnabled="{Binding Settings.SupportsQPeriapt}" />
+                        <ComboBoxItem Tag="x-wing" Content="X-Wing" />
+                        <ComboBoxItem Tag="ml-kem" Content="ML-KEM-768" />
+                    </ComboBox>
                 </Grid>
+                <TextBlock
+                    x:Uid="SettingsAdvancedModeHelp"
+                    Text="指定算法后，只允许该算法。更改后请重启应用。"
+                    FontSize="12"
+                    TextWrapping="Wrap"
+                    Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
 
-                <!-- 签名算法 — REAL-PERSIST. Options literal ML-DSA-65 / ML-DSA-87 -->
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -519,15 +525,12 @@
                         Text="签名算法"
                         VerticalAlignment="Center"
                         Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-                    <ComboBox
+                    <TextBlock
                         Grid.Column="1"
-                        MinWidth="160"
-                        HorizontalAlignment="Right"
-                        SelectedValue="{Binding Settings.PqcSignatureAlgorithm, Mode=TwoWay}"
-                        SelectedValuePath="Tag">
-                        <ComboBoxItem Tag="ML-DSA-65" Content="ML-DSA-65" />
-                        <ComboBoxItem Tag="ML-DSA-87" Content="ML-DSA-87" />
-                    </ComboBox>
+                        AutomationProperties.AutomationId="Skybridge.Settings.ProtocolSignature"
+                        Text="ML-DSA-65"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                 </Grid>
 
                 <!-- Secure Enclave ML-DSA — OMIT-APPLE-ONLY (no Secure Enclave on Windows) -->
@@ -567,30 +570,10 @@
                     </Grid>
                 </Border>
 
-                <!-- ML-KEM 密钥协商 — LOCKED-STATUS (read-only) -->
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock
-                        x:Uid="SettingsAdvancedMlKemLabel"
-                        Text="ML-KEM 密钥协商"
-                        VerticalAlignment="Center"
-                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-                    <TextBlock
-                        x:Uid="SettingsAdvancedMlKemStatus"
-                        Grid.Column="1"
-                        Text="X-Wing 混合 · 软件 · 临时会话密钥"
-                        VerticalAlignment="Center"
-                        HorizontalAlignment="Right"
-                        Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                </Grid>
-
                 <!-- Note -->
                 <TextBlock
                     x:Uid="SettingsAdvancedPqcNote"
-                    Text="后量子密码套件由策略强制启用，混合密钥协商在两端均支持 X-Wing 时优先采用。"
+                    Text="自动模式按 Q-Periapt、X-Wing、ML-KEM 的顺序选择双方支持的套件。没有共同套件时停止连接。"
                     TextWrapping="Wrap"
                     FontSize="11"
                     Foreground="{StaticResource SkyBridgeTextMutedBrush}" />

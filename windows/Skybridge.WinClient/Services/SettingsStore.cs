@@ -100,6 +100,10 @@ public sealed class SettingsStore : ISettingsStore
                     (baseline.Status == SettingsStoreLoadStatus.Loaded && current.Status == SettingsStoreLoadStatus.MissingDefaults))
                     return SettingsStoreWriteResult.Conflict();
 
+                // A different security decision invalidates the owner's frozen
+                // handshake inventory, even when changing an unrelated preference.
+                if (baseline.Settings.PqcMode != current.Settings.PqcMode && settings.PqcMode != current.Settings.PqcMode)
+                    return SettingsStoreWriteResult.Conflict();
                 var merged = Merge(baseline.Settings, settings, current.Settings);
                 if (merged is null) return SettingsStoreWriteResult.Conflict();
                 if (Validate(merged) is { } problem) return SettingsStoreWriteResult.InvalidSettings(problem);
@@ -349,6 +353,7 @@ public sealed class SettingsStore : ISettingsStore
 
         if (!IsOneOf(settings.LogLevel, "Trace", "Debug", "Info", "Warning", "Error", "Critical")
             || !IsOneOf(settings.PerformanceMode, "balanced", "performance", "battery")
+            || !DesktopPqcMode.IsValid(settings.PqcMode)
             || !IsOneOf(settings.PqcSignatureAlgorithm, "ML-DSA-65", "Ed25519")
             || settings.SignalStrengthAlpha < 0
             || settings.SignalStrengthAlpha > 1)

@@ -137,6 +137,7 @@ public sealed class SkyBridgeSettings
     public bool EnableIPv6Support { get; set; } = false;
     public bool UseNewDiscoveryAlgorithm { get; set; } = false;
     public bool EnableP2PDirectConnection { get; set; } = false;
+    public string PqcMode { get; set; } = DesktopPqcMode.Automatic;
     public string PqcSignatureAlgorithm { get; set; } = "ML-DSA-65";
     public bool PreferXWingHybrid { get; set; } = false;
     public double SignalStrengthAlpha { get; set; } = 0.6;
@@ -463,6 +464,40 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public bool EnableIPv6Support { get => _model.EnableIPv6Support; set => Set(_model.EnableIPv6Support, value, v => _model.EnableIPv6Support = v); }
     public bool UseNewDiscoveryAlgorithm { get => _model.UseNewDiscoveryAlgorithm; set => Set(_model.UseNewDiscoveryAlgorithm, value, v => _model.UseNewDiscoveryAlgorithm = v); }
     public bool EnableP2PDirectConnection { get => _model.EnableP2PDirectConnection; set => Set(_model.EnableP2PDirectConnection, value, v => _model.EnableP2PDirectConnection = v); }
+    // A mode edit must be durable before a new identity owner can use it.
+    // Notify the binding on failure too, so the previous selection is restored.
+    public string PqcMode
+    {
+        get { lock (_sync) return _model.PqcMode; }
+        set
+        {
+            if (!DesktopPqcMode.IsValid(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            string? failure;
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                var original = _model.PqcMode;
+                if (value == original) return;
+                _model.PqcMode = value;
+                failure = SaveLocked();
+                if (failure is not null) _model.PqcMode = original;
+            }
+            if (failure is not null) PersistenceFailed?.Invoke(failure);
+            RaiseChanged(nameof(PqcMode));
+        }
+    }
+
+    internal string RequirePqcMode()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_runtimeTruth.Trusted || !DesktopPqcMode.IsValid(_model.PqcMode))
+                throw new InvalidDataException("Restore or import valid settings before starting a handshake.");
+            return _model.PqcMode;
+        }
+    }
+
     public string PqcSignatureAlgorithm { get => _model.PqcSignatureAlgorithm; set => Set(_model.PqcSignatureAlgorithm, value, v => _model.PqcSignatureAlgorithm = v); }
     public bool PreferXWingHybrid { get => _model.PreferXWingHybrid; set => Set(_model.PreferXWingHybrid, value, v => _model.PreferXWingHybrid = v); }
     public double SignalStrengthAlpha { get => _model.SignalStrengthAlpha; set => Set(_model.SignalStrengthAlpha, value, v => _model.SignalStrengthAlpha = v); }

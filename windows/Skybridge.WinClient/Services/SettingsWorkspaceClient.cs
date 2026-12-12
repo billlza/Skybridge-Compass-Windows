@@ -763,10 +763,10 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
         // Card: PQC / 后量子加密
         d.Add(new("Advanced", "PQC · App-layer PQC", "Enabled (policy-forced)", ReadOnly + ". PQC policy is enforced by Rust Core; no control."));
         d.Add(new("Advanced", "PQC · Hybrid TLS", "OS-negotiated", ReadOnly + ". Hybrid TLS is negotiated by the OS transport; no control."));
-        d.Add(new("Advanced", "PQC · Prefer X-Wing hybrid", "Off (default)", DisplayOnly + "."));
-        d.Add(new("Advanced", "PQC · Signature algorithm", "ML-DSA-65 (default · 65/87)", CoreOwned + ". Suite IDs and fallback policy remain in Rust Core."));
+        d.Add(new("Advanced", "PQC · Handshake mode", "Automatic, Q-Periapt, X-Wing or ML-KEM-768", "A specified mode requires an exact match. Restart after changing the mode."));
+        d.Add(new("Advanced", "PQC · Signature algorithm", "ML-DSA-65", ReadOnly + ". Uses the active device signing identity."));
         d.Add(new("Advanced", "PQC · Secure Enclave ML-DSA", "macOS-only", "Secure Enclave is Apple hardware; not applicable on Windows."));
-        d.Add(new("Advanced", "PQC · ML-KEM key agreement", "X-Wing hybrid · ephemeral", ReadOnly + ". Key agreement is Core-owned; no control."));
+        d.Add(new("Advanced", "PQC · Automatic preference", "Q-Periapt, X-Wing, ML-KEM-768", ReadOnly + ". The peer must share an admitted suite."));
         // Card: Smoothing / 平滑
         d.Add(new("Advanced", "Smoothing · Signal strength alpha", "0.60 (default · 0.10…0.95)", NotPersisted + ". Smoothing factor is display-only."));
         // Card: Reset / 重置

@@ -1387,26 +1387,23 @@
   <data name="SettingsAdvancedHybridTlsStatus.Text" xml:space="preserve">
     <value>システムが自動的にネゴシエート</value>
   </data>
-  <data name="SettingsAdvancedPreferXWingLabel.Text" xml:space="preserve">
-    <value>X-Wing ハイブリッドスイートを優先</value>
+  <data name="SettingsAdvancedModeLabel.Text" xml:space="preserve">
+    <value>接続方式</value>
   </data>
-  <data name="SettingsAdvancedPreferXWingCaption.Text" xml:space="preserve">
-    <value>耐量子鍵共有スイートの優先度に影響します</value>
+  <data name="SettingsAdvancedAutomatic.Content" xml:space="preserve">
+    <value>自動選択（推奨）</value>
+  </data>
+  <data name="SettingsAdvancedModeHelp.Text" xml:space="preserve">
+    <value>アルゴリズムを指定すると、その方式だけを使用します。変更後はアプリを再起動してください。Q-Periapt には Windows 11 22H2 以降と検証済みのランタイムが必要です。</value>
+  </data>
+  <data name="SettingsAdvancedPqcNote.Text" xml:space="preserve">
+    <value>自動モードでは両方のデバイスで利用可能な方式を Q-Periapt、X-Wing、ML-KEM の順に選びます。共通の方式がない場合は接続を停止します。</value>
   </data>
   <data name="SettingsAdvancedSignatureAlgorithmLabel.Text" xml:space="preserve">
     <value>署名アルゴリズム</value>
   </data>
   <data name="SettingsAdvancedSecureEnclaveCaption.Text" xml:space="preserve">
     <value>macOS 専用 · Windows には Secure Enclave がありません</value>
-  </data>
-  <data name="SettingsAdvancedMlKemLabel.Text" xml:space="preserve">
-    <value>ML-KEM 鍵共有</value>
-  </data>
-  <data name="SettingsAdvancedMlKemStatus.Text" xml:space="preserve">
-    <value>X-Wing ハイブリッド · ソフトウェア · 一時セッション鍵</value>
-  </data>
-  <data name="SettingsAdvancedPqcNote.Text" xml:space="preserve">
-    <value>耐量子暗号スイートはポリシーにより強制有効化され、両端が X-Wing に対応している場合はハイブリッド鍵共有が優先されます。</value>
   </data>
   <data name="SettingsAdvancedSmoothingHeader.Text" xml:space="preserve">
     <value>信号スムージング</value>

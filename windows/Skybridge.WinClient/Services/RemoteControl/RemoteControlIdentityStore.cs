@@ -114,12 +114,12 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             AtomicSessionFileCommitter.Instance, cancellationToken);
 
     internal static Task<RemoteControlIdentityStore> LoadOrCreateAsync(string stateDirectory, string displayName,
-        ISessionProtector protector, ISessionFileCommitter committer, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Open(stateDirectory, displayName, protector, committer, cancellationToken, existingOnly: false)
+        ISessionProtector protector, ISessionFileCommitter committer, CancellationToken cancellationToken = default, Func<string>? readMode = null) =>
+        Task.Run(() => Open(stateDirectory, displayName, protector, committer, cancellationToken, existingOnly: false, readMode)
             ?? throw new InvalidOperationException("Local device identity was not created."), cancellationToken);
 
     private static RemoteControlIdentityStore? Open(string stateDirectory, string displayName,
-        ISessionProtector protector, ISessionFileCommitter committer, CancellationToken cancellationToken, bool existingOnly)
+        ISessionProtector protector, ISessionFileCommitter committer, CancellationToken cancellationToken, bool existingOnly, Func<string>? readMode = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stateDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -163,7 +163,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             var store = new RemoteControlIdentityStore(directory, lease, protector, committer, document);
             try
             {
-                if (!existingOnly) store.PreparePolicyBoundIdentity(document, created, protectedPreimage, cancellationToken);
+                if (!existingOnly) store.PrepareHandshakeMode(readMode, document, created, protectedPreimage, cancellationToken);
                 transferred = true;
                 return store;
             }
@@ -202,6 +202,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         lock (_gate)
         {
             ThrowIfDisposed();
+            RequireCurrentMode();
             var transcript = WebRtcJoinReceipt.Transcript(room, issuer, PublicMaterial.DeviceId, installed, challenge);
             using var signer = DesktopSigningKey.ImportPrivate(_signingPrivateKey);
             return signer.SignData(transcript);
@@ -213,17 +214,16 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         lock (_gate)
         {
             ThrowIfDisposed();
-            if (_qSession is null)
-                return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
-                    _signingPrivateKey, ReadOnlyMemory<byte>.Empty, _kemDecapsulationKey,
-                    platformVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version)));
-            var session = RequirePolicySession();
-            var expanded = QPeriaptKeyEncoding.ExportPrivate(RequirePolicyKey());
+            RequireCurrentMode();
+            var expanded = _qSession is null ? [] : QPeriaptKeyEncoding.ExportPrivate(RequirePolicyKey());
             try
             {
-                return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
-                    _signingPrivateKey, ReadOnlyMemory<byte>.Empty, _kemDecapsulationKey, session,
-                    ReadOnlyMemory<byte>.Empty, expanded));
+                var options = new WebRtcProductPqcHandshakeCryptoProviderOptions(
+                    _signingPrivateKey, ReadOnlyMemory<byte>.Empty,
+                    PublicMaterial.MlKem768PublicKey.IsEmpty ? ReadOnlyMemory<byte>.Empty : _kemDecapsulationKey,
+                    _qSession, ReadOnlyMemory<byte>.Empty, expanded,
+                    localXWingSeed: _xWingSeed ?? []);
+                return new WebRtcProductPqcHandshakeCryptoProvider(options, RequireCurrentMode);
             }
             finally { CryptographicOperations.ZeroMemory(expanded); }
         }
@@ -267,31 +267,35 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
 
     private ushort ExistingInitiatorSuite(RemoteControlPairingMaterial peer)
     {
-        if (peer.MlKem768PublicKey.IsEmpty && _qSession is null)
-            throw new PlatformNotSupportedException("The peer requires Q-Periapt. This Windows device supports ML-KEM-768.");
-        return peer.HasQPeriaptKey && _qSession is not null
-            ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound
-            : WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure;
+        RequireCurrentMode();
+        peer.RequireInitiatorKem();
+        if (peer.HasQPeriaptKey && PublicMaterial.HasQPeriaptKey)
+            return WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound;
+        if (peer.HasXWingKey && PublicMaterial.HasXWingKey)
+            return WebRtcProductHandshakeCodec.SuiteXWingMldsa65;
+        if (!peer.MlKem768PublicKey.IsEmpty && !PublicMaterial.MlKem768PublicKey.IsEmpty)
+            return _mode == DesktopPqcMode.MlKem ? WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65
+                : WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure;
+        throw new PlatformNotSupportedException("No shared post-quantum suite is permitted by the current device policies.");
     }
 
     private WebRtcProductPqcHandshakeCryptoProvider CreateInitiator(RemoteControlPairingMaterial peer, ushort suite)
     {
         CheckKnownSigner(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
-        peer.RequireInitiatorKem();
+        var preferred = ExistingInitiatorSuite(peer);
+        if (suite != preferred && !(preferred == WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure
+            && suite == WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65))
+            throw new InvalidDataException("The selection does not match the current handshake authority.");
         var soa = new RemoteControlHandshakeSoa(RemoteControlHandshakeBinding.PeerId(PublicMaterial.DeviceId),
             RemoteControlHandshakeBinding.PeerId(peer.DeviceId), RandomNumberGenerator.GetBytes(16));
-        if (suite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
-        {
-            return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
-                _signingPrivateKey, peer.MlKem768PublicKey, ReadOnlyMemory<byte>.Empty, RequirePolicySession(),
-                peer.QPeriaptPublicKey, ReadOnlyMemory<byte>.Empty, soa.EncodeTlv(), suite));
-        }
-        if (peer.HasQPeriaptKey && _qSession is not null)
-            throw new InvalidDataException("The selected handshake does not match the available Q authority.");
-        return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
-            _signingPrivateKey, peer.MlKem768PublicKey,
-            platformVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
-            initiatorExtensionsRaw: soa.EncodeTlv(), initiatorSuiteWireId: suite));
+        bool q = suite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound;
+        bool xwing = suite == WebRtcProductHandshakeCodec.SuiteXWingMldsa65;
+        var options = new WebRtcProductPqcHandshakeCryptoProviderOptions(
+            _signingPrivateKey, q || xwing ? ReadOnlyMemory<byte>.Empty : peer.MlKem768PublicKey,
+            ReadOnlyMemory<byte>.Empty, q ? RequirePolicySession() : null,
+            q ? peer.QPeriaptPublicKey : ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty,
+            soa.EncodeTlv(), suite, peerXWing: xwing ? peer.XWingPublicKey : ReadOnlyMemory<byte>.Empty);
+        return new WebRtcProductPqcHandshakeCryptoProvider(options, RequireCurrentMode);
     }
 
     /// <summary>Must be invoked only for an explicit user import or a verified, locally approved PIB transaction. The returned change is published after durable commit.</summary>
@@ -529,6 +533,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             CryptographicOperations.ZeroMemory(_signingPrivateKey);
             CryptographicOperations.ZeroMemory(_kemDecapsulationKey);
             if (_dormantQKey is not null) CryptographicOperations.ZeroMemory(_dormantQKey);
+            if (_xWingSeed is not null) CryptographicOperations.ZeroMemory(_xWingSeed);
             _qKey?.Dispose();
             _disposed = true;
             _fileLease.Dispose();

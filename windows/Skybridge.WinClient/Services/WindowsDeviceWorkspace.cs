@@ -344,6 +344,13 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         finally { _operations.Release(); }
     }
 
+    private readonly Func<string>? _readPqcMode;
+
+    internal WindowsDeviceWorkspace(SettingsService settings) : this()
+    {
+        _readPqcMode = settings.RequirePqcMode;
+    }
+
     public WindowsDeviceWorkspace()
         : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyBridge", "remote-control"), Environment.MachineName)
     {
@@ -605,7 +612,8 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     {
         if (_identity is null)
         {
-            _identity = await RemoteControlIdentityStore.LoadOrCreateAsync(_stateDirectory, _displayName, token).ConfigureAwait(false);
+            _identity = await RemoteControlIdentityStore.LoadOrCreateAsync(_stateDirectory, _displayName,
+                new DpapiSessionProtector(), AtomicSessionFileCommitter.Instance, token, _readPqcMode).ConfigureAwait(false);
             _identity.RememberedPeersChanged += OnRememberedPeersChanged;
         }
         return _identity;

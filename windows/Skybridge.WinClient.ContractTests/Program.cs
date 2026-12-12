@@ -162,6 +162,16 @@ if (args.Length == 2 && args[0] == "--native-webrtc-file-transfer")
     return;
 }
 
+if (args.SequenceEqual(["--handshake-modes"]))
+{
+    foreach (var test in DesktopHandshakeModeTests.Cases)
+    {
+        await test.Run();
+        Console.WriteLine("PASS " + test.Name);
+    }
+    return;
+}
+
 if (args.SequenceEqual(["--join-authority"]))
 {
     var test = WindowsWebRtcFileSessionTests.Cases.Single(test => test.Name.StartsWith("WebRTC keeps the current JOIN", StringComparison.Ordinal));
@@ -573,7 +583,7 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
         }
     })));
 var allTests = tests.Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
-    .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(SettingsPersistenceTests.Cases).Concat(remoteHostTests);
+    .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(SettingsPersistenceTests.Cases).Concat(DesktopHandshakeModeTests.Cases).Concat(remoteHostTests);
 var selectedTests = args.SequenceEqual(["--audio-account"])
     ? tests.Where(test => test.Name.StartsWith("account ", StringComparison.Ordinal) || test.Name.StartsWith("supabase ", StringComparison.Ordinal))
         .Concat(AccountDeviceTests.Cases).Concat(AccountAudioAuthorizationTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases).Concat(LanProductControlSessionTests.Cases)

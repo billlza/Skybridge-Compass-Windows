@@ -145,7 +145,7 @@ internal static class LanFileFirstPairTests
             var outgoing = await caller.ConnectControlAsync(selected, account, senderPort, ct, Compare, ct.ThrowIfCancellationRequested);
             var incoming = await ready.Task.WaitAsync(ct);
             var expected = left.PublicMaterial.HasQPeriaptKey && host.HasQPeriaptKey
-                ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound : WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65;
+                ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound : WebRtcProductHandshakeCodec.SuiteXWingMldsa65;
             Require(outgoing.NegotiatedSuite == expected && incoming.NegotiatedSuite == expected,
                 "MAIN must use the exact shared SKR-3 suite and must not silently substitute its forward-secret variant.");
             Require(comparisons == 2 && left.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == host.ProtocolPublicKeyFingerprint &&

@@ -13,6 +13,7 @@ public sealed class WebRtcProductPqcHandshakeCryptoProviderOptions
     private readonly byte[] _localMlDsa65PrivateKey;
     private readonly byte[] _localMlKem768DecapsulationKey;
     private readonly byte[] _localQPeriaptPrivateKey;
+    private readonly byte[] _localXWingSeed;
 
     public WebRtcProductPqcHandshakeCryptoProviderOptions(
         ReadOnlyMemory<byte> localMlDsa65PrivateKey,
@@ -29,25 +30,30 @@ public sealed class WebRtcProductPqcHandshakeCryptoProviderOptions
     { }
 
     internal WebRtcProductPqcHandshakeCryptoProviderOptions(ReadOnlyMemory<byte> signingKey,
-        ReadOnlyMemory<byte> peerLegacyKey, ReadOnlyMemory<byte> localLegacyKey, QPeriaptRuntimeSession session,
+        ReadOnlyMemory<byte> peerLegacyKey, ReadOnlyMemory<byte> localLegacyKey, QPeriaptRuntimeSession? session,
         ReadOnlyMemory<byte> peerQKey, ReadOnlyMemory<byte> localQKey, ReadOnlyMemory<byte> extensions = default,
-        ushort initiatorSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)
-        : this(signingKey, peerLegacyKey, localLegacyKey, QPeriaptPeerPlatform.LocalVersion(), "liboqs", null,
-            4, extensions, initiatorSuite, session, peerQKey, localQKey)
+        ushort initiatorSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65,
+        ReadOnlyMemory<byte> peerXWing = default, ReadOnlyMemory<byte> localXWingSeed = default)
+        : this(signingKey, peerLegacyKey, localLegacyKey, session is null
+                ? QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version)
+                : QPeriaptPeerPlatform.LocalVersion(), "liboqs", null,
+            4, extensions, initiatorSuite, session, peerQKey, localQKey, peerXWing, localXWingSeed)
     { }
 
     private WebRtcProductPqcHandshakeCryptoProviderOptions(ReadOnlyMemory<byte> localMlDsa65PrivateKey,
         ReadOnlyMemory<byte> peerMlKem768PublicKey, ReadOnlyMemory<byte> localMlKem768DecapsulationKey,
         string platformVersion, string providerType, WebRtcProductHandshakePolicy? policy, int maxPendingHandshakes,
         ReadOnlyMemory<byte> initiatorExtensionsRaw, ushort initiatorSuiteWireId,
-        QPeriaptRuntimeSession? qSession, ReadOnlyMemory<byte> peerQKey, ReadOnlyMemory<byte> localQKey)
+        QPeriaptRuntimeSession? qSession, ReadOnlyMemory<byte> peerQKey, ReadOnlyMemory<byte> localQKey,
+        ReadOnlyMemory<byte> peerXWing = default, ReadOnlyMemory<byte> localXWingSeed = default)
     {
         if (localMlDsa65PrivateKey.IsEmpty)
         {
             throw new InvalidOperationException("Product PQC provider requires a local ML-DSA-65 private key.");
         }
 
-        if (peerMlKem768PublicKey.IsEmpty && localMlKem768DecapsulationKey.IsEmpty && peerQKey.IsEmpty && localQKey.IsEmpty)
+        if (peerMlKem768PublicKey.IsEmpty && localMlKem768DecapsulationKey.IsEmpty && peerQKey.IsEmpty &&
+            localQKey.IsEmpty && peerXWing.IsEmpty && localXWingSeed.IsEmpty)
         {
             throw new InvalidOperationException(
                 "Product PQC provider requires a peer ML-KEM-768 public key for initiator mode or a local ML-KEM-768 decapsulation key for responder mode.");
@@ -73,7 +79,12 @@ public sealed class WebRtcProductPqcHandshakeCryptoProviderOptions
                 "Product PQC provider max pending handshakes must be between 1 and 8.");
         }
 
-        if (initiatorSuiteWireId is not (WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 or
+        if ((!peerXWing.IsEmpty && peerXWing.Length != DesktopXWing.PublicSize) ||
+            (!localXWingSeed.IsEmpty && localXWingSeed.Length != DesktopXWing.SeedSize) ||
+            (initiatorSuiteWireId == WebRtcProductHandshakeCodec.SuiteXWingMldsa65 && peerXWing.IsEmpty))
+            throw new ArgumentException("X-Wing requires its own public key and a 32-byte local seed for decapsulation.");
+
+        if (initiatorSuiteWireId is not (WebRtcProductHandshakeCodec.SuiteXWingMldsa65 or WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 or
             WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure or WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound))
             throw new ArgumentOutOfRangeException(nameof(initiatorSuiteWireId), "Unsupported product PQC initiator suite.");
 
@@ -103,6 +114,8 @@ public sealed class WebRtcProductPqcHandshakeCryptoProviderOptions
         _ = new WebRtcProductCryptoCapabilities([], [], [], [], false, PlatformVersion, ProviderType);
         QSession = qSession;
         PeerQPublicKey = peerQKey.ToArray();
+        PeerXWingPublicKey = peerXWing.ToArray();
+        _localXWingSeed = localXWingSeed.ToArray();
         _localQPeriaptPrivateKey = localQKey.ToArray();
         _localMlDsa65PrivateKey = localMlDsa65PrivateKey.ToArray();
         PeerMlKem768PublicKey = peerMlKem768PublicKey.ToArray();
@@ -128,11 +141,14 @@ public sealed class WebRtcProductPqcHandshakeCryptoProviderOptions
 
     internal QPeriaptRuntimeSession? QSession { get; }
     internal ReadOnlyMemory<byte> PeerQPublicKey { get; }
+    internal ReadOnlyMemory<byte> PeerXWingPublicKey { get; }
+    internal ReadOnlyMemory<byte> LocalXWingSeed => _localXWingSeed;
     internal ReadOnlyMemory<byte> LocalQPrivateKey => _localQPeriaptPrivateKey;
 
     internal void ClearLocalSecrets()
     {
         CryptographicOperations.ZeroMemory(_localQPeriaptPrivateKey);
+        CryptographicOperations.ZeroMemory(_localXWingSeed);
         CryptographicOperations.ZeroMemory(_localMlDsa65PrivateKey);
         CryptographicOperations.ZeroMemory(_localMlKem768DecapsulationKey);
     }
@@ -149,6 +165,8 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
     private readonly object _pendingGate = new();
     private readonly byte[] _localIdentityPublicKeyWire;
     private readonly byte[] _peerMlKem768PublicKey;
+    private readonly byte[] _peerXWingPublicKey;
+    private readonly byte[] _localXWingSeed;
     private readonly WebRtcProductHandshakePolicy _policy;
     private readonly string _platformVersion;
     private readonly string _providerType;
@@ -159,9 +177,16 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
     private readonly byte[] _localMlKem768DecapsulationKey;
     private bool _disposed;
 
+    private readonly Action? _requireCurrentMode;
+
     public WebRtcProductPqcHandshakeCryptoProvider(WebRtcProductPqcHandshakeCryptoProviderOptions options)
+        : this(options, null) { }
+
+    internal WebRtcProductPqcHandshakeCryptoProvider(WebRtcProductPqcHandshakeCryptoProviderOptions options,
+        Action? requireCurrentMode)
     {
         ArgumentNullException.ThrowIfNull(options);
+        _requireCurrentMode = requireCurrentMode;
         _qSession = options.QSession;
         _peerQPublicKey = options.PeerQPublicKey.ToArray();
         DesktopSigningKey? createdSigner = null;
@@ -172,6 +197,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
             { _localQKey = QPeriaptKeyEncoding.Import(RequireQSession(), options.LocalQPrivateKey.Span); }
             _identitySigner = createdSigner;
             _localMlKem768DecapsulationKey = options.LocalMlKem768DecapsulationKey.ToArray();
+            _localXWingSeed = options.LocalXWingSeed.ToArray();
         }
         catch { createdSigner?.Dispose(); _localQKey?.Dispose(); throw; }
         finally
@@ -184,6 +210,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
             _identitySigner.ExportMLDsaPublicKey());
         _localIdentityPublicKeyWire = localIdentity.Encode();
         _peerMlKem768PublicKey = options.PeerMlKem768PublicKey.ToArray();
+        _peerXWingPublicKey = options.PeerXWingPublicKey.ToArray();
         _policy = options.Policy;
         _platformVersion = options.PlatformVersion;
         _providerType = options.ProviderType;
@@ -212,6 +239,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
+        _requireCurrentMode?.Invoke();
 
         if (_initiatorSuiteWireId == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
         {
@@ -220,19 +248,25 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
             { throw new ProductHandshakeException($"Product PQC provider failed to create policy-bound MessageA: {ex.Message}", ex); }
         }
 
-        if (_peerMlKem768PublicKey.Length != MLKemAlgorithm.MLKem768.EncapsulationKeySizeInBytes)
+        var xwing = _initiatorSuiteWireId == WebRtcProductHandshakeCodec.SuiteXWingMldsa65;
+        if (!xwing && _peerMlKem768PublicKey.Length != MLKemAlgorithm.MLKem768.EncapsulationKeySizeInBytes)
         {
             throw new ProductHandshakeException(
                 "Product PQC provider initiator mode requires a peer ML-KEM-768 public key.");
         }
 
-        var keyShare = new byte[MLKemAlgorithm.MLKem768.CiphertextSizeInBytes];
+        var keyShare = new byte[xwing ? DesktopXWing.CiphertextSize : MLKemAlgorithm.MLKem768.CiphertextSizeInBytes];
         var sharedSecret = new byte[MLKemAlgorithm.MLKem768.SharedSecretSizeInBytes];
         PendingInitiatorSecret? pending = null;
         try
         {
-            using (var peerKem = DesktopKemKey.ImportPublic(_peerMlKem768PublicKey))
+            if (xwing)
             {
+                DesktopXWing.Encapsulate(_peerXWingPublicKey, keyShare, sharedSecret);
+            }
+            else
+            {
+                using var peerKem = DesktopKemKey.ImportPublic(_peerMlKem768PublicKey);
                 peerKem.Encapsulate(keyShare, sharedSecret);
             }
 
@@ -243,6 +277,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
             var signature = Sign(unsignedMessageA.SignaturePreimage());
             var messageA = BuildMessageA(keyShare, clientNonce, signature, contribution);
             var transcriptHashA = SHA256.HashData(messageA.EncodeWithoutSignature());
+            _requireCurrentMode?.Invoke();
             AddPendingSecret(transcriptHashA, pending);
             pending = null; // The transcript-indexed pending store now owns its private contribution.
             return ValueTask.FromResult(messageA);
@@ -271,6 +306,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         ArgumentNullException.ThrowIfNull(messageA);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
+        _requireCurrentMode?.Invoke();
 
         if (transcriptHashA.Length != WebRtcProductHandshakeCodec.TranscriptHashLength)
         {
@@ -278,7 +314,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
                 "Product PQC provider requires a 32-byte transcriptHashA.");
         }
 
-        if (_localMlKem768DecapsulationKey.Length != MLKemAlgorithm.MLKem768.DecapsulationKeySizeInBytes && _localQKey is null)
+        if (_localMlKem768DecapsulationKey.Length != MLKemAlgorithm.MLKem768.DecapsulationKeySizeInBytes && _localQKey is null && _localXWingSeed.Length == 0)
         {
             throw new ProductHandshakeException(
                 "Product PQC provider responder mode requires a local ML-KEM-768 decapsulation key.");
@@ -296,6 +332,8 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
             keyShare = RequirePqcKeyShare(messageA, selectedSuite);
             if (selectedSuite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
             { sharedSecret = DecapsulatePolicyBoundMessageA(messageA, keyShare, cancellationToken); }
+            else if (selectedSuite == WebRtcProductHandshakeCodec.SuiteXWingMldsa65)
+            { sharedSecret = DesktopXWing.Decapsulate(_localXWingSeed, keyShare); }
             else
             {
                 using var localKem = DesktopKemKey.ImportPrivate(_localMlKem768DecapsulationKey);
@@ -354,6 +392,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
                 encryptedPayload: unsignedMessageB.EncryptedPayload,
                 identityPublicKey: unsignedMessageB.IdentityPublicKey,
                 signature: signature);
+            _requireCurrentMode?.Invoke();
             return ValueTask.FromResult(
                 new WebRtcProductHandshakeResponderMaterial(messageB, sharedSecret));
         }
@@ -409,6 +448,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         ArgumentNullException.ThrowIfNull(messageB);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
+        _requireCurrentMode?.Invoke();
 
         if (transcriptHashA.Length != WebRtcProductHandshakeCodec.TranscriptHashLength)
         {
@@ -444,6 +484,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
             plaintext = OpenResponderPayload(messageB.EncryptedPayload, payloadKey);
             var responderCapabilities = WebRtcProductCryptoCapabilities.Decode(plaintext);
             ValidateResponderCapabilities(responderCapabilities, pending.Suite);
+            _requireCurrentMode?.Invoke();
             return ValueTask.FromResult(new ProductHandshakeSharedSecret(secret));
         }
         catch (Exception ex) when (ex is CryptographicException or WebRtcProductHandshakeCodecException)
@@ -508,6 +549,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         _identitySigner.Dispose();
         CryptographicOperations.ZeroMemory(_localIdentityPublicKeyWire);
         CryptographicOperations.ZeroMemory(_peerMlKem768PublicKey);
+        CryptographicOperations.ZeroMemory(_localXWingSeed);
         CryptographicOperations.ZeroMemory(_localMlKem768DecapsulationKey);
         _localQKey?.Dispose();
     }
@@ -669,23 +711,27 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         ProductHandshakePeerContext context,
         WebRtcProductHandshakeMessageA messageA)
     {
-        var selectedSuite = messageA.SupportedSuiteWireIds.Contains(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
-            ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound
-            : messageA.SupportedSuiteWireIds.Contains(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure)
-                ? WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure
-                : WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65;
+        // The initiator has signed this offer. Never retry with a different
+        // family if the chosen provider or its policy verification fails.
+        var offered = messageA.SupportedSuiteWireIds;
+        ushort selectedSuite;
+        if (offered.Contains(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound))
+            selectedSuite = WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound;
+        else if (offered.Contains(WebRtcProductHandshakeCodec.SuiteXWingMldsa65) && _localXWingSeed.Length != 0)
+            selectedSuite = WebRtcProductHandshakeCodec.SuiteXWingMldsa65;
+        else if (_localMlKem768DecapsulationKey.Length != 0 &&
+            offered.Contains(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure))
+            selectedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure;
+        else if (_localMlKem768DecapsulationKey.Length != 0 && offered.Contains(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65))
+            selectedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65;
+        else
+            throw new WebRtcProductHandshakeCodecException("No common admitted PQC suite.");
         if (selectedSuite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
         {
             if (_localQKey is null) { throw new WebRtcProductHandshakeCodecException("No enrolled Q-Periapt responder identity is available."); }
             RequirePolicyBoundPolicy(messageA.Policy);
             QPeriaptPeerPlatform.RequireCapabilities(messageA.Capabilities, RequireQSession());
         }
-        if (!messageA.SupportedSuiteWireIds.Contains(selectedSuite))
-        {
-            throw new WebRtcProductHandshakeCodecException(
-                "Product PQC provider requires ML-KEM-768 + ML-DSA-65, with the v2 ephemeral contribution when offered.");
-        }
-
         if (!messageA.Policy.RequirePqc || messageA.Policy.AllowClassicFallback)
         {
             throw new WebRtcProductHandshakeCodecException(
@@ -718,7 +764,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
 
         var initiatorCapabilities = messageA.Capabilities;
         if (!initiatorCapabilities.PqcAvailable ||
-            !Contains(initiatorCapabilities.SupportedKem, selectedSuite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound ? QPeriaptPeerPlatform.KemCapability : "ML-KEM-768") ||
+            !Contains(initiatorCapabilities.SupportedKem, KemName(selectedSuite)) ||
             !Contains(initiatorCapabilities.SupportedSignature, "ML-DSA-65") ||
             !Contains(initiatorCapabilities.SupportedAead, "AES-256-GCM"))
         {
@@ -739,7 +785,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         }
 
         throw new WebRtcProductHandshakeCodecException(
-            "Product PQC provider expected a ML-KEM-768 MessageA keyShare.");
+            "MessageA did not contain the selected PQC key share.");
     }
 
     private static byte[] OpenResponderPayload(
@@ -768,7 +814,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider : IProductHa
         if (suite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
         { QPeriaptPeerPlatform.RequireCapabilities(capabilities, RequireQSession()); return; }
         if (!capabilities.PqcAvailable ||
-            !Contains(capabilities.SupportedKem, "ML-KEM-768") ||
+            !Contains(capabilities.SupportedKem, KemName(suite)) ||
             !Contains(capabilities.SupportedSignature, "ML-DSA-65") ||
             !Contains(capabilities.SupportedAead, "AES-256-GCM"))
         {

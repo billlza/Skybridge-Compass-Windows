@@ -1425,26 +1425,23 @@
   <data name="SettingsAdvancedHybridTlsStatus.Text" xml:space="preserve">
     <value>Negotiated automatically by the system</value>
   </data>
-  <data name="SettingsAdvancedPreferXWingLabel.Text" xml:space="preserve">
-    <value>Prefer X-Wing hybrid suite</value>
+  <data name="SettingsAdvancedModeLabel.Text" xml:space="preserve">
+    <value>Handshake mode</value>
   </data>
-  <data name="SettingsAdvancedPreferXWingCaption.Text" xml:space="preserve">
-    <value>Affects the priority of post-quantum key agreement suites</value>
+  <data name="SettingsAdvancedAutomatic.Content" xml:space="preserve">
+    <value>Automatic (recommended)</value>
+  </data>
+  <data name="SettingsAdvancedModeHelp.Text" xml:space="preserve">
+    <value>Choosing an algorithm requires an exact match. Restart the app after a change. Q-Periapt requires Windows 11 22H2 or later and a verified local runtime.</value>
+  </data>
+  <data name="SettingsAdvancedPqcNote.Text" xml:space="preserve">
+    <value>Automatic mode selects the first shared suite in order of Q-Periapt, X-Wing and ML-KEM-768. If the devices have no common suite, the connection stops.</value>
   </data>
   <data name="SettingsAdvancedSignatureAlgorithmLabel.Text" xml:space="preserve">
     <value>Signature algorithm</value>
   </data>
   <data name="SettingsAdvancedSecureEnclaveCaption.Text" xml:space="preserve">
     <value>macOS only / No Secure Enclave on Windows</value>
-  </data>
-  <data name="SettingsAdvancedMlKemLabel.Text" xml:space="preserve">
-    <value>ML-KEM key agreement</value>
-  </data>
-  <data name="SettingsAdvancedMlKemStatus.Text" xml:space="preserve">
-    <value>X-Wing hybrid / software / ephemeral session keys</value>
-  </data>
-  <data name="SettingsAdvancedPqcNote.Text" xml:space="preserve">
-    <value>The post-quantum cipher suite is force-enabled by policy; hybrid key agreement is preferred when both ends support X-Wing.</value>
   </data>
   <data name="SettingsAdvancedSmoothingHeader.Text" xml:space="preserve">
     <value>Signal smoothing</value>

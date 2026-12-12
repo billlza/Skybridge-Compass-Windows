@@ -6,7 +6,26 @@ using System.Text;
 namespace Skybridge.WinClient.Services;
 
 internal sealed record LanKemRefreshInventory(string DeviceId, ImmutableArray<byte> SigningPublicKey,
-    ImmutableArray<LanKemRefreshPublicKey> Keys, string Platform, string OsVersion, string? QAuthProfile);
+    ImmutableArray<LanKemRefreshPublicKey> Keys, string Platform, string OsVersion, string? QAuthProfile,
+    string Mode = DesktopPqcMode.Automatic, bool XWingReady = false)
+{
+    internal bool MatchesMode()
+    {
+        if (Keys.IsDefaultOrEmpty || Keys.Length > 3 || Keys.Any(key => key is null)) return false;
+        var suites = Keys.Select(key => key.SuiteWireId).ToArray();
+        if (suites.Contains(WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound) != (QAuthProfile is not null)
+            || suites.Contains(WebRtcProductHandshakeCodec.SuiteXWingMldsa65) != XWingReady)
+            return false;
+        return Mode switch
+        {
+            DesktopPqcMode.Automatic => suites.Contains(WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65),
+            DesktopPqcMode.MlKem => suites is [WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65],
+            DesktopPqcMode.XWing => suites is [WebRtcProductHandshakeCodec.SuiteXWingMldsa65],
+            DesktopPqcMode.QPeriapt => suites is [WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound],
+            _ => false
+        };
+    }
+}
 
 internal sealed class LanKemRefreshRejectedException(string code, string message) : IOException(message)
 {
@@ -48,10 +67,8 @@ internal sealed class SignedLanKemRefreshResponder
     {
         ArgumentNullException.ThrowIfNull(inventory); ArgumentNullException.ThrowIfNull(readTrusted);
         ArgumentNullException.ThrowIfNull(sign); ArgumentNullException.ThrowIfNull(requireCurrent);
-        if (inventory.Keys.IsDefaultOrEmpty || inventory.Keys.Length > 2 ||
-            !inventory.Keys.Select(k => k.SuiteWireId).Order().SequenceEqual(
-                inventory.QAuthProfile is null ? new[] { 0x0101 } : new[] { 0x0012, 0x0101 }))
-            throw new InvalidDataException("Windows SKR requires ML-KEM and exactly the admitted Q capability.");
+        if (!inventory.MatchesMode())
+            throw new InvalidDataException("The Windows SKR keys do not match the frozen device mode.");
         foreach (var key in inventory.Keys) SignedLanKemRefreshCanonical.RequireKey(key);
         _permitted = inventory.Keys.Select(k => k.SuiteWireId).Order().ToImmutableArray();
         SignedLanKemRefreshCanonical.RequireCapabilities(_permitted, inventory.Platform, inventory.OsVersion, inventory.QAuthProfile, true);

@@ -11,11 +11,20 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider
     private QPeriaptRuntimeSession RequireQSession() => _qSession
         ?? throw new ProductHandshakeException("The policy-bound product handshake has no authenticated runtime session.");
 
+    private static string KemName(ushort suite) => suite switch
+    {
+        WebRtcProductHandshakeCodec.SuiteXWingMldsa65 => "X-Wing",
+        WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 or
+            WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure => "ML-KEM-768",
+        WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound => QPeriaptPeerPlatform.KemCapability,
+        _ => throw new WebRtcProductHandshakeCodecException("Unknown product KEM suite.")
+    };
+
     private WebRtcProductCryptoCapabilities CreateCapabilities(ushort suite) =>
         suite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound
             ? new([QPeriaptPeerPlatform.KemCapability], ["ML-DSA-65"], [RequireQSession().AuthProfile],
                 ["AES-256-GCM"], true, _platformVersion, QPeriaptPeerPlatform.ProviderType)
-            : new(["ML-KEM-768"], ["ML-DSA-65"], ["PQC"], ["AES-256-GCM"], true, _platformVersion, _providerType);
+            : new([KemName(suite)], ["ML-DSA-65"], ["PQC"], ["AES-256-GCM"], true, _platformVersion, _providerType);
 
     private ValueTask<WebRtcProductHandshakeMessageA> CreatePolicyBoundMessageA(CancellationToken cancellationToken)
     {
@@ -36,6 +45,7 @@ public sealed partial class WebRtcProductPqcHandshakeCryptoProvider
             var unsigned = BuildMessageA(ciphertext, nonce, PlaceholderSignature, ReadOnlyMemory<byte>.Empty);
             var message = BuildMessageA(ciphertext, nonce, Sign(unsigned.SignaturePreimage()), ReadOnlyMemory<byte>.Empty);
             cancellationToken.ThrowIfCancellationRequested();
+            _requireCurrentMode?.Invoke();
             AddPendingSecret(SHA256.HashData(message.EncodeWithoutSignature()), pending);
             pending = null;
             return ValueTask.FromResult(message);

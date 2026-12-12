@@ -15,6 +15,7 @@ public sealed partial class RemoteControlIdentityStore
     internal async Task<FileHandshakePlan> PrepareLanFilePeerAsync(string deviceId, string fingerprint, DiscoveryPeerEndpoint route,
         Func<string, string, CancellationToken, Task<bool>> compare, Action requireCurrent, CancellationToken token)
     {
+        RequireCurrentMode();
         if (route.Service != SkyBridgeProtocolConstants.TcpControlDnsSdService || route.Provenance != "resolved-dns-sd-endpoint" ||
             route.Port == 0 || string.IsNullOrWhiteSpace(route.HostName)) throw new InvalidDataException("Select a resolved local file device.");
         var id = RemoteControlHandshakeBinding.CanonicalDeviceId(deviceId);
@@ -68,7 +69,9 @@ public sealed partial class RemoteControlIdentityStore
         Func<byte[],CancellationToken,Task<ReadOnlyMemory<byte>>> exchange, Action requireCurrent, CancellationToken token)
     {
         var id = RemoteControlHandshakeBinding.CanonicalDeviceId(deviceId);
-        var refresh = new LanKemRefreshRequest(PublicMaterial.DeviceId, deviceId, authProfile is null ? [0x0101] : [0x0012, 0x0101], SignedLanKemRefreshCanonical.PolicyHash(3),
+        RequireCurrentMode();
+        var requested = PublicMaterial.ExportKemKeys().Select(key => (int)key.Suite).ToImmutableArray();
+        var refresh = new LanKemRefreshRequest(PublicMaterial.DeviceId, deviceId, requested, SignedLanKemRefreshCanonical.PolicyHash(3),
             Nonce(), Now(), Version: 3, RequesterProtocolIdentityFingerprint: PublicMaterial.ProtocolPublicKeyFingerprint,
             TargetProtocolIdentityFingerprint: fingerprint, BonjourEndpointDigest: endpointDigest, Platform: "windows", OsVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version), QPeriaptAuthProfile: authProfile);
         var wire = await exchange(SignedLanKemRefreshWire.EncodeRequest(refresh), token).ConfigureAwait(false);
@@ -82,9 +85,11 @@ public sealed partial class RemoteControlIdentityStore
         requireCurrent(); token.ThrowIfCancellationRequested();
         var ml = response.KemPublicKeys.SingleOrDefault(k => k.SuiteWireId == 0x0101);
         var q = response.KemPublicKeys.SingleOrDefault(k => k.SuiteWireId == 0x0012);
-        if (q == null && ml == null) throw new InvalidDataException("The signed response contains no compatible PQC key.");
+        RequireCurrentMode();
+        var hybrid = response.KemPublicKeys.SingleOrDefault(k => k.SuiteWireId == WebRtcProductHandshakeCodec.SuiteXWingMldsa65);
+        if (q == null && hybrid == null && ml == null) throw new InvalidDataException("The signed response contains no compatible PQC key.");
         var material = RemoteControlPairingMaterial.CreatePolicyBound(id, peer.DeviceName, peer.ProtocolPublicKey.Span,
-            ml?.PublicKey.ToArray() ?? [], q?.PublicKey.ToArray() ?? []);
+            ml?.PublicKey.ToArray() ?? [], q?.PublicKey.ToArray() ?? [], hybrid?.PublicKey.ToArray() ?? []);
         // Network keys are session inputs, never a new identity, controller or file grant.
         lock (_gate)
         {
@@ -95,8 +100,10 @@ public sealed partial class RemoteControlIdentityStore
         // RequireResponseBindings already checked the entire signed SKR-3
         // intersection, including the Q profile. 0x0102 uses a different KDF
         // and is not an alias for the approved 0x0101 wire suite.
-        return new(material, q is not null ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound
-            : WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65);
+        var selected = SignedLanKemRefreshCanonical.Intersection(requested, response.PermittedSuiteWireIds ??
+            throw new InvalidDataException("Missing signed responder suite inventory."),
+            authProfile, response.QPeriaptAuthProfile);
+        return new(material, checked((ushort)selected[0]));
     }
 
     private async Task<RemoteControlPairingMaterial> PairSignerAsync(string deviceId, string fingerprint, DiscoveryPeerEndpoint route,

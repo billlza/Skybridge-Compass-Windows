@@ -327,6 +327,8 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     public bool EnableIPv6Support { get => _service.EnableIPv6Support; set => _service.EnableIPv6Support = value; }
     public bool UseNewDiscoveryAlgorithm { get => _service.UseNewDiscoveryAlgorithm; set => _service.UseNewDiscoveryAlgorithm = value; }
     public bool EnableP2PDirectConnection { get => _service.EnableP2PDirectConnection; set => _service.EnableP2PDirectConnection = value; }
+    public string PqcMode { get => _service.PqcMode; set => _service.PqcMode = value; }
+    public bool SupportsQPeriapt => QPeriaptPeerPlatform.SupportsLocalQ;
     public string PqcSignatureAlgorithm { get => _service.PqcSignatureAlgorithm; set => _service.PqcSignatureAlgorithm = value; }
     public bool PreferXWingHybrid { get => _service.PreferXWingHybrid; set => _service.PreferXWingHybrid = value; }
     public double SignalStrengthAlpha { get => _service.SignalStrengthAlpha; set => _service.SignalStrengthAlpha = value; }

@@ -4,7 +4,9 @@ This workspace contains the native Windows client and its portable core. Source 
 
 ## Windows compatibility
 
-Use the same x64 package on Windows 10 21H2 or newer. Standard connections use ML-DSA-65 and ML-KEM-768 with an X25519 contribution where negotiated. Windows 11 22H2 (build 22621) and newer can additionally use Q-Periapt after native and signed-policy checks. A peer requiring only Q needs another admitted Q peer. Older hosts do not publish a Q key.
+Use the same x64 package on Windows 10 21H2 or newer. Standard connections use ML-DSA-65 with X-Wing or ML-KEM-768. Existing forward-secret peers retain their X25519 contribution when negotiated. Windows 11 22H2 (build 22621) and newer can additionally use Q-Periapt after native and signed-policy checks. A peer requiring only Q needs another admitted Q peer. Older hosts do not publish a Q key.
+
+Go to **Settings → Advanced → Handshake mode** to select Automatic, Q-Periapt, X-Wing or ML-KEM-768. A specified mode limits new handshakes to that algorithm. Restart after changing the mode. An unavailable Q requirement stays saved. On an older system explicitly select a compatible mode to make new connections.
 
 ## Desktop connections
 

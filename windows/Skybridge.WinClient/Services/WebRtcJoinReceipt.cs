@@ -33,11 +33,12 @@ internal static class WebRtcJoinReceipt
         Span<byte> u16 = stackalloc byte[2];
         BinaryPrimitives.WriteUInt16BigEndian(u16, (ushort)keys.Count); bytes.Write(u16);
         ushort? previous = null;
-        bool sawMlKem = false, sawQPeriapt = false;
+        bool sawMlKem = false, sawQPeriapt = false, sawXWing = false;
         foreach (var key in keys.OrderBy(key => key.SuiteWireId))
         {
             var admitted = key.SuiteWireId switch {
                 WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 or WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure => installed.MlKem768PublicKey,
+                WebRtcProductHandshakeCodec.SuiteXWingMldsa65 => installed.XWingPublicKey,
                 WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound => installed.QPeriaptPublicKey,
                 _ => throw new InvalidDataException("JOIN receipt includes an uninstalled KEM suite.")
             };
@@ -45,11 +46,12 @@ internal static class WebRtcJoinReceipt
                 throw new InvalidDataException("JOIN receipt includes a duplicate or replaced KEM key.");
             previous = key.SuiteWireId;
             if (key.SuiteWireId == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound) sawQPeriapt = true;
+            else if (key.SuiteWireId == WebRtcProductHandshakeCodec.SuiteXWingMldsa65) sawXWing = true;
             else sawMlKem = true;
             BinaryPrimitives.WriteUInt16BigEndian(u16, key.SuiteWireId);
             bytes.Write(u16); bytes.Write(SHA256.HashData(key.PublicKey));
         }
-        if (sawMlKem != !installed.MlKem768PublicKey.IsEmpty || sawQPeriapt != installed.HasQPeriaptKey)
+        if (sawMlKem != !installed.MlKem768PublicKey.IsEmpty || sawQPeriapt != installed.HasQPeriaptKey || sawXWing != installed.HasXWingKey)
             throw new InvalidDataException("JOIN receipt omits an installed KEM key.");
         return bytes.ToArray();
     }

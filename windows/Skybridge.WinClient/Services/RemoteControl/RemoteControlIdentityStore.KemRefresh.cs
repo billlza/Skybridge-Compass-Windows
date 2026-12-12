@@ -10,12 +10,12 @@ public sealed partial class RemoteControlIdentityStore
     {
         lock (_gate)
         {
-            ThrowIfDisposed(); requireCurrent();
+            ThrowIfDisposed(); requireCurrent(); RequireCurrentMode();
             var material = PublicMaterial;
             var inventory = new LanKemRefreshInventory(material.DeviceId, material.ProtocolPublicKey.ToArray().ToImmutableArray(),
                 material.ExportKemKeys().Select(key => new LanKemRefreshPublicKey(key.Suite, key.PublicKey.ToImmutableArray())).ToImmutableArray(),
-                "windows", osVersion, _qSession?.AuthProfile);
-            return new(inventory, () => filesOnly ? FileTransferPeers : TrustedPeers, SignLanBootstrap, requireCurrent);
+                "windows", osVersion, _qSession?.AuthProfile, _mode, _xWingSeed is not null);
+            return new(inventory, () => filesOnly ? FileTransferPeers : TrustedPeers, SignLanBootstrap, () => { requireCurrent(); RequireCurrentMode(); });
         }
     }
 

@@ -318,7 +318,7 @@ public static class RemoteControlProtocolContractTests
         }
     }
 
-    private sealed class TestTransport(ChannelReader<ReadOnlyMemory<byte>> incoming, ChannelWriter<ReadOnlyMemory<byte>> outgoing,
+    internal sealed class TestTransport(ChannelReader<ReadOnlyMemory<byte>> incoming, ChannelWriter<ReadOnlyMemory<byte>> outgoing,
         bool tamperFinished) : IProductHandshakeTransport
     {
         public Task<ReadOnlyMemory<byte>> ReadAsync(CancellationToken cancellationToken = default) => incoming.ReadAsync(cancellationToken).AsTask();

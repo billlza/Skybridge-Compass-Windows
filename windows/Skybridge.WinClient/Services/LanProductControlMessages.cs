@@ -117,6 +117,12 @@ internal static class LanProductControlMessages
             if (!identity.KemPublicKeys.Any(key => key.SuiteWireId == requiredKemSuite && key.PublicKey.Length == QPeriaptKeyEncoding.PublicLength))
                 throw new InvalidDataException("The authenticated identity omitted the admitted Q-Periapt key.");
         }
+        else if (requiredKemSuite == WebRtcProductHandshakeCodec.SuiteXWingMldsa65)
+        {
+            if (identity.KemPublicKeys.Count(key => key.SuiteWireId == requiredKemSuite) != 1 ||
+                !identity.KemPublicKeys.Any(key => key.SuiteWireId == requiredKemSuite && key.PublicKey.Length == DesktopXWing.PublicSize))
+                throw new InvalidDataException("The authenticated identity omitted the selected X-Wing key.");
+        }
         else if (requiredKemSuite is not (WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 or WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure)
             || !identity.KemPublicKeys.Any(key => key.SuiteWireId is 0x0101 or 0x0102 && key.PublicKey.Length == 1184))
             throw new InvalidDataException("The peer did not publish its existing ML-KEM-768 identity material.");

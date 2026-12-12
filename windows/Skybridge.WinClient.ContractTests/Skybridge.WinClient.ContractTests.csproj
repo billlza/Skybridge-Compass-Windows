@@ -19,8 +19,11 @@
   <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <Compile Include="..\Skybridge.WinClient\Services\DesktopPqcKeys.cs" Link="Services\DesktopPqcKeys.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\DesktopPqcMode.cs" Link="Services\DesktopPqcMode.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\DesktopXWing.cs" Link="Services\DesktopXWing.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="SettingsPersistenceTests.cs" />
+    <Compile Include="DesktopHandshakeModeTests.cs" />
     <Compile Include="AdvancedRemoteSessionTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\AdvancedRemoteSession.cs" Link="Services\AdvancedRemoteSession.cs" />
     <Compile Include="AudioFilePcmPlaybackTests.cs" />
@@ -297,6 +300,7 @@
   <ItemGroup><Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WindowsMediaFoundationInterop.cs" Link="Services\RemoteControl\WindowsMediaFoundationInterop.cs" /></ItemGroup>
   <ItemGroup>
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlIdentityStore.cs" Link="Services\RemoteControl\RemoteControlIdentityStore.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlIdentityStore.HandshakeMode.cs" Link="Services\RemoteControl\RemoteControlIdentityStore.HandshakeMode.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlIdentityStore.PolicyBound.cs" Link="Services\RemoteControl\RemoteControlIdentityStore.PolicyBound.cs" />
   </ItemGroup>
   <ItemGroup>

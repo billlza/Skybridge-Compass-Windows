@@ -29,7 +29,7 @@ public sealed partial class RemoteControlIdentityStore
     private void PreparePolicyBoundIdentity(IdentityDocument document, bool created, byte[] protectedPreimage,
         CancellationToken cancellationToken)
     {
-        if (!QPeriaptPeerPlatform.SupportsLocalQ)
+        if (!QPeriaptPeerPlatform.SupportsLocalQ || _mode is DesktopPqcMode.MlKem or DesktopPqcMode.XWing)
         {
             _dormantQKey = document.QPeriaptPrivateKey?.ToArray();
             if (created) Persist(_trusted, cancellationToken);

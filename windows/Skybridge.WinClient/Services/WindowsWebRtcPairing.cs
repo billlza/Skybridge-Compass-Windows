@@ -91,6 +91,8 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
         {
             if (!candidate.MlKem768PublicKey.Span.SequenceEqual(confirmed.MlKem768PublicKey.Span))
                 throw new InvalidDataException("The authenticated ML-KEM key differs from admission.");
+            if (!candidate.XWingPublicKey.Span.SequenceEqual(confirmed.XWingPublicKey.Span))
+                throw new InvalidDataException("The authenticated X-Wing key differs from admission.");
             if (candidate.HasQPeriaptKey && !confirmed.HasQPeriaptKey)
                 throw new InvalidDataException("The authenticated identity omitted the admitted Q-Periapt key.");
             throw new InvalidDataException("The authenticated Q-Periapt key differs from admission.");
@@ -146,12 +148,16 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
         var q = list.Where(k => k.SuiteWireId == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound).ToArray();
         if (q.Length > 1 || q.Length == 1 && q[0].PublicKey.Length != QPeriaptKeyEncoding.PublicLength)
             throw new InvalidDataException("Invalid Q-Periapt public key advertisement.");
-        if (ml.Length == 0)
+        var hybrid = list.Where(k => k.SuiteWireId == WebRtcProductHandshakeCodec.SuiteXWingMldsa65).ToArray();
+        if (hybrid.Length > 1 || hybrid.Length == 1 && hybrid[0].PublicKey.Length != DesktopXWing.PublicSize)
+            throw new InvalidDataException("Invalid X-Wing public key advertisement.");
+        if (ml.Length == 0 && hybrid.Length == 0)
         {
             if (q.Length != 1) throw new InvalidDataException("No supported pairing KEM was advertised.");
             SignedLanKemRefreshCanonical.RequireAppPlatform(platform, osVersion);
         }
-        return RemoteControlPairingMaterial.CreatePolicyBound(id, name, signer, ml.FirstOrDefault() ?? [], q.FirstOrDefault()?.PublicKey ?? []);
+        return RemoteControlPairingMaterial.CreatePolicyBound(id, name, signer, ml.FirstOrDefault() ?? [],
+            q.FirstOrDefault()?.PublicKey ?? [], hybrid.FirstOrDefault()?.PublicKey ?? []);
     }
     internal void ReceiveVote(JsonElement envelope, int size)
     {
