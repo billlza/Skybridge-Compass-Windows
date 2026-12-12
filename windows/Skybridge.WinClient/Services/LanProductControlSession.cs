@@ -48,6 +48,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     private volatile bool _captureReceiverEnabled;
     private volatile bool _originalFileReceiverEnabled;
     private volatile bool _flacFileReceiverEnabled;
+    private volatile bool _alacFileReceiverEnabled;
     private volatile bool _fileProgressReporter;
     internal bool CanReportFileOutputProgress => _fileProgressReporter && _originalFileReceiverEnabled &&
         IsReady && (!IsUsb || SupportsUsbAudioReturn) &&
@@ -60,6 +61,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     internal const string UsbFileSendCapability = "audio_file_usb_return_send_v1";
     internal const string UsbFileReceiveCapability = "audio_file_usb_return_receive_v1";
     internal const string OriginalFileReceiveCapability = "audio_file_receive_v1";
+    internal const string AlacFileReceiveCapability = "audio_alac_file_receive_v1";
     internal const string FlacFileReceiveCapability = "audio_flac_file_receive_v1";
     internal ushort? LocalFileTransferPort => _localIdentity.FileTransferPort;
 
@@ -284,7 +286,10 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             _captureReceiverEnabled = capture; _originalFileReceiverEnabled = originalFile;
             _fileProgressReporter = originalFile && reportFileOutputProgress;
             if (!_fileProgressReporter) _audio.WithdrawFileProgress();
-            _flacFileReceiverEnabled = fileSupport == Audio.AudioOriginalFileReceiveSupport.WaveAndFlac;
+            _flacFileReceiverEnabled = fileSupport is Audio.AudioOriginalFileReceiveSupport.WaveAndFlac
+                or Audio.AudioOriginalFileReceiveSupport.WaveFlacAndAlac;
+            _alacFileReceiverEnabled = fileSupport is Audio.AudioOriginalFileReceiveSupport.WaveAndAlac
+                or Audio.AudioOriginalFileReceiveSupport.WaveFlacAndAlac;
         }
         // A retired session has no peer to notify; disabling is still immediate.
         if (!IsReady && !capture && !originalFile) return;
@@ -314,11 +319,12 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         bool files = _originalFileReceiverEnabled && (!IsUsb || SupportsUsbAudioReturn);
         return (_localIdentity.Capabilities ?? [])
             .Where(value => value is not (CaptureReceiveCapability or Audio.AudioStreamingWire.SystemPcmReceiveCapability
-                or OriginalFileReceiveCapability or FlacFileReceiveCapability or UsbFileReceiveCapability
+                or OriginalFileReceiveCapability or FlacFileReceiveCapability or AlacFileReceiveCapability or UsbFileReceiveCapability
                 or Audio.AudioStreamingWire.FileOutputProgressReportCapability or Audio.AudioStreamingWire.FileOutputProgressReceiveCapability))
             .Concat(_captureReceiverEnabled ? [CaptureReceiveCapability, Audio.AudioStreamingWire.SystemPcmReceiveCapability] : Array.Empty<string>())
             .Concat(files ? [OriginalFileReceiveCapability] : Array.Empty<string>())
             .Concat(files && _fileProgressReporter ? [Audio.AudioStreamingWire.FileOutputProgressReportCapability] : Array.Empty<string>())
+            .Concat(files && _alacFileReceiverEnabled ? [AlacFileReceiveCapability] : Array.Empty<string>())
             .Concat(files && _flacFileReceiverEnabled ? [FlacFileReceiveCapability] : Array.Empty<string>())
             // iOS admits a USB return only with receiver approval as well
             // as the dedicated return role. No general service is published.
@@ -626,6 +632,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                             {
                                 _originalFileReceiverEnabled = false;
                                 _flacFileReceiverEnabled = false;
+                                _alacFileReceiverEnabled = false;
+                                _fileProgressReporter = false;
                                 _audio.WithdrawUsbFileReturn();
                             }
                             if (GeneralFilePort(identity) is not null) _initialFileOffer.TrySetResult();

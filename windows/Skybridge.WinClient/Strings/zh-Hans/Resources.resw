@@ -2258,4 +2258,6 @@
   <data name="DesktopLabelwttrinapproxAQIest" xml:space="preserve"><value>wttr.in（大致位置）+ AQI（估算）</value></data>
   <data name="DesktopLabelWeatheriscurrentlyunavailable" xml:space="preserve"><value>天气暂不可用。</value></data>
   <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>天气暂不可用，请检查网络后重试。</value></data>
+  <data name="AudioReceiveUnsupportedSource" xml:space="preserve"><value>接收端暂时无法解码此音源，请更换受支持的音源。</value></data>
+  <data name="AudioReceiveSourceFailed" xml:space="preserve"><value>音源准备或读取失败，播放已停止。请重新选择音源后重试。</value></data>
 </root>

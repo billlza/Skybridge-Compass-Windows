@@ -4,7 +4,7 @@ using Skybridge.WinClient.Services.FileTransfer;
 
 namespace Skybridge.WinClient.Services.Audio;
 
-internal enum AudioOriginalFileReceiveSupport { Unavailable, Wave, WaveAndFlac }
+internal enum AudioOriginalFileReceiveSupport { Unavailable, Wave, WaveAndFlac, WaveAndAlac, WaveFlacAndAlac }
 
 /// <summary>One approved playback offer owns its actual classic producer and file.
 /// The shared audio host serializes playback; this registry never grants ordinary
@@ -24,7 +24,11 @@ internal sealed class AudioOriginalFileReceiveRegistry
         var directory = ClassicFileTransferReceiver.ValidateReceiveDirectory(privateDirectory);
         lock (_gate)
         {
-            if (_binding is not null || _current is not null) throw new InvalidOperationException("An original-file listener or artifact is still owned.");
+            // A USB ticket has no LAN listener. A new listener may come and go
+            // during playback without acquiring that ticket or cancelling it.
+            // Register still admits only one active file across both routes.
+            if (_binding is not null || _current is { IsUsb: false })
+                throw new InvalidOperationException("A network listener or its original file is still owned.");
             _binding = new(listener, checked((ushort)endpoint.Port), directory);
         }
     }
@@ -44,9 +48,18 @@ internal sealed class AudioOriginalFileReceiveRegistry
             Directory.CreateDirectory(_usbDirectory!);
             ClassicFileTransferReceiver.ValidateReceiveDirectory(_usbDirectory!);
         }
-        if (!AudioFlacNative.IsPackaged) return AudioOriginalFileReceiveSupport.Wave;
-        AudioFlacNative.RequireCompatible();
-        return AudioOriginalFileReceiveSupport.WaveAndFlac;
+        bool flac = AudioFlacNative.IsPackaged, alac = AudioAlacNative.IsPackaged;
+        // Absence leaves the other formats available. A present but invalid native
+        // component fails explicitly instead of advertising an unqualified decoder.
+        if (flac) AudioFlacNative.RequireCompatible();
+        if (alac) AudioAlacNative.RequireCompatible();
+        return (flac, alac) switch
+        {
+            (true, true) => AudioOriginalFileReceiveSupport.WaveFlacAndAlac,
+            (true, false) => AudioOriginalFileReceiveSupport.WaveAndFlac,
+            (false, true) => AudioOriginalFileReceiveSupport.WaveAndAlac,
+            _ => AudioOriginalFileReceiveSupport.Wave
+        };
     }
     internal void Unbind(LanProductControlListener listener)
     {

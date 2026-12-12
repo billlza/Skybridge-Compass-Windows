@@ -567,7 +567,8 @@ internal static class AudioCaptureReceiveSessionTests
         private long _ticks;
         private int _authorizationReads;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        internal Action? TimestampRead;
+        public override long GetTimestamp() { TimestampRead?.Invoke(); return Interlocked.Read(ref _ticks); }
         internal int AuthorizationReads => Volatile.Read(ref _authorizationReads);
         internal void Advance(TimeSpan elapsed) => Interlocked.Add(ref _ticks, elapsed.Ticks);
         internal AudioAuthorizationTime AuthorizationNow()
@@ -602,6 +603,8 @@ internal static class AudioCaptureReceiveSessionTests
         internal readonly TaskCompletionSource PrepareEntered = Signal(), ProgressEntered = Signal(), DisposeEntered = Signal();
         internal readonly List<byte[]> Submissions = [];
         internal volatile bool AllowRetirement, BlockPrepare, BlockProgress, BlockDispose;
+        internal volatile bool BlockRenderingProgress;
+        internal readonly TaskCompletionSource RenderingProgressEntered = Signal();
         internal int StartCalls, WaitCalls, DisposeCalls, SupportResult;
         internal Exception? PrepareFailure, DisposeFailure;
         internal Action? PrepareAction;
@@ -639,7 +642,9 @@ internal static class AudioCaptureReceiveSessionTests
         public void Start() { owner.Touch(); StartCalls++; Require(!_running && _queued > 0, "Native start was repeated or empty."); _running = true; }
         public void WaitForProgress(TimeSpan delay, CancellationToken cancellationToken)
         {
-            owner.Touch(); WaitCalls++; ProgressEntered.TrySetResult(); if (BlockProgress) ProgressRelease.Wait();
+            owner.Touch(); WaitCalls++; ProgressEntered.TrySetResult();
+            if (_running) RenderingProgressEntered.TrySetResult();
+            if (BlockProgress || (BlockRenderingProgress && _running)) ProgressRelease.Wait();
             cancellationToken.ThrowIfCancellationRequested();
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             Thread.Sleep(1); cancellationToken.ThrowIfCancellationRequested();

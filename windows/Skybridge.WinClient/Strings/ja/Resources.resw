@@ -2258,4 +2258,6 @@
   <data name="DesktopLabelwttrinapproxAQIest" xml:space="preserve"><value>wttr.in（概算の位置）+ AQI（推定）</value></data>
   <data name="DesktopLabelWeatheriscurrentlyunavailable" xml:space="preserve"><value>天気を取得できません。</value></data>
   <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>天気を取得できません。ネットワークを確認して再試行してください。</value></data>
+  <data name="AudioReceiveUnsupportedSource" xml:space="preserve"><value>受信側でこの音源をデコードできません。対応する音源を選んでください。</value></data>
+  <data name="AudioReceiveSourceFailed" xml:space="preserve"><value>音源を準備または読み取れなかったため、再生を停止しました。音源を選び直して再試行してください。</value></data>
 </root>

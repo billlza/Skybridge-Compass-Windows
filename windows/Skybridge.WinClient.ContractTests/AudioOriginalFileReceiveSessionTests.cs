@@ -51,10 +51,11 @@ internal static class AudioOriginalFileReceiveSessionTests
         internal AudioCaptureReceiveSessionTests.Fixture Main = null!;
         internal readonly LanProductControlListener Listener;
         internal IPEndPoint Endpoint => (IPEndPoint)Listener.RequireLiveListener().LocalEndpoint;
+        internal string FileName = "music.wav";
         internal byte[] Bytes = Wave(Pcm(17));
         internal byte[] Key = [];
         internal ClassicFileMetadata Metadata => ClassicFileTransferWire.Authenticate(new ClassicFileMetadata(
-            TransferId.ToString("D"), "music.wav", Bytes.Length, Convert.ToHexStringLower(SHA256.HashData(Bytes)),
+            TransferId.ToString("D"), FileName, Bytes.Length, Convert.ToHexStringLower(SHA256.HashData(Bytes)),
             65536, 2, SenderDeviceId: Main.Lan.Session.PeerDeviceId), Key);
         private Fixture()
         {
@@ -100,6 +101,8 @@ internal static class AudioOriginalFileReceiveSessionTests
                 var message = LanProductControlMessages.Payload<LanProductIdentity>(await Main.Lan.Read());
                 Require(message.FileTransferPort is null && message.Capabilities is { } caps &&
                     caps.Contains(AudioStreamingWire.FileOutputProgressReportCapability) &&
+                    caps.Contains(LanProductControlSession.AlacFileReceiveCapability) == AudioAlacNative.IsPackaged &&
+                    caps.Contains(LanProductControlSession.FlacFileReceiveCapability) == AudioFlacNative.IsPackaged &&
                     caps.Contains("audio_file_usb_return_receive_v1") && caps.Contains("audio_file_receive_v1") &&
                     caps.Count(c => c == "classic_approval_v1") == 1 && !caps.Contains("file_transfer") &&
                     !caps.Contains("classic_resume"), "Incorrect USB session-only advertisement.");
@@ -154,31 +157,35 @@ internal static class AudioOriginalFileReceiveSessionTests
             ClassicFileTransferWire.Verify(receipt, metadata, Key);
             Require(receipt.Success && receipt.ReceivedBytes == Bytes.Length, "Transfer receipt did not bind exact source bytes.");
         }
-        internal async Task Ready()
+        internal async Task Ready(AudioStreamingPcmFormat? expected = null)
         {
-            Require((await Main.Read()).Body is AudioStreamingBody.OutputReady output && output.Format == Format,
+            Require((await Main.Read()).Body is AudioStreamingBody.OutputReady output && output.Format == (expected ?? Format),
                 "OutputReady did not preserve the source declaration.");
         }
-        internal async Task CompletePlayback(bool expectProgress = false)
+        internal async Task CompletePlayback(bool expectProgress = false, AudioStreamingPcmFormat? format = null, byte[]? pcm = null)
         {
+            format ??= Format;
+            pcm ??= Bytes[68..];
+            Require(pcm.LongLength % format.BytesPerFrame == 0, "Partial expected PCM frame.");
+            long total = pcm.LongLength / format.BytesPerFrame;
             long previous = 0;
             var message = await Main.Read();
             while (message.Body is AudioStreamingBody.FileOutputProgress step)
             {
                 Require(expectProgress && message.StreamId == Main.StreamId && step.SourceFrames > previous &&
-                    step.SourceFrames <= (Bytes.Length - 68) / 8, "File progress was unnegotiated, unbound, regressed or exceeded source extent.");
+                    step.SourceFrames <= total, "File progress was unnegotiated, unbound, regressed or exceeded source extent.");
                 previous = step.SourceFrames;
                 message = await Main.Read();
             }
             Require((previous > 0) == expectProgress, "Peer role did not govern native progress delivery.");
             Require(message.Body is AudioStreamingBody.PlaybackComplete p &&
-                p.SourceFrames == (Bytes.Length - 68) / 8 && p.TrailingPaddingFrames == 0,
+                p.SourceFrames == total && p.TrailingPaddingFrames == 0,
                 "File mode emitted capture controls or incorrect playback completion.");
             var result = await Main.Run!.WaitAsync(Main.Lan.Token);
-            Require(result is AudioPlaybackReceiveReceipt.OriginalFile receipt && receipt.Format == Format &&
+            Require(result is AudioPlaybackReceiveReceipt.OriginalFile receipt && receipt.Format == format &&
                 receipt.FileBytes == Bytes.Length && receipt.FileSha256Hex == Metadata.FileHash &&
-                receipt.Output.SourceFrames == (ulong)(Bytes.Length - 68) / 8, "File/native receipt was substituted.");
-            Require(Main.Native.Submissions.SelectMany(b => b).SequenceEqual(Bytes.Skip(68)), "The output changed source PCM bytes.");
+                receipt.Output.SourceFrames == (ulong)total, "File/native receipt was substituted.");
+            Require(Main.Native.Submissions.SelectMany(b => b).SequenceEqual(pcm), "The output changed source PCM bytes.");
             Released(); Main.NativeReleased(); await Main.Lan.Barrier();
         }
         internal void Released() => Require(Main.Receiver.FileReleaseConfirmed && Directory.GetFiles(Root).Length == 0,
@@ -223,12 +230,39 @@ internal static class AudioOriginalFileReceiveSessionTests
     private static async Task UsbProgress() => await UsbRoundTrip(false, progress: true);
     private static async Task UsbReturn() => await UsbRoundTrip(false);
     private static async Task UsbGrantIsolation() => await UsbRoundTrip(true);
-    private static async Task UsbRoundTrip(bool network, bool progress = false)
+    internal static Task CompleteAlac(string name) => UsbRoundTrip(network: false, alac: name);
+    internal static async Task AlacCapability()
+    {
+        using var link = new ReturnLink();
+        await using var f = await Fixture.Create(link, withListener: false);
+        var session = f.Main.Lan.Session;
+        var support = f.Registry.ReceiveSupportFor(session);
+        Require(support == AudioOriginalFileReceiveSupport.WaveFlacAndAlac, "Missing qualified codecs on the approved Apple session.");
+        await f.Offer();
+        await f.Main.Lan.Send(LanControlMessageKind.Identity, LanProductControlSessionTests.Fixture.FileSender("classic_approval_v1"));
+        Require((await f.Main.Failure()).Reason == AudioStreamingStopReason.SessionReplaced &&
+            f.Registry.ReceiveSupportFor(session) == AudioOriginalFileReceiveSupport.Unavailable &&
+            !session.UsbAudioReturnReady, "Stale USB capabilities survived role withdrawal.");
+        await Throws<InvalidOperationException>(() => session.SetAudioReceiverCapabilitiesAsync(true, support, f.Main.Lan.Token));
+        Require(link.Opened == 0 && f.Main.Device.OwnerThread == 0, "Capability publication opened output or a file connection.");
+        f.Released(); await f.Main.Lan.Barrier();
+    }
+    private static async Task UsbRoundTrip(bool network, bool progress = false, string? alac = null)
     {
         using var link = new ReturnLink();
         await using var f = await Fixture.Create(link, withListener: network);
         f.Main.Native.AllowRetirement = true;
-        f.Bytes = Wave(Pcm(25001));
+        var format = Format;
+        byte[]? pcm = null;
+        if (alac is null) f.Bytes = Wave(Pcm(25001));
+        else
+        {
+            f.Bytes = AudioAlacDecoderTests.Bytes(alac);
+            f.FileName = "source.m4a";
+            format = (await AudioAlacDecoderTests.Metadata(f.Bytes)).DecodedFormat;
+            f.Main.Native.ExpectedFormat = format.RequireExactOutputFormat();
+            pcm = AudioAlacDecoderTests.Bytes(alac, ".pcm");
+        }
         await f.Offer(peerProgress: progress);
         Require(link.Opened == 0 && f.Listener.IsListening == network, "Premature return socket or changed LAN listener.");
         if (network)
@@ -239,6 +273,15 @@ internal static class AudioOriginalFileReceiveSessionTests
         }
         await link.Route(f);
         using var peer = await link.Accept(f);
+        if (!network)
+        {
+            // Register and withdraw an independent LAN listener during the approved
+            // cable transfer. It cannot acquire or cancel the private USB ticket.
+            await using var networkListener = new LanProductControlListener((_, _) => Task.CompletedTask, static () => true);
+            networkListener.Start(IPAddress.Loopback, f.Main.Lan.Token);
+            f.Registry.Bind(networkListener, f.Root);
+            f.Registry.Unbind(networkListener);
+        }
         var wire = peer.GetStream();
         string id = f.TransferId.ToString("D").ToUpperInvariant();
         CryptographicOperations.ZeroMemory(f.Key);
@@ -249,8 +292,8 @@ internal static class AudioOriginalFileReceiveSessionTests
             ClassicFileTransferWire.Encode(metadata), f.Main.Lan.Token);
         await f.SendContentAsync(wire, metadata);
         Require(await wire.ReadAsync(new byte[1], f.Main.Lan.Token) == 0 && link.Opened == 1, "Return stream did not close exactly once.");
-        await f.Ready();
-        await f.CompletePlayback(progress);
+        await f.Ready(format);
+        await f.CompletePlayback(progress, format, pcm);
     }
     private static async Task UsbRole()
     {

@@ -120,6 +120,26 @@ jobs:
           cargo test --locked --manifest-path vendor/nasm-rs/Cargo.toml --all-features
           if ($LASTEXITCODE -ne 0) { throw 'Codec helper contracts failed' }
 
+      - name: Set up the strict audio decoder build
+        id: audio-msys
+        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
+        with:
+          msystem: MSYS
+          path-type: inherit
+          install: make diffutils patch gnupg
+      - name: Verify the locked ALAC build and arithmetic
+        shell: pwsh
+        env:
+          MSYS_ROOT: ${{ steps.audio-msys.outputs.msys2-location }}
+        run: |
+          "SKYBRIDGE_MSYS2_ROOT=$env:MSYS_ROOT" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          python -B Scripts/test-windows-alac-build.py
+          if ($LASTEXITCODE -ne 0) { throw 'The ALAC source and package boundary checks failed' }
+          $build = Join-Path $pwd 'artifacts/native-alac/x64'
+          .\Scripts\build-windows-alac.ps1 -Architecture x64 -WorkDirectory $build -MsysRoot $env:MSYS_ROOT
+          ctest --test-dir "$build/bridge" -C Release --verbose --no-tests=error
+          if ($LASTEXITCODE -ne 0) { throw 'The ALAC provider arithmetic checks failed' }
+
       - name: Build native WinUI client
         id: native-client
         shell: pwsh
@@ -130,7 +150,7 @@ jobs:
           dotnet build windows/Skybridge.WinClient/Skybridge.WinClient.csproj --configuration Debug --no-restore /p:TreatWarningsAsErrors=true 2>&1 | Tee-Object artifacts/native-client-build.log
           if ($LASTEXITCODE -ne 0) { throw "Native WinUI build failed: $LASTEXITCODE" }
           $output = 'windows/Skybridge.WinClient/bin/Debug/net10.0-windows10.0.22621.0/win-x64'
-          $files = @('Skybridge.WinClient.exe', 'Skybridge.WinClient.dll', 'Skybridge.WinClient.pri', 'skybridge_core.dll', 'skybridge_flac.dll', 'skybridge_desktop_usb.dll', 'skybridge_desktop_remote.dll')
+          $files = @('Skybridge.WinClient.exe', 'Skybridge.WinClient.dll', 'Skybridge.WinClient.pri', 'skybridge_core.dll', 'skybridge_flac.dll', 'skybridge_alac.dll', 'skybridge_desktop_usb.dll', 'skybridge_desktop_remote.dll')
           $hashes = @($files | ForEach-Object {
             $path = Join-Path $output $_
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing native product output: $path" }
@@ -190,6 +210,7 @@ jobs:
             artifacts/*.log
             artifacts/*.json
             artifacts/*.vcxproj
+            artifacts/native-alac/x64/logs/*.log
           if-no-files-found: error
           retention-days: 14
 
@@ -203,6 +224,25 @@ jobs:
       - uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
+      - name: Set up the strict audio decoder build
+        id: audio-msys
+        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
+        with:
+          msystem: MSYS
+          path-type: inherit
+          install: make diffutils patch gnupg
+      - name: Verify the locked ALAC build and arithmetic
+        shell: pwsh
+        env:
+          MSYS_ROOT: ${{ steps.audio-msys.outputs.msys2-location }}
+        run: |
+          "SKYBRIDGE_MSYS2_ROOT=$env:MSYS_ROOT" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          python -B Scripts/test-windows-alac-build.py
+          if ($LASTEXITCODE -ne 0) { throw 'The ALAC source and package boundary checks failed' }
+          $build = Join-Path $pwd 'artifacts/native-alac/x64'
+          .\Scripts\build-windows-alac.ps1 -Architecture x64 -WorkDirectory $build -MsysRoot $env:MSYS_ROOT
+          ctest --test-dir "$build/bridge" -C Release --verbose --no-tests=error
+          if ($LASTEXITCODE -ne 0) { throw 'The ALAC provider arithmetic checks failed' }
       - name: Assemble and verify Release client
         shell: pwsh
         run: |
@@ -225,6 +265,17 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $contractAssembly -PathType Leaf)) {
             throw 'Could not resolve the built Release contract runner'
           }
+          $decoderPackage = 'artifacts/native-alac/x64/package'
+          foreach ($asset in @('skybridge_alac.dll', 'Licenses/ALAC-COPYING.LGPLv2.1', 'Licenses/ALAC-LICENSE.md',
+                               'Licenses/ALAC-LICENSE.SkyBridge', 'Licenses/ALAC-source-lock.json',
+                               'Licenses/ALAC-provider-source-lock.json', 'Licenses/ALAC-sources.zip')) {
+            $expected = (Get-FileHash -LiteralPath (Join-Path $decoderPackage $asset)).Hash
+            foreach ($tree in @($bundle, (Split-Path -Parent $contractAssembly))) {
+              if ((Get-FileHash -LiteralPath (Join-Path $tree $asset)).Hash -ne $expected) {
+                throw "Release ALAC package differs from its verified native build: $asset"
+              }
+            }
+          }
           foreach ($lib in @('skybridge_desktop_usb.dll', 'skybridge_desktop_remote.dll')) {
             $file = Join-Path $bundle $lib
             if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing Release adapter: $lib" }
@@ -240,6 +291,10 @@ jobs:
             throw 'The contracts must exercise the native library from the application'
           }
           Write-Output "Packaged native core SHA256: $coreHash"
+          dotnet $contractAssembly --audio-alac-product
+          if ($LASTEXITCODE -ne 0) { throw 'Release ALAC decoding and original-file receipts failed' }
+          dotnet $contractAssembly --audio-flac-product
+          if ($LASTEXITCODE -ne 0) { throw 'Release FLAC decoding and original-file receipts failed' }
           dotnet $contractAssembly --native-qperiapt
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Q-Periapt runtime validation failed' }
           # Establish whether the host provider can scan an ordinary file independently of the client.
@@ -285,6 +340,14 @@ jobs:
             if (!$client.HasExited) { $client.Kill(); $client.WaitForExit() }
             $client.Dispose()
           }
+      - name: Retain the native ALAC build log after a failed Windows build
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows-alac-diagnostics-${{ github.sha }}
+          path: artifacts/native-alac/x64/logs/*.log
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v7.0.2
         if: github.event_name == 'workflow_dispatch' && inputs.assemble_release_client
         with:
@@ -314,6 +377,13 @@ jobs:
         run: |
           $client = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.exe'
           .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/monitor" -MonitorReport 'artifacts/desktop-layout/monitor-overhead.json'
+      - name: Exercise the shipped runtime over 300 navigation round trips and a matched idle control
+        shell: pwsh
+        run: |
+          $client = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.exe'
+          $navigation = 'artifacts/desktop-layout/active-navigation.json'
+          .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/navigation" -NavigationReport $navigation
+          .\Scripts\desktop-layout\capture.ps1 -ClientPath $client -Directory "$env:RUNNER_TEMP/desktop-layout/idle" -NavigationReport 'artifacts/desktop-layout/idle-navigation.json' -IdleReference $navigation
       - name: Compare animated offline wallpapers to native Mac frames and reject frozen playback
         shell: pwsh
         run: |

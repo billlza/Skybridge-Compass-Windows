@@ -2,6 +2,8 @@ param(
     [Parameter(Mandatory)][string]$ClientPath,
     [Parameter(Mandatory)][string]$Directory,
     [string]$MonitorReport,
+    [string]$NavigationReport,
+    [string]$IdleReference,
     [switch]$HistoryCounterexample
 )
 $ErrorActionPreference = 'Stop'
@@ -486,6 +488,11 @@ try {
     }
     $captureSettings=@{SchemaVersion=1;BackgroundTheme='custom';CustomBackgroundPath=$wallpaper;AppearanceMode='dark';EnableRealTimeWeather=$false;Language='zh-Hans'}
     if ($MonitorReport) { $captureSettings.EnableAutoRefresh=$false; $captureSettings.SystemMonitorRefreshInterval=1.0; $captureSettings.AutoScanOnStartup=$true; $captureSettings.ScanInterval=30 }
+    if ($NavigationReport) {
+        $captureSettings.EnableAutoRefresh=$false
+        $captureSettings.AutoScanOnStartup=$false
+        $captureSettings.CloseToTray=$false
+    }
     $captureSettings | ConvertTo-Json | Set-Content $settings
     $initialForeground = [DesktopCaptureWindow]::Owner([DesktopCaptureWindow]::GetForegroundWindow())
     Assert-True ($initialForeground -ne 'PickerHost/Shell_SystemDialog') 'A system picker predated this capture.'
@@ -527,6 +534,15 @@ try {
 
     Activate-TestWindow -Window $window
     [void](New-Item -ItemType Directory -Force $Directory)
+    if ($NavigationReport) {
+        Restore-TestWindow -Window $window
+        Set-TestWindowLogicalSize -Window $window -Width 1280 -Height 772
+        & (Join-Path $PSScriptRoot 'navigation.ps1') -Window $window -Client $proc -Report $NavigationReport -IdleReference $IdleReference
+        if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(12000) -or $proc.ExitCode -ne 0) {
+            throw 'The navigation client did not exit cleanly.'
+        }
+        return
+    }
     if ($MonitorReport) {
         Restore-TestWindow -Window $window
         Set-TestWindowLogicalSize -Window $window -Width 1280 -Height 772

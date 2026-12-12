@@ -2302,4 +2302,6 @@
   <data name="DesktopLabelwttrinapproxAQIest" xml:space="preserve"><value>wttr.in (approx) + AQI (est.)</value></data>
   <data name="DesktopLabelWeatheriscurrentlyunavailable" xml:space="preserve"><value>Weather is currently unavailable.</value></data>
   <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>Weather is currently unavailable. Check your network connection and retry.</value></data>
+  <data name="AudioReceiveUnsupportedSource" xml:space="preserve"><value>This receiver cannot decode this audio source. Select a supported source.</value></data>
+  <data name="AudioReceiveSourceFailed" xml:space="preserve"><value>The audio source could not be prepared or read. Playback stopped. Select the source again and retry.</value></data>
 </root>

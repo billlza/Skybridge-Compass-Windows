@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "version": "9.0.2",
+  "archive": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
+  "archiveSha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+  "signature": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz.asc",
+  "signatureSha256": "d617fd94ea354dadd2a8bb16243d37c44e1e9729b06b6ad58fe30bfb0fa943f2",
+  "signingKey": "https://ffmpeg.org/ffmpeg-devel.asc",
+  "signingKeySha256": "397b3becedcd5a98769967ff1ff8501ddc89f8368b8f766e4701377d7dbaabe5",
+  "signingKeyFingerprint": "FCF986EA15E6E293A5644F10B4322F04D67658D8",
+  "providerContract": 1,
+  "patch": {
+    "path": "ffmpeg-strict-errors.patch",
+    "sha256": "fa89155298ed603af68e176f1ddc904a7c41d39f5fa7d8cac75c9b0ec80c4c68",
+    "files": [
+      {
+        "path": "libavcodec/alac.c",
+        "originalSha256": "76fda3b1079c6a1bbea717e36e060ca8444a855f007acfd8523bcc30ce758333",
+        "patchedSha256": "296d012f67f4532b31f62e89d2375b8c1ba2e088afe0ca5ddc1da0b4e0a5e7e0"
+      },
+      {
+        "path": "libavcodec/avcodec.h",
+        "originalSha256": "324452903f0d3b4bb4078652ca32c9ca29d7b3db5e005e1af04487409bd3090d",
+        "patchedSha256": "293044a2a87a59368cf760825b8b2a43e0e592464845031556b9bc884167de33"
+      }
+    ],
+    "applePatchSha256": "1559e2f5cbe5c64c67c8804c74c17b384aec54784a250666a1e903d61e2f9abc"
+  },
+  "licenses": {
+    "COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+    "LICENSE.md": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af"
+  },
+  "scope": "ALAC packet decoding only; no container, protocol, resampler, capture or output runtime. SDK and product/playback qualification are separate.",
+  "buildPatch": {
+    "path": "ffmpeg-build-probes.patch",
+    "sha256": "d6a817c3ffc76e8c8dc5b291057532f8c774196eefd64f96ae4cb2439509600d",
+    "files": [
+      {
+        "path": "configure",
+        "originalSha256": "5b281b249ad5ad859030b4da0a24ec105b5abff7b3d87a65b302df8bf5fd9833",
+        "patchedSha256": "684f4a2858325bcb16da8ceb6cf9f1cf84097f79bfb035978cf6bc568ba4987a"
+      },
+      {
+        "path": "ffbuild/common.mak",
+        "originalSha256": "d034717744c175698b077c831abc2b6a5aff1c7baef5e30b19a30343289c1cc3",
+        "patchedSha256": "1e7735fed4a29f571bb7c15d49378e8e812b3e2e1a910e4b93a2f1c60a36ea52"
+      }
+    ],
+    "applePatchSha256": "1a163405f04af48abef8d4a565618dd7b9c73494376a2ec995c6cf404a0540ab"
+  },
+  "gitSource": {
+    "name": "ffmpeg-alac",
+    "version": "9.0.2",
+    "ref": "n9.0.2",
+    "commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+    "repository": "https://github.com/FFmpeg/FFmpeg.git",
+    "git_tree": "f314f188666de54687c464fc975e5ee43fae26e1",
+    "source_archive_sha256": "d250dbe3301b5645d45adadc19a10d5c57a046f22ea731c7e2bc68d43aa6cdee"
+  },
+  "windowsBuildPatch": {
+    "path": "ffmpeg-windows-portability.patch",
+    "sha256": "e8bdc93b088653c7688c8d4d79ee47215d7b4eb44923707f4b9386b313c36954",
+    "files": [
+      {
+        "path": "configure",
+        "originalSha256": "684f4a2858325bcb16da8ceb6cf9f1cf84097f79bfb035978cf6bc568ba4987a",
+        "patchedSha256": "51546461fd94594e0ecb33dde534401515e8418306c7b012e5c63cf9ab5f0309"
+      },
+      {
+        "path": "libavcodec/vlc.c",
+        "originalSha256": "8b44e56d86e0a781aac29aff5fe54e8aec82e923477358e439d619698806f82c",
+        "patchedSha256": "4b9210ed5e0708ad532e0c021df1ce5773fdd2a8458558dc91e689bf3a28c089"
+      },
+      {
+        "path": "libavutil/log.c",
+        "originalSha256": "0b0c949a1124bbfc0af710b7c6c63b7f767d5bd38857e41dd75c6b9c5199cfa5",
+        "patchedSha256": "dd9adfad9fd6d44cef7b2a7bab2f161f42bd68920473af5e4348d75bfd550bbf"
+      },
+      {
+        "path": "libavutil/ripemd.c",
+        "originalSha256": "a523761001f4d45da1f13a573753d438a0c95cdf6ae0ed57e3a61c3384bbd50d",
+        "patchedSha256": "a3e707318d2d6bed40cb88903226c06846816b5f04a0c6de51ab9ac417b19536"
+      },
+      {
+        "path": "libavutil/common.h",
+        "originalSha256": "08f14cf0ea3fede141d3790b30df2ed6edfc5dd81eb3c8181c3a33c314c46bbb",
+        "patchedSha256": "b947a8f3f0e7c66fa98ce7281646c9c8ebc5a061cce94c40e4fafa5a920679cb"
+      }
+    ]
+  }
+}

@@ -1,0 +1,81 @@
+--- a/configure
++++ b/configure
+@@ -1492 +1492 @@
+-            echo "long check_$func(void) { return (long) $func; }"
++            echo "intptr_t check_$func(void) { return (intptr_t) $func; }"
+@@ -1497 +1497 @@
+-            echo " ret |= ((intptr_t)check_$func) & 0xFFFF;"
++            echo " ret |= (int)(((intptr_t)check_$func) & 0xFFFF);"
+--- a/libavcodec/vlc.c
++++ b/libavcodec/vlc.c
+@@ -75 +75 @@
+-        memset(vlc->table + vlc->table_allocated - (1 << vlc->bits), 0, sizeof(*vlc->table) << vlc->bits);
++        memset(vlc->table + vlc->table_allocated - ((size_t)1 << vlc->bits), 0, sizeof(*vlc->table) << vlc->bits);
+@@ -340 +340 @@
+-        code += 1U << (32 - len);
++        code += 1ULL << (32 - len);
+@@ -555 +555 @@
+-        code += 1U << (32 - len);
++        code += 1ULL << (32 - len);
+--- a/libavutil/log.c
++++ b/libavutil/log.c
+@@ -191,0 +192,2 @@
++    const uint32_t level_color = color[level];
++
+@@ -195,2 +197,2 @@
+-                (color[level] >> 4) & 15,
+-                color[level] & 15,
++                (level_color >> 4) & 15,
++                level_color & 15,
+@@ -201 +203 @@
+-                (color[level] >> 16) & 0xff,
++                (level_color >> 16) & 0xff,
+@@ -207,2 +209,2 @@
+-                (color[level] >> 16) & 0xff,
+-                (color[level] >> 8) & 0xff,
++                (level_color >> 16) & 0xff,
++                (level_color >> 8) & 0xff,
+--- a/libavutil/ripemd.c
++++ b/libavutil/ripemd.c
+@@ -139 +139 @@
+-    uint32_t a, b, c, d, e, f, g, h, t av_unused;
++    uint32_t a, b, c, d, e, f, g, h;
+@@ -152,0 +153 @@
++    uint32_t t;
+@@ -196 +197 @@
+-    uint32_t a, b, c, d, e, f, g, h, t av_unused;
++    uint32_t a, b, c, d, e, f, g, h;
+@@ -207,0 +209 @@
++    uint32_t t;
+@@ -321 +323 @@
+-    uint32_t a, b, c, d, e, f, g, h, i, j, t av_unused;
++    uint32_t a, b, c, d, e, f, g, h, i, j;
+@@ -335,0 +338 @@
++    uint32_t t;
+@@ -393 +396 @@
+-    uint32_t a, b, c, d, e, f, g, h, i, j, t av_unused;
++    uint32_t a, b, c, d, e, f, g, h, i, j;
+@@ -404,0 +408 @@
++    uint32_t t;
+--- a/libavutil/common.h
++++ b/libavutil/common.h
+@@ -212,2 +212,2 @@
+-    if (a&(~0xFF)) return (~a)>>31;
+-    else           return a;
++    if (a&(~0xFF)) return (uint8_t)((~a)>>31);
++    else           return (uint8_t)a;
+@@ -223,2 +223,2 @@
+-    if ((a+0x80U) & ~0xFF) return (a>>31) ^ 0x7F;
+-    else                  return a;
++    if ((a+0x80U) & ~0xFF) return (int8_t)((a>>31) ^ 0x7F);
++    else                  return (int8_t)a;
+@@ -234,2 +234,2 @@
+-    if (a&(~0xFFFF)) return (~a)>>31;
+-    else             return a;
++    if (a&(~0xFFFF)) return (uint16_t)((~a)>>31);
++    else             return (uint16_t)a;
+@@ -245,2 +245,2 @@
+-    if ((a+0x8000U) & ~0xFFFF) return (a>>31) ^ 0x7FFF;
+-    else                      return a;
++    if ((a+0x8000U) & ~0xFFFF) return (int16_t)((a>>31) ^ 0x7FFF);
++    else                      return (int16_t)a;
