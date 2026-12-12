@@ -139,7 +139,7 @@ internal static class LanProductControlResponder
             {
                 session = new(transport, handshake.Keys, candidate.Peer, localIdentity, controlEndpoint: null,
                     remoteAddress, cancellationToken, handshake.LocalProtocolIdentity, handshake.PeerProtocolIdentity,
-                    handshake.ExportInitiatorExtensions());
+                    handshake.ExportInitiatorExtensions(), negotiatedSuite: handshake.SuiteWireId);
                 transport = null;
             }
             await session.CompleteAdmissionAsync(cancellationToken).ConfigureAwait(false);

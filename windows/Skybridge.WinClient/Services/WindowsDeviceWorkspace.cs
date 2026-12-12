@@ -387,12 +387,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             requireCurrent?.Invoke(); cancellationToken.ThrowIfCancellationRequested();
             var deviceId = RemoteControlHandshakeBinding.CanonicalDeviceId(candidate.Peer.DeviceId);
-            foreach (var stale in _controlSessions.Where(entry => !entry.Value.IsReady).ToArray())
-            {
-                if (_audioReceiveHost is { } audio) await audio.DetachAsync(stale.Value).ConfigureAwait(false);
-                await stale.Value.DisposeAsync().ConfigureAwait(false);
-                lock (_stateGate) _controlSessions.Remove(stale.Key);
-            }
+            await RetireInactiveSessionsAsync().ConfigureAwait(false);
             if (_controlSessions.TryGetValue(deviceId, out var existing))
             {
                 // Reuse only if the currently selected identity and both routes still
@@ -424,6 +419,82 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             // explicit disconnect must drain any actual consumer before removal.
             if (compareFilePeer == null && _audioReceiveHost is { } receiver) await receiver.AttachAsync(session, cancellationToken).ConfigureAwait(false);
             return session;
+        }
+        finally { _controlOperations.Release(); }
+    }
+
+    private async Task RetireInactiveSessionsAsync()
+    {
+        foreach (var stale in _controlSessions.Where(entry => !entry.Value.IsReady).ToArray())
+        {
+            if (_audioReceiveHost is { } audio) await audio.DetachAsync(stale.Value).ConfigureAwait(false);
+            await stale.Value.DisposeAsync().ConfigureAwait(false);
+            lock (_stateGate) _controlSessions.Remove(stale.Key);
+        }
+    }
+
+    internal async Task<LanProductControlSession> ConnectUsbAsync(UsbCableSelection attachment,
+        RemoteControlIdentityStore.RememberedPeer selected, RemoteControlViewerAccount account, Action requireCurrent, CancellationToken token)
+    {
+        await _controlOperations.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            requireCurrent();
+            var id = RemoteControlHandshakeBinding.CanonicalDeviceId(selected.Id);
+            await RetireInactiveSessionsAsync().ConfigureAwait(false);
+            if (_controlSessions.ContainsKey(id))
+                throw new InvalidOperationException("Disconnect this device's existing connection before switching to USB.");
+            if (_controlSessions.Count >= 8) throw new InvalidOperationException("Eight device sessions are already open.");
+            var identity = await GetConnectionIdentityAsync(token).ConfigureAwait(false);
+            identity.RequirePairedCablePeer(id, selected.Fingerprint);
+            requireCurrent();
+            var cable = await NativeUsbCable.AttachAsync(attachment, id, selected.Fingerprint, token).ConfigureAwait(false);
+            LanProductControlSession? session = null;
+            try
+            {
+                var peer = await identity.PrepareUsbPeerAsync(id, selected.Fingerprint, cable, requireCurrent, token).ConfigureAwait(false);
+                var local = identity.PublicMaterial;
+                var accountDevice = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId, local.DeviceId, local.DeviceName);
+                accountDevice.Validate();
+                session = await LanProductControlSession.ConnectUsbAsync(cable, identity, peer, accountDevice, requireCurrent, token).ConfigureAwait(false);
+                lock (_stateGate)
+                {
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    token.ThrowIfCancellationRequested();
+                    requireCurrent();
+                    if (!session.IsUsb || session.PeerDeviceId != id || session.PeerHandshakeIdentity.Fingerprint != selected.Fingerprint)
+                        throw new InvalidDataException("The authenticated USB identity changed during connection.");
+                    _controlSessions.Add(id, session);
+                }
+                return session;
+            }
+            catch (Exception failure)
+            {
+                try
+                {
+                    if (session is not null) await session.DisposeAsync().ConfigureAwait(false);
+                    else cable.Dispose();
+                }
+                catch (Exception cleanup) { throw new AggregateException("USB connection and cleanup failed.", failure, cleanup); }
+                throw;
+            }
+        }
+        finally { _controlOperations.Release(); }
+    }
+
+    internal async Task DisconnectUsbAsync(LanProductControlSession session)
+    {
+        if (!session.IsUsb) throw new InvalidOperationException("This is not a USB session.");
+        await _controlOperations.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_stateGate)
+                if (!_controlSessions.TryGetValue(session.PeerDeviceId, out var current) || !ReferenceEquals(current, session)) return;
+            await session.DisposeAsync().ConfigureAwait(false);
+            lock (_stateGate)
+                if (_controlSessions.TryGetValue(session.PeerDeviceId, out var current) && ReferenceEquals(current, session))
+                    _controlSessions.Remove(session.PeerDeviceId);
         }
         finally { _controlOperations.Release(); }
     }

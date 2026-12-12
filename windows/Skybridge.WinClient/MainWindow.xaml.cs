@@ -246,6 +246,7 @@ public sealed partial class MainWindow : Window
             await StopAudioReceptionAsync();
             await StopAccountDevicesAsync();
             await _liveCodes.DisposeAsync();
+            _usbOpening?.Cancel();
             await _fileTransferWorkspace.DisposeAsync();
             await _dialogs.DisposeAsync();
             await RemoteControlHost.DisposeAsync();

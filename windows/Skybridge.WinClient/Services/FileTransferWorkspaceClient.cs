@@ -331,7 +331,7 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     signerFingerprint = live.Recipient.SignerFingerprint;
                     lifetime = connected.Lifetime;
                     canResume = live.Recipient.SupportsResume;
-                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(connected, live.Recipient, id, path, _progress, ct, _selection.SendSettings, attempt);
+                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(connected, live.Recipient, id, path, live.Recipient.IsUsb ? new TransferProgress(p => ReportProgress(p, "USB · PQC")) : _progress, ct, _selection.SendSettings, attempt);
                     break;
                 case FileRecipientSelection.WebRtc online:
                     deviceId = online.Recipient.DeviceId;
@@ -462,6 +462,29 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         epoch.RequireCurrent();
         var session = await _workspace.ConnectControlAsync(peer, account, _listener.Port, _connectionsLifetime.Token,
             _selection.CompareLanDeviceAsync, epoch.RequireCurrent);
+        ObserveConnectedPeer(epoch, session);
+        return session;
+    }
+
+    internal async Task<LanProductControlSession> ConnectUsbAsync(UsbCableSelection attachment,
+        RemoteControlIdentityStore.RememberedPeer peer, Audio.AccountAudioAuthorization epoch, CancellationToken token)
+    {
+        if (!await _outbound.WaitAsync(0, token)) throw new InvalidOperationException(_text("FileTransferLiveBusy"));
+        try
+        {
+            epoch.RequireCurrent();
+            var account = RequireAccount();
+            using var scope = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, _connectionsLifetime.Token, token);
+            scope.CancelAfter(TimeSpan.FromSeconds(130));
+            var session = await _workspace.ConnectUsbAsync(attachment, peer, account, epoch.RequireCurrent, scope.Token);
+            ObserveConnectedPeer(epoch, session);
+            return session;
+        }
+        finally { _outbound.Release(); }
+    }
+
+    private void ObserveConnectedPeer(Audio.AccountAudioAuthorization epoch, LanProductControlSession session)
+    {
         bool added;
         lock (_state) added = _connected.Add(session.SessionId);
         if (added)
@@ -471,7 +494,6 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             _workspace.RecentDevices.Observe(epoch, session.PeerDeviceId, session.PeerHandshakeIdentity.Fingerprint, session.PeerDisplayName, session.Completion);
         }
         SetStatus(_text("FileTransferLiveConnected"));
-        return session;
     }
 
     private async Task ObserveSessionAsync(LanProductControlSession session)

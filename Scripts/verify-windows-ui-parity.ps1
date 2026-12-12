@@ -4100,7 +4100,7 @@ Assert-Contains -Text $featureContract -Needle 'new(FeatureEntryId.UsbManagement
 foreach ($fileTransferSignal in @(
     "FileTransferHeaderActions", "FileTransferActions", "FileTransferWorkspaceActions",
     "BuildSelectFilesActionAsync", "BuildSelectFolderActionAsync", "BuildReadOnlySnapshotAsync",
-    "IFileTransferSelectionClient", "WindowsDeviceWorkspace", "ClassicFileTransferSender.SendToRecipientAsync", "SendAsync(client.GetStream(), prepared, key, progress, operation.Token)", "FileRecipientSelection.WebRtc", "RequireConnectedFileRecipient",
+    "IFileTransferSelectionClient", "WindowsDeviceWorkspace", "ClassicFileTransferSender.SendToRecipientAsync", "session.OpenFileChannelAsync(recipient, connecting.Token)", "SendAsync(channel, prepared, key, progress, operation.Token)", "FileRecipientSelection.WebRtc", "RequireConnectedFileRecipient",
     "ClassicFileTransferListener", "FileTransferFolderArchive.CreateAsync", "CanGenerateShareQr() => false",
     "Skybridge.FileTransfer.Connect", "Skybridge.FileTransfer.Disconnect", "FileTransferWorkspaceActionResult"
 )) {

@@ -306,8 +306,13 @@ public sealed record UsbDeviceItemView(
     // shows nothing — honest, no fabricated chip.
     IReadOnlyList<string> Capabilities,
     string DeviceTypeKey,
-    bool IsMfiCertified)
+    bool IsMfiCertified,
+    string? Instance = null)
 {
+    public bool CanConnectUsb => !string.IsNullOrWhiteSpace(Instance) && (DeviceTypeKey == "android" ||
+        (DeviceTypeKey == "appleMfi" && (Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase) ||
+         Name.Contains("iPad", StringComparison.OrdinalIgnoreCase) || Name.Contains("Mobile Device", StringComparison.OrdinalIgnoreCase) ||
+         (ProductId.StartsWith("0x12", StringComparison.OrdinalIgnoreCase) && ProductId.Length == 6))));
     public bool HasCapabilities => Capabilities.Count > 0;
 
     public static UsbDeviceItemView FromItem(UsbDeviceItem item) =>
@@ -321,7 +326,7 @@ public sealed record UsbDeviceItemView(
             item.ConnectionInterface,
             item.Capabilities,
             item.DeviceTypeKey,
-            item.IsMfiCertified);
+            item.IsMfiCertified, item.Instance);
 }
 
 public sealed record RemoteDesktopSessionItemView(

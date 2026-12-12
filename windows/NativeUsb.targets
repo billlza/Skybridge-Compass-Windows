@@ -1,0 +1,15 @@
+<Project>
+  <!-- The cable adapter owns OS handles separately from the portable crypto core. -->
+  <PropertyGroup Condition="'$(OS)'=='Windows_NT'">
+    <UsbManifest>$(MSBuildThisFileDirectory)..\native\desktop-usb\Cargo.toml</UsbManifest>
+    <UsbTargetDir>$(MSBuildThisFileDirectory)..\native\desktop-usb\target</UsbTargetDir>
+    <UsbNativeDll>$(UsbTargetDir)\$(SkybridgeCoreCargoTargetSegment)$(SkybridgeCoreCargoProfile)\skybridge_desktop_usb.dll</UsbNativeDll>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OS)'=='Windows_NT'">
+    <Content Include="$(UsbNativeDll)" Link="skybridge_desktop_usb.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="BuildDesktopUsb" BeforeTargets="PrepareForBuild" Condition="'$(OS)'=='Windows_NT'">
+    <Exec Command="cargo build --manifest-path &quot;$(UsbManifest)&quot; --locked --features ffi $(SkybridgeCoreCargoProfileArgs) $(SkybridgeCoreCargoTargetArgs)" EnvironmentVariables="CARGO_TARGET_DIR=$(UsbTargetDir)" />
+    <Error Condition="!Exists('$(UsbNativeDll)')" Text="The USB transport is missing from the Windows build." />
+  </Target>
+</Project>

@@ -114,6 +114,7 @@ public sealed partial class MainWindow
     {
         if (args.PropertyName == nameof(ViewModel.IsSignedIn) && !ViewModel.IsSignedIn && !_hostShutdownInProgress)
         {
+            _usbOpening?.Cancel();
             _fileTransferWorkspace.ForgetAccountDraft();
             await DisconnectFileTransferAsync();
         }
@@ -275,7 +276,7 @@ public sealed partial class MainWindow
                 var names = connected.GroupBy(peer => peer.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                     .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
                 var choices = connected.Select(peer => new ConnectedChoice(new FileRecipientSelection.Connected(peer), names.Contains(peer.DisplayName)
-                    ? $"{peer.DisplayName} · LAN · {peer.DeviceId}" : $"{peer.DisplayName} · LAN")).ToList();
+                    ? $"{peer.DisplayName} · {(peer.IsUsb ? "USB" : "LAN")} · {peer.DeviceId}" : $"{peer.DisplayName} · {(peer.IsUsb ? "USB" : "LAN")}")).ToList();
                 if (webRtc is not null) choices.Add(new(new FileRecipientSelection.WebRtc(webRtc), $"{webRtc.Name} · WebRTC"));
                 var picker = new ComboBox {
                     MinWidth = 380, DisplayMemberPath = nameof(ConnectedChoice.Name),

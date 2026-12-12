@@ -87,11 +87,11 @@ internal static class LanProductControlMessages
         ArgumentNullException.ThrowIfNull(accountDevice);
         ArgumentNullException.ThrowIfNull(pairing);
         accountDevice.Validate();
-        if (accountDevice.DeviceId != pairing.DeviceId || fileTransferPort is 0 || pairing.MlKem768PublicKey.Length != 1184)
-            throw new InvalidDataException("MAIN requires the current local identity and its existing ML-KEM material.");
-        return new(pairing.DeviceId, [new(0x0101, pairing.MlKem768PublicKey.ToArray())], Timestamp(now),
+        if (accountDevice.DeviceId != pairing.DeviceId || fileTransferPort is 0 || pairing.IsProtocolIdentityOnly)
+            throw new InvalidDataException("MAIN requires the current local identity and its existing KEM material.");
+        return new(pairing.DeviceId, pairing.ExportKemKeys().Select(k => new LanKemPublicKey(k.Suite, k.PublicKey)).ToArray(), Timestamp(now),
             [new(pairing.ProtocolSigningAlgorithm, pairing.ProtocolPublicKey.ToArray())],
-            DeviceName: pairing.DeviceName, Platform: "Windows", OsVersion: Environment.OSVersion.VersionString,
+            DeviceName: pairing.DeviceName, Platform: "Windows", OsVersion: pairing.HasQPeriaptKey ? QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version) : Environment.OSVersion.VersionString,
             AccountDisplayName: accountDevice.AccountDisplayName, NebulaId: accountDevice.NebulaId,
             Capabilities: fileTransferPort is not null && advertiseGeneralFiles ? ["file_transfer",
                 FileTransfer.ClassicFileTransferWire.ResumeCapability, FileTransfer.ClassicFileTransferWire.ApprovalCapability] : [], FileTransferPort: fileTransferPort);

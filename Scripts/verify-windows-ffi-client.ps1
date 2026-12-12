@@ -2125,7 +2125,7 @@ foreach ($signal in @(
     "WindowsDeviceWorkspace",
     "ConnectControlAsync",
     "AuthorizeFileTransfer",
-    "ClassicFileTransferSender.SendToRecipientAsync", "SendAsync(client.GetStream(), prepared, key, progress, operation.Token)", "FileRecipientSelection.WebRtc", "RequireConnectedFileRecipient",
+    "ClassicFileTransferSender.SendToRecipientAsync", "session.OpenFileChannelAsync(recipient, connecting.Token)", "SendAsync(channel, prepared, key, progress, operation.Token)", "FileRecipientSelection.WebRtc", "RequireConnectedFileRecipient",
     "ClassicFileTransferListener",
     "BuildReadOnlySnapshotAsync",
     "FileTransferWorkspaceSnapshot",

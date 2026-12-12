@@ -2084,4 +2084,15 @@
   <data name="FileTransferReveal.Content" xml:space="preserve"><value>在文件资源管理器中显示</value></data>
   <data name="FileTransferRevealFailed" xml:space="preserve"><value>无法在文件资源管理器中显示接收的文件。</value></data>
   <data name="FileTransferUseInvitation.Content" xml:space="preserve"><value>扫码或使用连接码</value></data>
+  <data name="UsbConnectButton.Content" xml:space="preserve"><value>通过 USB 连接</value></data>
+  <data name="UsbConnect" xml:space="preserve"><value>验证并通过 USB 连接</value></data>
+  <data name="UsbPairFirst" xml:space="preserve"><value>请先在设备发现中与目标设备完成本地文件配对。</value></data>
+  <data name="UsbPairedPeer" xml:space="preserve"><value>选择已配对设备</value></data>
+  <data name="UsbAndroidNotice" xml:space="preserve"><value>Android 可能会切换到配件模式。请在手机上打开 SkyBridge 并允许 USB 请求。连接只使用线缆。</value></data>
+  <data name="UsbAppleNotice" xml:space="preserve"><value>请在所选设备上打开 SkyBridge。签名设备标识和配对密钥必须匹配，连接只使用线缆。</value></data>
+  <data name="UsbAttachmentChanged" xml:space="preserve"><value>USB 设备已变化，请刷新列表。</value></data>
+  <data name="UsbVerifying" xml:space="preserve"><value>正在验证线缆与设备身份…</value></data>
+  <data name="UsbVerified" xml:space="preserve"><value>USB 已验证连接</value></data>
+  <data name="UsbDisconnect" xml:space="preserve"><value>断开连接</value></data>
+  <data name="UsbAbort.Content" xml:space="preserve"><value>取消连接</value></data>
 </root>

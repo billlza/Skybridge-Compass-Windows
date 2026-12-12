@@ -2084,4 +2084,15 @@
   <data name="FileTransferReveal.Content" xml:space="preserve"><value>エクスプローラーで表示</value></data>
   <data name="FileTransferRevealFailed" xml:space="preserve"><value>受信ファイルをエクスプローラーで表示できません。</value></data>
   <data name="FileTransferUseInvitation.Content" xml:space="preserve"><value>QR または接続コードを使う</value></data>
+  <data name="UsbConnectButton.Content" xml:space="preserve"><value>USB で接続</value></data>
+  <data name="UsbConnect" xml:space="preserve"><value>USB で確認して接続</value></data>
+  <data name="UsbPairFirst" xml:space="preserve"><value>先にデバイス検出でローカル転送用にペアリングしてください。</value></data>
+  <data name="UsbPairedPeer" xml:space="preserve"><value>ペアリング済みの端末を選択</value></data>
+  <data name="UsbAndroidNotice" xml:space="preserve"><value>Android がアクセサリーモードに切り替わる場合があります。端末で SkyBridge を開き USB 接続を許可してください。通信はケーブルのみです。</value></data>
+  <data name="UsbAppleNotice" xml:space="preserve"><value>対象端末で SkyBridge を開いてください。署名された端末 ID と登録済みの鍵を確認し、ケーブルだけで接続します。</value></data>
+  <data name="UsbAttachmentChanged" xml:space="preserve"><value>USB 端末が変わりました。一覧を更新してください。</value></data>
+  <data name="UsbVerifying" xml:space="preserve"><value>USB 接続と端末の本人性を確認中…</value></data>
+  <data name="UsbVerified" xml:space="preserve"><value>認証済み USB 接続</value></data>
+  <data name="UsbDisconnect" xml:space="preserve"><value>切断</value></data>
+  <data name="UsbAbort.Content" xml:space="preserve"><value>接続をキャンセル</value></data>
 </root>

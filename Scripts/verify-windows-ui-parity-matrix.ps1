@@ -656,6 +656,20 @@ foreach ($entry in @(
     }
     [void]$control.ParentNode.RemoveChild($control)
 }
+$cableControls = @{
+    "Skybridge.Usb.Connect" = @{ Handler = "OnUsbConnect"; Owner = "UsbDeviceItemTemplate" }
+    "Skybridge.Usb.Cancel" = @{ Handler = "OnUsbAbort"; Owner = "IsUsbManagementSelected" }
+}
+foreach ($id in $cableControls.Keys) {
+    $actionSpec = $cableControls[$id]
+    $nodes = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button' and @AutomationProperties.AutomationId='$id']"))
+    Assert-True ($nodes.Count -eq 1 -and $nodes[0].GetAttribute('Click') -eq $actionSpec.Handler -and
+        $null -ne $nodes[0].SelectSingleNode("ancestor::*[@*[local-name()='Key' and .='$($actionSpec.Owner)'] or contains(@Visibility, '$($actionSpec.Owner)')]")) "Missing scoped USB connection action: $id"
+    if ($id -eq 'Skybridge.Usb.Connect') {
+        Assert-True ($nodes[0].GetAttribute('Visibility').Contains('CanConnectUsb')) 'The USB action must be bound to the selected cable row.'
+    }
+    [void]$nodes[0].ParentNode.RemoveChild($nodes[0])
+}
 # An issued or redeemed room is a cancellable resource. Keep its explicit stop control
 # inside the connection-code panel, alongside both of the normal code actions.
 $endCode = @($actionTemplateDocument.SelectNodes("//*[local-name()='Button']") | Where-Object {

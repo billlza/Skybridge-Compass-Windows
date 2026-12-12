@@ -32,19 +32,15 @@ internal static class NativeLanFileTransferValidation
             new RemoteControlViewerAccount(displayName, nebulaId), deadline.Token);
         await using var session = await LanProductControlSession.ConnectAsync(authority, null, deadline.Token);
         Console.WriteLine("Authenticated LAN admission completed.");
-        var transferId = Guid.NewGuid().ToString("D");
-        var key = session.AuthorizeFileTransfer(candidate, transferId);
-        try
-        {
-            await using var prepared = await ClassicFileTransferSender.PrepareAsync(options.SourcePath, transferId,
-                LanProductControlMessages.LocalIdentity(authority, null, DateTimeOffset.UtcNow), key, deadline.Token);
-            using var client = new TcpClient();
-            await client.ConnectAsync(session.RemoteAddress, candidate.Routes.FileTransfer!.Port, deadline.Token);
-            var result = await ClassicFileTransferSender.SendAsync(client.GetStream(), prepared, key, null, deadline.Token);
-            await File.WriteAllTextAsync(options.ReceiptPath, JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }), deadline.Token);
-            Console.WriteLine("PASS native file sender received the peer's authenticated complete-file receipt.");
-        }
-        finally { CryptographicOperations.ZeroMemory(key); }
+        session.RequireFileTransferRoute(candidate);
+        var recipient = session.CurrentFileRecipient() ?? throw new IOException("The peer did not offer a file channel.");
+        if (recipient.IsUsb || recipient.Port != candidate.Routes.FileTransfer!.Port)
+            throw new InvalidDataException("The authenticated route differs from the selected LAN service.");
+        var attempt = new ClassicSendAttempt();
+        var result = await ClassicFileTransferSender.SendToRecipientAsync(session, recipient, attempt.Id, options.SourcePath, null,
+            deadline.Token, continuation: recipient.SupportsResume ? attempt : null);
+        await File.WriteAllTextAsync(options.ReceiptPath, JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }), deadline.Token);
+        Console.WriteLine("PASS native file sender received the peer's authenticated complete-file receipt.");
     }
 
     private sealed record Options(string PairingPath, string SourcePath, string ReceiptPath);

@@ -6,8 +6,8 @@ namespace Skybridge.WinClient.Services;
 /// <summary>One ordered framed channel whose reader spans handshake and control phases.</summary>
 internal sealed class TcpProductControlTransport : IProductHandshakeTransport, IAsyncDisposable
 {
-    private readonly TcpClient _client;
-    private readonly NetworkStream _stream;
+    private readonly IDisposable _carrier;
+    private readonly Stream _stream;
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly object _stateGate = new();
@@ -20,6 +20,14 @@ internal sealed class TcpProductControlTransport : IProductHandshakeTransport, I
     private int _operations;
     private Exception? _terminalFailure;
     private TaskCompletionSource<Exception?>? _activeWriteOutcome;
+
+    internal TcpProductControlTransport(Stream cable)
+    {
+        if (!cable.CanRead || !cable.CanWrite) throw new InvalidDataException("USB control requires a duplex stream.");
+        _carrier = _stream = cable;
+        _maximumInboundFrameBytes = _maximumOutboundFrameBytes = LanProductControlMessages.MaximumFrameBytes;
+        _sendTimeout = TimeSpan.FromSeconds(5);
+    }
 
     public TcpProductControlTransport(TcpClient client, int maximumInboundFrameBytes,
         int maximumOutboundFrameBytes, TimeSpan? sendTimeout = null)
@@ -34,7 +42,7 @@ internal sealed class TcpProductControlTransport : IProductHandshakeTransport, I
         _sendTimeout = sendTimeout ?? TimeSpan.FromSeconds(5);
         if (_sendTimeout <= TimeSpan.Zero || _sendTimeout > TimeSpan.FromMinutes(1))
             throw new ArgumentOutOfRangeException(nameof(sendTimeout));
-        _client = client;
+        _carrier = client;
         try
         {
             client.NoDelay = true;
@@ -219,7 +227,7 @@ internal sealed class TcpProductControlTransport : IProductHandshakeTransport, I
             Volatile.Write(ref _terminalFailure, failure);
             _closed = true;
             _lifetime.Cancel();
-            _client.Dispose();
+            _carrier.Dispose();
             if (_operations == 0) _drained.TrySetResult();
         }
     }

@@ -120,6 +120,7 @@
   </ItemGroup>
 
   <Import Project="..\NativeCore.targets" />
+  <Import Project="..\NativeUsb.targets" />
   <Import Project="..\NativeFlac.targets" />
 
   <!-- ===== Localization resources =====

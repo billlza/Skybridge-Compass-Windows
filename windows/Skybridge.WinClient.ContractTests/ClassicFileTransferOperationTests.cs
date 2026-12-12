@@ -11,6 +11,7 @@ internal static class ClassicFileTransferOperationTests
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
         ("classic file workers commit exact disk bytes and authenticated receipts including empty files", RoundTrip),
+        ("USB discovery cannot replace a saved device ID, fingerprint or cable type", UsbBinding),
         ("classic user pause resumes the retained on-disk prefix after reopening, with new session keys and a verified receipt", ResumeAfterPause),
         ("changed sources, wrong owners and altered retained bytes cannot resume or publish", ChangedCheckpoint),
         ("a lost final receipt requires checking the recipient and a verified rejection does not", MissingReceipt),
@@ -29,6 +30,34 @@ internal static class ClassicFileTransferOperationTests
     private static readonly LanProductIdentity Identity = new("id:fixture-device", [new(0x0101, new byte[1184])], 1,
         DeviceName: "Fixture", Platform: "Windows");
     private static void Require(bool value, string reason) { if (!value) throw new InvalidOperationException(reason); }
+
+    private static async Task UsbBinding()
+    {
+        var id = Guid.NewGuid().ToString("D");
+        var pin = new string('a', 64);
+        var peer = new UsbSignedAdvertisement(id, pin, "iPad", "ML-DSA-65");
+        NativeUsbCable.RequireMatch(false, peer, "id:" + id, pin);
+        foreach (var wrong in new UsbSignedAdvertisement?[] {null, peer with { Device = Guid.NewGuid().ToString("D") },
+            peer with { Fingerprint = new string('b',64) }, peer with { Algorithm = "Ed25519" }})
+        {
+            bool refused = false;
+            try { NativeUsbCable.RequireMatch(false, wrong, id, pin); }
+            catch (InvalidDataException) { refused = true; }
+            Require(refused, "Unpaired cable admission was not rejected.");
+        }
+        if (OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("SKYBRIDGE_TEST_USB_ABI") == "1")
+        {
+            // Exercises the packaged Rust ABI and cancellation without selecting hardware.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                using var link = await NativeUsbCable.AttachAsync(new("", 0, 0, false), id, pin, deadline.Token);
+                throw new Exception("A missing physical USB row was accepted.");
+            }
+            catch (IOException failure) when (failure.Message.Contains("missing USB device location", StringComparison.Ordinal))
+            { Require(!deadline.IsCancellationRequested,"USB transport did not validate its input promptly."); }
+        }
+    }
 
     private sealed class PauseFirst(ClassicSendAttempt attempt) : IProgress<ClassicFileTransferProgress>
     {

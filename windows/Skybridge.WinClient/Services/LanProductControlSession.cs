@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 namespace Skybridge.WinClient.Services;
 
 internal sealed record LanFileRecipient(Guid RouteGeneration, string DeviceId, string SignerFingerprint,
-    ushort Port, string DisplayName, bool SupportsResume = false, bool SupportsApproval = false);
+    ushort Port, string DisplayName, bool SupportsResume = false, bool SupportsApproval = false, bool IsUsb = false);
 
 /// <summary>One authenticated compatible-LAN control session shared by native feature operations.</summary>
 internal sealed class LanProductControlSession : IAsyncDisposable
@@ -49,9 +49,10 @@ internal sealed class LanProductControlSession : IAsyncDisposable
 
     internal LanProductControlSession(TcpProductControlTransport transport, ProductSessionKeys keys,
         ProductHandshakePeerContext peer, LanProductIdentity localIdentity, DiscoveryPeerEndpoint? controlEndpoint,
-        IPAddress remoteAddress, CancellationToken cancellationToken,
+        IPAddress? remoteAddress, CancellationToken cancellationToken,
         ProductHandshakeProtocolIdentity localHandshakeIdentity, ProductHandshakeProtocolIdentity peerHandshakeIdentity,
-        ReadOnlyMemory<byte> initiatorExtensions)
+        ReadOnlyMemory<byte> initiatorExtensions, NativeUsbCable? cable = null,
+        ushort negotiatedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)
     {
         ArgumentNullException.ThrowIfNull(localHandshakeIdentity);
         ArgumentNullException.ThrowIfNull(peerHandshakeIdentity);
@@ -67,6 +68,10 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         _peer = peer;
         _localIdentity = localIdentity;
         _controlEndpoint = controlEndpoint;
+        if ((remoteAddress is null) != (cable is not null) || (cable is not null && controlEndpoint is not null))
+            throw new InvalidDataException("The authenticated session must have exactly one physical route.");
+        _cable = cable;
+        NegotiatedSuite = negotiatedSuite;
         RemoteAddress = remoteAddress;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Lifetime = _lifetime.Token;
@@ -78,7 +83,24 @@ internal sealed class LanProductControlSession : IAsyncDisposable
 
     internal Task<Exception?> Completion => _completion;
     internal CancellationToken Lifetime { get; }
-    internal IPAddress RemoteAddress { get; }
+    private readonly NativeUsbCable? _cable;
+    internal bool IsUsb => _cable is not null;
+    internal ushort NegotiatedSuite { get; }
+    private IPAddress? RemoteAddress { get; }
+
+    internal async Task<Stream> OpenFileChannelAsync(LanFileRecipient recipient, CancellationToken token)
+    {
+        RequireFileRecipient(recipient);
+        if (_cable is not null) return await _cable.OpenAsync(recipient.Port, token).ConfigureAwait(false);
+        var address = RemoteAddress ?? throw new InvalidDataException("Missing admitted file route.");
+        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(address, recipient.Port, token).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch { socket.Dispose(); throw; }
+    }
     internal string SessionId => _keys.SessionId;
     internal string PeerDeviceId => _peer.PeerDeviceId;
     internal LanProductIdentity LocalIdentity => _localIdentity;
@@ -118,7 +140,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             session = new(transport, handshake.Keys, authority.Peer,
                 LanProductControlMessages.LocalIdentity(authority, localFileTransferPort, DateTimeOffset.UtcNow),
                 endpoint, remoteAddress, cancellationToken, handshake.LocalProtocolIdentity, handshake.PeerProtocolIdentity,
-                handshake.ExportInitiatorExtensions());
+                handshake.ExportInitiatorExtensions(), negotiatedSuite: handshake.SuiteWireId);
             transport = null;
             await session.CompleteAdmissionAsync(cancellationToken).ConfigureAwait(false);
             return session;
@@ -132,6 +154,44 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                 else client.Dispose();
             }
             catch (Exception cleanup) { throw new AggregateException("LAN connection and cleanup failed.", failure, cleanup); }
+            throw;
+        }
+    }
+
+    internal static async Task<LanProductControlSession> ConnectUsbAsync(NativeUsbCable cable,
+        RemoteControl.RemoteControlIdentityStore identity, RemoteControl.RemoteControlPairingMaterial peer,
+        RemoteControl.RemoteControlSecurityIdentity account, Action requireCurrent, CancellationToken token)
+    {
+        using var crypto = identity.CreateWebRtcInitiator(peer);
+        var expected = new ProductHandshakePeerContext(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
+        var transport = new TcpProductControlTransport(await cable.OpenAsync(null, token).ConfigureAwait(false));
+        LanProductControlSession? session = null;
+        try
+        {
+            requireCurrent();
+            using var handshake = await new ProductHandshakeCore(crypto).StartInitiatorAsync(transport, expected, token).ConfigureAwait(false);
+            if (handshake.SuiteWireId is not (WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65 or
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure or WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound))
+                throw new InvalidDataException("USB requires a negotiated post-quantum suite.");
+            requireCurrent();
+            identity.RequirePairedCablePeer(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
+            var local = LanProductControlMessages.LocalIdentity(account, identity.PublicMaterial, null, DateTimeOffset.UtcNow);
+            session = new(transport, handshake.Keys, expected, local, null, null, token,
+                handshake.LocalProtocolIdentity, handshake.PeerProtocolIdentity, handshake.ExportInitiatorExtensions(), cable, handshake.SuiteWireId);
+            await session.CompleteAdmissionAsync(token).ConfigureAwait(false);
+            requireCurrent();
+            identity.RequirePairedCablePeer(session.PeerDeviceId, session.PeerHandshakeIdentity.Fingerprint);
+            if (!session.IsReady) throw new IOException("The USB peer disconnected during admission.");
+            return session;
+        }
+        catch (Exception failure)
+        {
+            try
+            {
+                if (session is not null) await session.DisposeAsync().ConfigureAwait(false);
+                else await transport.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception cleanup) { throw new AggregateException("USB handshake and cleanup failed.", failure, cleanup); }
             throw;
         }
     }
@@ -296,7 +356,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             return new(_fileRouteGeneration, _peer.PeerDeviceId, PeerHandshakeIdentity.Fingerprint,
                 port.Value, string.IsNullOrWhiteSpace(identity?.DeviceName) ? _peer.PeerDeviceId : identity.DeviceName,
                 HasFileCapability(identity, FileTransfer.ClassicFileTransferWire.ResumeCapability),
-                HasFileCapability(identity, FileTransfer.ClassicFileTransferWire.ApprovalCapability));
+                HasFileCapability(identity, FileTransfer.ClassicFileTransferWire.ApprovalCapability), IsUsb);
         }
     }
 
@@ -319,7 +379,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             if (current is null || selected.RouteGeneration != current.RouteGeneration ||
                 selected.DeviceId != current.DeviceId || selected.SignerFingerprint != current.SignerFingerprint ||
                 selected.Port != current.Port || selected.SupportsResume != current.SupportsResume ||
-                selected.SupportsApproval != current.SupportsApproval)
+                selected.SupportsApproval != current.SupportsApproval || selected.IsUsb != current.IsUsb)
                 throw new InvalidOperationException("The selected file receiver or its authenticated connection has changed. Select the device again.");
             return _fileRouteLifetime.Token;
         }
@@ -378,7 +438,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     {
         lock (_stateGate)
         {
-            if (!IsReady || !RemoteAddress.MapToIPv6().Equals(remoteAddress.MapToIPv6()) || senderDeviceId is null ||
+            if (!IsReady || RemoteAddress is null || !RemoteAddress.MapToIPv6().Equals(remoteAddress.MapToIPv6()) || senderDeviceId is null ||
                 RemoteControlHandshakeBinding.CanonicalDeviceId(senderDeviceId) != _peer.PeerDeviceId)
                 throw new InvalidDataException("The incoming transfer has no matching live authenticated peer session.");
             var key = FileTransfer.ClassicFileTransferWire.DeriveTransferKey(_keys, transferId);
@@ -436,7 +496,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                 {
                     case LanControlMessageKind.Identity:
                         var identity = LanProductControlMessages.Payload<LanProductIdentity>(message);
-                        LanProductControlMessages.ValidateIdentity(identity, _peer);
+                        LanProductControlMessages.ValidateIdentity(identity, _peer, NegotiatedSuite);
                         // A casing/prefix change can identify a different exact account registry row,
                         // even when the peer's canonical SOA hash and signer remain unchanged.
                         if (_remoteIdentity is { } previous && previous.DeviceId != identity.DeviceId)
@@ -530,6 +590,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             await _completion.ConfigureAwait(false);
             await _transport.DisposeAsync().ConfigureAwait(false);
             _audio.Dispose();
+            _cable?.Dispose();
             lock (_stateGate)
             {
                 _fileRouteLifetime.Dispose();

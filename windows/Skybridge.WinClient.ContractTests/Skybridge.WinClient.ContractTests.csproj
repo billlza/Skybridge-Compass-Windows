@@ -255,6 +255,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcProductPqcHandshakeCryptoProvider.cs" Link="Services\WebRtcProductPqcHandshakeCryptoProvider.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlWireContracts.cs" Link="Services\RemoteControl\RemoteControlWireContracts.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\TcpProductControlTransport.cs" Link="Services\TcpProductControlTransport.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\NativeUsbCable.cs" Link="Services\NativeUsbCable.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlHostSession.cs" Link="Services\RemoteControl\RemoteControlHostSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlViewerSession.cs" Link="Services\RemoteControl\RemoteControlViewerSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlVideoFrameBuffer.cs" Link="Services\RemoteControl\RemoteControlVideoFrameBuffer.cs" />
@@ -300,5 +301,6 @@
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WindowsRemoteControlHost.cs" Link="Services\RemoteControl\WindowsRemoteControlHost.cs" />
   </ItemGroup>
   <Import Project="..\NativeCore.targets" />
+  <Import Project="..\NativeUsb.targets" />
   <Import Project="..\NativeFlac.targets" />
 </Project>

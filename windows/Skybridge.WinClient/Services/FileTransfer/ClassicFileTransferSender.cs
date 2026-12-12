@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 
 namespace Skybridge.WinClient.Services.FileTransfer;
@@ -28,12 +27,11 @@ internal static class ClassicFileTransferSender
                     operation.Token, options, recipient.SupportsApproval, continuation).ConfigureAwait(false);
                 try
                 {
-                    using var client = new TcpClient();
                     using var connecting = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
                     connecting.CancelAfter(TimeSpan.FromSeconds(10));
-                    await client.ConnectAsync(session.RemoteAddress, recipient.Port, connecting.Token).ConfigureAwait(false);
+                    await using var channel = await session.OpenFileChannelAsync(recipient, connecting.Token).ConfigureAwait(false);
                     session.RequireFileRecipient(recipient);
-                    return await SendAsync(client.GetStream(), prepared, key, progress, operation.Token).ConfigureAwait(false);
+                    return await SendAsync(channel, prepared, key, progress, operation.Token).ConfigureAwait(false);
                 }
                 catch (Exception failure) when (retry < retries && CanResume(failure, continuation, prepared.Metadata, operation.Token))
                 {

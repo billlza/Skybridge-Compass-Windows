@@ -31,10 +31,43 @@ public sealed partial class RemoteControlIdentityStore
             peer = await PairSignerAsync(deviceId, fingerprint, route, compare, requireCurrent, transaction.Token).ConfigureAwait(false);
         }
         requireCurrent(); token.ThrowIfCancellationRequested();
+        return await RefreshFileKeysAsync(deviceId, fingerprint, peer, authProfile, null,
+            (message, ct) => ExchangeBootstrapAsync(route, message, TimeSpan.FromSeconds(15), ct), requireCurrent, token).ConfigureAwait(false);
+    }
+
+    internal RemoteControlPairingMaterial RequirePairedCablePeer(string deviceId, string fingerprint)
+    {
+        var id = RemoteControlHandshakeBinding.CanonicalDeviceId(deviceId);
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            CheckKnownSigner(id, fingerprint);
+            if (id == PublicMaterial.DeviceId) throw new InvalidDataException("The local device cannot be its own USB peer.");
+            return _trusted.Concat(_filePaired).FirstOrDefault(p => p.DeviceId == id && p.ProtocolPublicKeyFingerprint == fingerprint)
+                ?? throw new InvalidOperationException("Pair this device for local file transfer before using the cable.");
+        }
+    }
+
+    internal Task<RemoteControlPairingMaterial> PrepareUsbPeerAsync(string deviceId, string fingerprint, NativeUsbCable cable,
+        Action requireCurrent, CancellationToken token)
+    {
+        requireCurrent(); token.ThrowIfCancellationRequested();
+        var peer = RequirePairedCablePeer(deviceId, fingerprint);
+        string? profile;
+        lock (_gate) { ThrowIfDisposed(); profile = _qSession?.AuthProfile; }
+        return RefreshFileKeysAsync(deviceId, fingerprint, peer, profile, cable.EndpointDigest,
+            async (message, ct) => await cable.ExchangeAsync(message, ct).ConfigureAwait(false), requireCurrent, token);
+    }
+
+    private async Task<RemoteControlPairingMaterial> RefreshFileKeysAsync(string deviceId, string fingerprint,
+        RemoteControlPairingMaterial peer, string? authProfile, string? endpointDigest,
+        Func<byte[],CancellationToken,Task<ReadOnlyMemory<byte>>> exchange, Action requireCurrent, CancellationToken token)
+    {
+        var id = RemoteControlHandshakeBinding.CanonicalDeviceId(deviceId);
         var refresh = new LanKemRefreshRequest(PublicMaterial.DeviceId, deviceId, authProfile is null ? [0x0101] : [0x0012, 0x0101], SignedLanKemRefreshCanonical.PolicyHash(3),
             Nonce(), Now(), Version: 3, RequesterProtocolIdentityFingerprint: PublicMaterial.ProtocolPublicKeyFingerprint,
-            TargetProtocolIdentityFingerprint: fingerprint, Platform: "windows", OsVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version), QPeriaptAuthProfile: authProfile);
-        var wire = await ExchangeBootstrapAsync(route, SignedLanKemRefreshWire.EncodeRequest(refresh), TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+            TargetProtocolIdentityFingerprint: fingerprint, BonjourEndpointDigest: endpointDigest, Platform: "windows", OsVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version), QPeriaptAuthProfile: authProfile);
+        var wire = await exchange(SignedLanKemRefreshWire.EncodeRequest(refresh), token).ConfigureAwait(false);
         var response = SignedLanKemRefreshWire.DecodeResponse(wire.Span);
         SignedLanKemRefreshCanonical.RequireResponseBindings(refresh, response, fingerprint, Wall());
         if (RemoteControlHandshakeBinding.CanonicalDeviceId(response.DeviceId) != id ||

@@ -112,33 +112,24 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
     private static async Task<List<EnumeratedUsbDevice>> EnumerateUsbDevicesAsync()
     {
         var results = new List<EnumeratedUsbDevice>();
-        try
-        {
-            // Enumerate all USB peripherals via the GUID_DEVINTERFACE_USB_DEVICE interface-class AQS.
-            // (UsbDevice.GetDeviceSelector requires a VID/PID or class, so it can't list "all"; this
-            // generic interface AQS lists every USB device, and TryBuildDevice parses VID/PID from
-            // each device's instance Id — USB\VID_xxxx&PID_yyyy&... .)
-            const string usbDeviceInterfaceClass = "{A5DCBF10-6530-11D2-901F-00C04FB951ED}";
-            var selector = $"System.Devices.InterfaceClassGuid:=\"{usbDeviceInterfaceClass}\"";
-            var collection = await DeviceInformation
-                .FindAllAsync(selector, UsbInformationProperties)
-                .AsTask()
-                .ConfigureAwait(false);
+        // Enumerate all USB peripherals via the GUID_DEVINTERFACE_USB_DEVICE interface-class AQS.
+        // (UsbDevice.GetDeviceSelector requires a VID/PID or class, so it can't list "all"; this
+        // generic interface AQS lists every USB device, and TryBuildDevice parses VID/PID from
+        // each device's instance Id — USB\VID_xxxx&PID_yyyy&... .)
+        const string usbDeviceInterfaceClass = "{A5DCBF10-6530-11D2-901F-00C04FB951ED}";
+        var selector = $"System.Devices.InterfaceClassGuid:=\"{usbDeviceInterfaceClass}\"";
+        var collection = await DeviceInformation
+            .FindAllAsync(selector, UsbInformationProperties)
+            .AsTask()
+            .ConfigureAwait(false);
 
-            foreach (var info in collection)
-            {
-                var device = TryBuildDevice(info);
-                if (device is not null)
-                {
-                    results.Add(device);
-                }
-            }
-        }
-        catch (Exception)
+        foreach (var info in collection)
         {
-            // Enumeration is best-effort. If the WinRT projection is unavailable on a given
-            // host we surface zero USB devices (and let the storage pass / empty state stand)
-            // rather than throwing the whole workspace refresh.
+            var device = TryBuildDevice(info);
+            if (device is not null)
+            {
+                results.Add(device);
+            }
         }
 
         return results;
@@ -196,7 +187,8 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
             IsMfiCertified: isMfi,
             ConnectionInterface: "USB",
             DriveLetter: null,
-            Capabilities: capabilities);
+            Capabilities: capabilities,
+            Instance: info.IsEnabled ? instanceId : null);
     }
 
     private static UsbDeviceTypeKind ClassifyDevice(ushort vendorId, string name)
@@ -382,7 +374,7 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
         bool IsMfiCertified,
         string ConnectionInterface,
         string? DriveLetter,
-        IReadOnlyList<string> Capabilities)
+        IReadOnlyList<string> Capabilities, string? Instance = null)
     {
         public UsbDeviceItem ToItem() => new(
             Name,
@@ -402,7 +394,8 @@ public sealed class UsbManagementWorkspaceClient : IUsbManagementWorkspaceClient
                 ? System.Array.Empty<string>()
                 : Capabilities.ToList(),
             DeviceTypeKind.ToKey(),
-            IsMfiCertified);
+            IsMfiCertified,
+            Instance);
     }
 
     private sealed record RemovableVolume(
@@ -471,4 +464,4 @@ public sealed record UsbDeviceItem(
     // "Connected"). An empty list renders no chip row (honest — no fabricated capability).
     IReadOnlyList<string> Capabilities,
     string DeviceTypeKey,
-    bool IsMfiCertified);
+    bool IsMfiCertified, string? Instance = null);

@@ -947,6 +947,9 @@
                                 ItemsPanel="{StaticResource UsbCapabilityChipItemsPanel}"
                                 ItemTemplate="{StaticResource UsbCapabilityChipTemplate}" />
                         </Grid>
+                        <Button x:Uid="UsbConnectButton" Content="Connect via USB" HorizontalAlignment="Left"
+                            AutomationProperties.AutomationId="Skybridge.Usb.Connect" Click="OnUsbConnect"
+                            Visibility="{Binding CanConnectUsb, Converter={StaticResource BoolVisibilityConverter}}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -2736,6 +2739,10 @@
                                         <TextBlock Text="{Binding UsbDeviceCount}" FontSize="12" Foreground="{StaticResource SkyBridgeAccentBrush}" />
                                     </Border>
                                 </Grid>
+                                <StackPanel x:Name="UsbLiveSessions" Spacing="6" />
+                                <TextBlock x:Name="UsbConnectionStatus" TextWrapping="Wrap" AutomationProperties.AutomationId="Skybridge.Usb.Status" />
+                                <Button x:Name="UsbAbort" x:Uid="UsbAbort" Content="Cancel connection" Visibility="Collapsed"
+                                    Click="OnUsbAbort" AutomationProperties.AutomationId="Skybridge.Usb.Cancel" />
                                 <!-- Populated rich list (Visible when count > 0) -->
                                 <ListView
                                     ItemsSource="{Binding UsbDevices}"

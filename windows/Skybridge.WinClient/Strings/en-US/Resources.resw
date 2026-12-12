@@ -2128,4 +2128,15 @@
   <data name="FileTransferReveal.Content" xml:space="preserve"><value>Show in File Explorer</value></data>
   <data name="FileTransferRevealFailed" xml:space="preserve"><value>Could not show the received file in File Explorer.</value></data>
   <data name="FileTransferUseInvitation.Content" xml:space="preserve"><value>Use a QR or connection code</value></data>
+  <data name="UsbConnectButton.Content" xml:space="preserve"><value>Connect via USB</value></data>
+  <data name="UsbConnect" xml:space="preserve"><value>Verify and connect via USB</value></data>
+  <data name="UsbPairFirst" xml:space="preserve"><value>Pair this device for local transfers in Device Discovery first.</value></data>
+  <data name="UsbPairedPeer" xml:space="preserve"><value>Choose the paired device</value></data>
+  <data name="UsbAndroidNotice" xml:space="preserve"><value>Android may switch to accessory mode. Open SkyBridge on the phone and approve the USB request. No Wi-Fi fallback.</value></data>
+  <data name="UsbAppleNotice" xml:space="preserve"><value>Keep SkyBridge open on the selected device. Its signed device ID and paired key must match. The connection uses the cable only.</value></data>
+  <data name="UsbAttachmentChanged" xml:space="preserve"><value>The USB device changed. Refresh the list.</value></data>
+  <data name="UsbVerifying" xml:space="preserve"><value>Verifying cable and device identity…</value></data>
+  <data name="UsbVerified" xml:space="preserve"><value>Verified USB connection</value></data>
+  <data name="UsbDisconnect" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="UsbAbort.Content" xml:space="preserve"><value>Cancel connection</value></data>
 </root>
