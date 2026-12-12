@@ -903,8 +903,11 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
     public ObservableCollection<WorkspaceActionItemView> SessionControlActions { get; }
 
     public ObservableCollection<DiscoveredPeerView> DiscoveredPeers { get; }
+    public IReadOnlyList<DiscoveredPeerView> DashboardDiscoveredPeers =>
+        DiscoveredPeerView.Display(DiscoveredPeers, Settings.SortBySignalStrength, Settings.ShowDeviceRSSI, Settings.MinimumSignalStrength);
+    public int DashboardDiscoveredPeerCount => DashboardDiscoveredPeers.Count;
     public IReadOnlyList<DiscoveredPeerView> VisibleDiscoveredPeers =>
-        DiscoveredPeerView.ForDiscoveryList(DiscoveredPeers, Settings.ShowConnectableDevicesOnly);
+        DiscoveredPeerView.ForDiscoveryList(DashboardDiscoveredPeers, Settings.ShowConnectableDevicesOnly);
     public int VisibleDiscoveredPeerCount => VisibleDiscoveredPeers.Count;
 
     public ObservableCollection<DiscoveryBrowserFactView> DiscoveryBrowserFacts { get; }

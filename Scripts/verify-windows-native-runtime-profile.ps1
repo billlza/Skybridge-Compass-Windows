@@ -117,6 +117,14 @@ static void VerifyDiscoveredPeerFilter()
         "only authenticated-capable control and viewer routes appear when filtering");
     AssertEqual(true, ReferenceEquals(rows, DiscoveredPeerView.ForDiscoveryList(rows, false)),
         "turning the discovery filter off must restore every original observation");
+    var weak = DiscoveredPeerView.FromCandidate(observed with { Signal = AdvertisedSignal.Read("rssi=-85") });
+    var strong = DiscoveredPeerView.FromCandidate(observed with { Signal = AdvertisedSignal.Read("signalPercent=79") });
+    var visible = DiscoveredPeerView.Display([weak, control, strong], sort: true, show: true, minimumDbm: -80);
+    AssertEqual(true, visible.Count == 2 && visible[0].SignalSummary == "79%" && visible[1].SignalSummary == ""
+        && ReferenceEquals(visible[0].Candidate, strong.Candidate) && ReferenceEquals(visible[1], control),
+        "RSSI thresholds only affect measured values and sorting must preserve the selected candidate");
+    AssertEqual(true, DiscoveredPeerView.Display([weak, strong, control], false, false, -100).SequenceEqual([weak, strong, control]),
+        "turning off RSSI and sorting preserves the original order and hides measurements");
 }
 
 static async Task VerifyFileTransferWorkspaceAsync()

@@ -234,7 +234,11 @@ public sealed class WindowsDiscoveryBrowserClient : IDiscoveryBrowserClient
 
             peer = WithResolvedDisplayName(peer, record);
             var routes = DiscoveryPeerRoutes.FromResolvedTxtRecord(record);
-            var candidate = BuildPeerCandidate(peer) with { Routes = routes };
+            var candidate = BuildPeerCandidate(peer) with
+            {
+                Routes = routes,
+                Signal = string.IsNullOrWhiteSpace(request.TxtRecord) ? AdvertisedSignal.Read(record.TxtRecord) : null
+            };
             var projectedCandidate = candidate with
             {
                 ProductActionTargets = ProductSessionActionTargetProjection.Project(candidate, null, capturedAt)
@@ -532,6 +536,7 @@ public sealed record DiscoveryBrowserPeerCandidate(
     string CapabilitiesSummary,
     string TrustSummary)
 {
+    internal AdvertisedSignal? Signal { get; init; }
     public DiscoveryPeerRoutes Routes { get; init; } = DiscoveryPeerRoutes.Empty;
 
     public IReadOnlyList<ProductSessionActionTarget> ProductActionTargets { get; init; } =

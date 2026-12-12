@@ -161,6 +161,9 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
             case nameof(ShowDeviceIcons):
                 OnShowDeviceIconsChanged(ShowDeviceIcons);
                 break;
+            case nameof(ShowDeviceRSSI):
+            case nameof(SortBySignalStrength):
+            case nameof(MinimumSignalStrength):
             case nameof(ShowConnectableDevicesOnly):
                 _sinks.RefreshDiscoveredPeerFilter?.Invoke();
                 break;

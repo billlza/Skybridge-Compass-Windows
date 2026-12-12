@@ -207,6 +207,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\SkybridgeNativeLibraryResolver.cs" Link="Services\SkybridgeNativeLibraryResolver.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SettingsService.cs" Link="Services\SettingsService.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SupabaseAuthClient.cs" Link="Services\SupabaseAuthClient.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\WindowsSignalSmoother.cs" Link="Services\WindowsSignalSmoother.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\NativeWindowsDnsSdTxtRecordCodec.cs" Link="Services\NativeWindowsDnsSdTxtRecordCodec.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\NativeWindowsDnsSdBrowseClient.cs" Link="Services\NativeWindowsDnsSdBrowseClient.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcArtifactFileWriter.cs" Link="Services\WebRtcArtifactFileWriter.cs" />

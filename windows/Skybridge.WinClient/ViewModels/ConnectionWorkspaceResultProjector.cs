@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Linq;
 using Skybridge.WinClient.Services;
 
 namespace Skybridge.WinClient.ViewModels;
@@ -16,6 +17,7 @@ internal sealed class ConnectionWorkspaceResultProjector
     private readonly ObservableCollection<CrossNetworkConnectionFactView> _crossNetworkConnectionFacts;
     private readonly ObservableCollection<PairingFactView> _pairingFacts;
     private readonly ObservableCollection<ConnectionPreflightFactView> _connectionPreflightFacts;
+    private DateTimeOffset? _lastObservation;
 
     public ConnectionWorkspaceResultProjector(
         IConnectionWorkspaceStateClient connectionWorkspaceStateClient,
@@ -55,10 +57,22 @@ internal sealed class ConnectionWorkspaceResultProjector
         {
             _connectionInputCoordinator.ApplyValidatedState(
                 _connectionWorkspaceStateClient.BuildDiscoveryBrowserValidatedState(snapshot));
+            var previous = _discoveredPeers.Where(p => p.SignalPercent.HasValue && p.PublicKeyFingerprint.Length > 0)
+                .ToLookup(p => (p.DeviceId, p.PublicKeyFingerprint, p.ServiceKind));
+            var recent = _lastObservation is { } last && snapshot.CapturedAt >= last &&
+                snapshot.CapturedAt - last <= TimeSpan.FromMinutes(2);
+            _lastObservation = snapshot.CapturedAt;
             WorkspaceCollectionProjector.Replace(
                 _discoveredPeers,
                 snapshot.Peers,
-                DiscoveredPeerView.FromCandidate);
+                candidate =>
+                {
+                    var row = DiscoveredPeerView.FromCandidate(candidate);
+                    if (!recent || row.SignalPercent is not { } value) return row;
+                    var matches = previous[(row.DeviceId, row.PublicKeyFingerprint, row.ServiceKind)];
+                    if (matches.Count() != 1) return row;
+                    return row with { SignalPercent = WindowsSignalSmoother.Update(matches.Single().SignalPercent, value) };
+                });
 
             _connectionInputCoordinator.ClearPairingAndPreflight();
             _countNotifier.DiscoveredPeersChanged();

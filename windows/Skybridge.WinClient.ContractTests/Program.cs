@@ -8,6 +8,8 @@ using Skybridge.WinClient.ViewModels;
 
 if (args.SequenceEqual(["--native-desktop-connections"]))
 {
+    await TestAdvertisedSignal();
+    Console.WriteLine("PASS Apple TXT signal units, smoothing and missing observations");
     await VerifyEndpointPickerDuringDiscoveryAsync();
     Console.WriteLine("PASS manual remote picker owns one foreground slot alongside scheduled discovery");
     foreach (var test in AdvancedRemoteSessionTests.Cases.Concat(ClassicFileTransferOperationTests.Cases.Where(t => t.Name.StartsWith("USB ", StringComparison.Ordinal))))
@@ -458,6 +460,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("webrtc authenticated route binding consumer writes action-gate snapshot", TestWebRtcAuthenticatedRouteBindingConsumerWritesActionGateSnapshot),
     ("webrtc authenticated route binding timestamp overflow fails closed", TestWebRtcAuthenticatedRouteBindingTimestampOverflowFailsClosed),
     ("remote desktop actions revalidate product gate before execution", TestRemoteDesktopActionsRevalidateProductGateBeforeExecution),
+    ("Apple TXT signal units, smoothing and missing observations", TestAdvertisedSignal),
     ("manual remote picker owns one foreground slot alongside scheduled discovery", VerifyEndpointPickerDuringDiscoveryAsync),
     ("native dns-sd TXT codec rejects separator injection", TestNativeDnsSdTxtCodecRejectsSeparatorInjection),
     ("webrtc file transfer wire uses cross-network op schema", TestWebRtcFileTransferWireUsesCrossNetworkOpSchema),
@@ -3320,6 +3323,28 @@ static async Task TestRemoteDesktopActionsRevalidateProductGateBeforeExecution()
     await allowedActions.RecommendedConnectAsync();
     Require(allowedClient.RecommendedCalls == 1, "ready remote desktop action must call the workspace client exactly once");
     Require(allowedRemoteStatus.Value == "recommended-ran", "ready remote desktop action status mismatch");
+}
+
+static Task TestAdvertisedSignal()
+{
+    Require(AdvertisedSignal.Read("linkKind=wifi;wifiRSSI=-65 dBm") == new AdvertisedSignal(50, -65), "RSSI normalization mismatch.");
+    Require(AdvertisedSignal.Read("wifi_rssi=-100;signal=0.45;signalUnit=dbm") == new AdvertisedSignal(0, -100), "Confused signal fraction with RSSI.");
+    Require(AdvertisedSignal.Read("signalStrength=0.77;signal_unit=fraction") == new AdvertisedSignal(77, null), "Signal fraction mismatch.");
+    Require(AdvertisedSignal.Read("signal_percent=65%;rssi=-49.5") == new AdvertisedSignal(65, -50), "Explicit percentage did not take priority.");
+    foreach (string missing in new[] { "name=Only", "RSSI=NaN", "wifiRSSI=-inf", "signal=Infinity", "rssi=0",
+        "signal=101", "signal=-1", "rssi=-60;rssi=-40", "signal=55;signalUnit=dbm", "rssi=-42 dBm unrelated" })
+        Require(AdvertisedSignal.Read(missing) == null, "Invalid measurement acquired a signal.");
+    var prior = WindowsSignalSmoother.Alpha;
+    try
+    {
+        WindowsSignalSmoother.Alpha = 0.6;
+        var channel = new WindowsSignalSmoother.Channel();
+        Require(channel.Push(40) == 40 && Math.Abs(channel.Push(90) - 60) < 0.001, "Apple history weight is reversed.");
+        channel.Reset();
+        Require(channel.Current is null && channel.Push(90) == 90, "A missing measurement retained a previous observation.");
+    }
+    finally { WindowsSignalSmoother.Alpha = prior; }
+    return Task.CompletedTask;
 }
 
 static Task TestNativeDnsSdTxtCodecRejectsSeparatorInjection()

@@ -483,6 +483,27 @@ public sealed record DiscoveredPeerView(
     string ProductActionSummary)
 {
     public DiscoveryBrowserPeerCandidate? Candidate { get; init; }
+    internal double? SignalPercent { get; init; }
+    public string SignalSummary { get; private init; } = "";
+    public string SummaryDetail => SignalSummary.Length == 0 ? DeviceId : $"{SignalSummary}  ·  {DeviceId}";
+
+    internal static IReadOnlyList<DiscoveredPeerView> Display(
+        IReadOnlyList<DiscoveredPeerView> rows, bool sort, bool show, double minimumDbm)
+    {
+        // A missing reading is never a zero-strength measurement. Only an
+        // actual RSSI can be compared with a dBm threshold.
+        var visible = rows.Where(row => row.Candidate?.Signal?.RssiDbm is not { } dbm || dbm >= minimumDbm);
+        if (sort && rows.Any(row => row.SignalPercent.HasValue))
+            visible = visible.OrderByDescending(row => row.SignalPercent)
+                .ThenBy(row => row.DisplayName, StringComparer.CurrentCultureIgnoreCase);
+        return visible.Select(row =>
+        {
+            if (!show || row.SignalPercent is not { } value) return row;
+            var label = row.Candidate?.Signal?.RssiDbm is { } dbm ? $"{value:F0}% · {dbm} dBm" : $"{value:F0}%";
+            return row with { SignalSummary = label };
+        }).ToArray();
+    }
+
     public bool HasFileService => Candidate?.Routes.FileTransfer is not null && !string.IsNullOrEmpty(PublicKeyFingerprint);
     private bool CanStartProductConnection => !string.IsNullOrWhiteSpace(DeviceId) && !string.IsNullOrWhiteSpace(PublicKeyFingerprint) &&
         (Candidate?.Routes.Control is not null || Candidate?.Routes.RemoteDesktop is not null);
@@ -498,7 +519,7 @@ public sealed record DiscoveredPeerView(
             candidate.CapabilitiesSummary,
             candidate.Peer.ProtocolVersion,
             candidate.TrustSummary,
-            FormatProductActionSummary(candidate.ProductActionTargets)) { Candidate = candidate };
+            FormatProductActionSummary(candidate.ProductActionTargets)) { Candidate = candidate, SignalPercent = candidate.Signal?.Percent };
 
     private static string FormatProductActionSummary(IReadOnlyList<ProductSessionActionTarget> targets)
     {

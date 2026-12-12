@@ -404,7 +404,7 @@
                             TextTrimming="CharacterEllipsis"
                             Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                         <TextBlock
-                            Text="{Binding DeviceId}"
+                            Text="{Binding SummaryDetail}"
                             FontSize="12"
                             TextTrimming="CharacterEllipsis"
                             Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
@@ -720,6 +720,7 @@
                             <Run Text="{Binding Platform}" />
                             <Run Text=" &#x2022; " />
                             <Run Text="{Binding ServiceKind}" />
+                            <Run Text="  " /><Run Text="{Binding SignalSummary}" />
                         </TextBlock>
                         <!-- Connection-type chip: transport icon + ServiceKind label -->
                         <Border
@@ -2045,24 +2046,24 @@
                                         <!-- E721 = Search (magnifier) ~ SF "magnifyingglass", cyan -->
                                         <FontIcon Glyph="&#xE721;" FontSize="16" Foreground="{StaticResource SkyBridgeAccentSecondaryBrush}" VerticalAlignment="Center" />
                                         <TextBlock x:Uid="DashboardDeviceDiscoveryPanelTitle" Grid.Column="1" Text="Device Discovery" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" VerticalAlignment="Center" />
-                                        <!-- Live count badge (DiscoveredPeerCount raises change
+                                        <!-- Live count badge (DashboardDiscoveredPeerCount raises change
                                              notifications via WorkspaceCountNotifier). -->
                                         <Border Grid.Column="2" Style="{StaticResource Badge}" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding DiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                            <TextBlock Text="{Binding DashboardDiscoveredPeerCount}" FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                                         </Border>
                                     </Grid>
                                     <!-- Populated list (Visible when count > 0) -->
                                     <ItemsControl
                                         AutomationProperties.AutomationId="Skybridge.Dashboard.DeviceDiscoverySummary"
-                                        ItemsSource="{Binding DiscoveredPeers}"
+                                        ItemsSource="{Binding DashboardDiscoveredPeers}"
                                         ItemTemplate="{StaticResource DashboardDeviceSummaryRowTemplate}"
-                                        Visibility="{Binding DiscoveredPeerCount, Converter={StaticResource CountToVisibilityConverter}}" />
+                                        Visibility="{Binding DashboardDiscoveredPeerCount, Converter={StaticResource CountToVisibilityConverter}}" />
                                     <!-- Honest empty state (Visible when count == 0) -->
                                     <StackPanel
                                         Spacing="6"
                                         Padding="0,18"
                                         HorizontalAlignment="Center"
-                                        Visibility="{Binding DiscoveredPeerCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}">
+                                        Visibility="{Binding DashboardDiscoveredPeerCount, Converter={StaticResource CountToVisibilityConverter}, ConverterParameter=Empty}">
                                         <FontIcon Glyph="&#xE721;" FontSize="28" Foreground="{StaticResource SkyBridgeTextMutedBrush}" HorizontalAlignment="Center" />
                                         <TextBlock x:Uid="DashboardDeviceDiscoveryEmptyTitle" Text="No Devices Found" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" HorizontalAlignment="Center" />
                                         <TextBlock x:Uid="DashboardDeviceDiscoveryEmptySubtitle" Text="Open Device Discovery to start scanning" FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" TextAlignment="Center" HorizontalAlignment="Center" />
