@@ -23,6 +23,7 @@ internal static class WindowsLanConnectionInfo
         var octets = address.GetAddressBytes();
         if (octets[0] is 0 or 127 or >= 224 || octets[0] == 169 && octets[1] == 254)
             throw new InvalidDataException("This address cannot be used as a LAN connection hint.");
+        if (identity.DeviceId.Contains('=')) throw new InvalidDataException("The public device identifier is not canonical.");
         ValidateText(identity.DeviceId, 256); ValidateText(identity.DeviceName, 128);
         var fingerprint = identity.ProtocolPublicKeyFingerprint;
         if (fingerprint.Length != 64 || fingerprint.Any(c => c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))
@@ -53,25 +54,45 @@ internal static class WindowsLanConnectionInfo
 internal sealed class LanConnectionInfoPublication
 {
     private readonly Func<IPEndPoint> _readCurrentEndpoint;
+    private readonly Func<CancellationToken, Task<bool>> _stillAttached;
     private readonly IPEndPoint _endpoint;
     private readonly string _text;
 
-    internal LanConnectionInfoPublication(RemoteControlPairingMaterial identity, Func<IPEndPoint> readCurrentEndpoint)
+    internal LanConnectionInfoPublication(RemoteControlPairingMaterial identity,
+        Func<CancellationToken, Task<bool>> stillAttached, Func<IPEndPoint> readCurrentEndpoint)
     {
         ArgumentNullException.ThrowIfNull(readCurrentEndpoint);
+        ArgumentNullException.ThrowIfNull(stillAttached);
         _readCurrentEndpoint = readCurrentEndpoint;
+        _stillAttached = stillAttached;
         var current = readCurrentEndpoint();
         _endpoint = new(new IPAddress(current.Address.GetAddressBytes()), current.Port);
         _text = WindowsLanConnectionInfo.Encode(_endpoint, identity);
     }
 
-    internal Task CopyAsync(Func<string, Task> copy)
+    internal void RequireCurrentOwner()
+    {
+        if (!_endpoint.Equals(_readCurrentEndpoint()))
+            throw new InvalidOperationException("The MAIN listener changed. Refresh its connection information.");
+    }
+
+    // The bound socket can still have its old endpoint after an adapter
+    // disappears. Verify the original interface as well as the owner.
+    internal async Task<string> ReadCurrentAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!await _stillAttached(token).WaitAsync(TimeSpan.FromSeconds(5), token))
+            throw new InvalidOperationException("The selected network interface changed.");
+        token.ThrowIfCancellationRequested();
+        RequireCurrentOwner();
+        return _text;
+    }
+
+    internal async Task CopyAsync(Func<string, Task> copy, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(copy);
-        if (!_endpoint.Equals(_readCurrentEndpoint()))
-            throw new InvalidOperationException("The MAIN listener changed. Copy its current connection information again.");
-        // This is effect admission. No promise is made that a published route will
-        // remain reachable after this check or after the clipboard operation.
-        return copy(_text);
+        var text = await ReadCurrentAsync(token);
+        token.ThrowIfCancellationRequested();
+        await copy(text);
     }
 }

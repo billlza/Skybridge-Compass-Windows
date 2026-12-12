@@ -2203,4 +2203,16 @@
   <data name="SettingsNetworkNone" xml:space="preserve">
     <value>无网络</value>
   </data>
+  <data name="DesktopActionLanShareNearby" xml:space="preserve"><value>连接到本机</value></data>
+  <data name="DesktopActionLanShareQr" xml:space="preserve"><value>局域网直连</value></data>
+  <data name="LanShareTitle" xml:space="preserve"><value>连接到这台电脑</value></data>
+  <data name="LanShareHelp" xml:space="preserve"><value>在手机 SkyBridge 中选择扫码连接，然后在两端核对身份。请保持局域网互通和本机接收开启。</value></data>
+  <data name="LanShareNeedsListener" xml:space="preserve"><value>请先登录，在文件传输或音频接收中选择网卡并开启接收，再回来刷新。</value></data>
+  <data name="LanShareRefresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="LanShareDetail" xml:space="preserve"><value>高级连接信息</value></data>
+  <data name="LanShareCode" xml:space="preserve"><value>连接本机二维码</value></data>
+  <data name="LanShareRead" xml:space="preserve"><value>正在核对本机连接信息…</value></data>
+  <data name="LanShareChanged" xml:space="preserve"><value>连接或身份已变化。请确认接收仍在运行，然后刷新。改变握手方式后请重启应用。</value></data>
+  <data name="LanShareImageFailed" xml:space="preserve"><value>无法生成二维码。请刷新后重试。</value></data>
+  <data name="LanShareCopy" xml:space="preserve"><value>复制连接信息</value></data>
 </root>

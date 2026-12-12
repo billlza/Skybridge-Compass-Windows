@@ -29,7 +29,7 @@ public sealed partial class RemoteControlIdentityStore
         RequireCurrentMode();
     }
 
-    private void RequireCurrentMode()
+    internal void RequireCurrentMode()
     {
         if (_readMode is not null && _readMode() != _mode)
             throw new InvalidOperationException("The handshake mode changed. Restart the app before making another connection.");

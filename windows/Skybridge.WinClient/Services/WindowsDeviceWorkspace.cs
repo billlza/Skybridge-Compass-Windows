@@ -37,6 +37,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     private volatile bool _disposed;
     private Audio.AudioReceiveHost? _audioReceiveHost;
     private LanProductControlListener? _mainListener;
+    private RemoteControlNetworkInterface? _mainNetwork;
     private LanProductControlListener? _audioFileListener;
     internal Audio.AudioOriginalFileReceiveRegistry OriginalAudioFiles { get; } = new();
     private WindowsRemoteControlAdvertisement? _mainAdvertisement, _transferAdvertisement;
@@ -63,14 +64,20 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         {
             var listener = _mainListener ?? throw new InvalidOperationException("Enable reception before copying connection information.");
             var identity = _identity ?? throw new InvalidOperationException("The local device identity is unavailable.");
-            return new(identity.PublicMaterial, () =>
+            var network = _mainNetwork ?? throw new InvalidOperationException("No current MAIN network.");
+            return new(identity.PublicMaterial,
+                async token => (await OperatorNetworkInterfacesAsync(token).ConfigureAwait(false)).Contains(network), () =>
             {
                 lock (_stateGate)
                 {
                     ObjectDisposedException.ThrowIf(_disposed, this);
                     if (_mainStarting || !ReferenceEquals(listener, _mainListener) || !ReferenceEquals(identity, _identity))
                         throw new InvalidOperationException("The MAIN listener owner changed.");
-                    return (IPEndPoint)listener.RequireLiveListener().LocalEndpoint;
+                    identity.RequireCurrentMode();
+                    var endpoint = (IPEndPoint)listener.RequireLiveListener().LocalEndpoint;
+                    if (!endpoint.Address.Equals(network.Address))
+                        throw new InvalidOperationException("The MAIN listener no longer uses the selected address.");
+                    return endpoint;
                 }
             });
         }
@@ -140,7 +147,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                 RunIncomingMainPeerAsync(client, identity, local, material, refresh, pairing, authorization, filePort, transferListener != null, cancellation),
                 () => !_disposed && authorization.IsCurrent);
             var advertisement = new WindowsRemoteControlAdvertisement();
-            lock (_stateGate) { _mainListener = listener; _mainAdvertisement = advertisement; }
+            lock (_stateGate) { _mainListener = listener; _mainNetwork = selected; _mainAdvertisement = advertisement; }
             try
             {
                 listener.Start(selected.Address, token);
@@ -218,7 +225,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         // still throw from their DisposeAsync on every subsequent cleanup attempt.
         _mainObservation = Task.FromResult<Exception?>(null);
         if (failures.Count != 0) throw new AggregateException("Incoming MAIN could not fully stop.", failures);
-        lock (_stateGate) { _mainListener = null; _audioFileListener = null; _mainAdvertisement = null; _transferAdvertisement = null; }
+        lock (_stateGate) { _mainListener = null; _mainNetwork = null; _audioFileListener = null; _mainAdvertisement = null; _transferAdvertisement = null; }
     }
     private async Task<Exception?> ObserveIncomingMainEndAsync(LanProductControlListener listener, LanProductControlListener? fileListener,
         WindowsRemoteControlAdvertisement advertisement, WindowsRemoteControlAdvertisement? fileAdvertisement)

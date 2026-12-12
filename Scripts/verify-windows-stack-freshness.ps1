@@ -136,6 +136,8 @@ $vorticeWinUiVersion = Get-PackageReferenceVersion -Project $project -PackageId 
 $vorticeD3DCompilerVersion = Get-PackageReferenceVersion -Project $project -PackageId "Vortice.D3DCompiler"
 $protectedDataVersion = Get-PackageReferenceVersion -Project $project -PackageId "System.Security.Cryptography.ProtectedData"
 $contractTestsProject = [xml](Get-Content -Raw -LiteralPath $contractTestsProjectPath)
+$contractQrVersion = Get-PackageReferenceVersion -Project $contractTestsProject -PackageId "QRCoder"
+Assert-True -Condition ($contractQrVersion -eq $qrCoderVersion) -Message "ContractTests QRCoder must match the product renderer."
 $contractProtectedDataVersion = Get-PackageReferenceVersion -Project $contractTestsProject -PackageId "System.Security.Cryptography.ProtectedData"
 $runtimeSmoke = [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'windows/Skybridge.WinClient.RuntimeSmoke/Skybridge.WinClient.RuntimeSmoke.csproj'))
 $commandGateSource = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'Scripts/verify-windows-command-gates.ps1')

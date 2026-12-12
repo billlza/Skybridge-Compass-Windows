@@ -210,6 +210,35 @@ function Test-MonitorScroll($Window, $ClientProcess, $Folder) {
         ConvertTo-Json | Set-Content (Join-Path $Folder 'monitor-scroll.json')
 }
 
+# A fresh profile owns no receiving listener. Both built-in entry points
+# must explain that state without manufacturing a route or opening a port.
+function Test-LanShareWithoutListener($Window, $Surface) {
+    $entry = Assert-PresentAndVisibleByAutomationId -Root $Window -AutomationId "Skybridge.LanShare.$Surface"
+    Assert-True ($entry.Current.IsEnabled -and ![string]::IsNullOrWhiteSpace($entry.Current.Name)) "Missing accessible LAN action on $Surface."
+    $entry.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $refresh = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.LanShare.Refresh' -TimeoutSeconds 10
+    foreach ($phase in 'open','refresh') {
+        if ($phase -eq 'refresh') { $refresh.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+        $status = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.LanShare.Status'
+        $button = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.LanShare.Copy'
+        $preview = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.LanShare.Image'
+        Assert-True ($status.Current.Name -match '接收|reception|受信') "The LAN owner did not explain how to enable reception on $Surface during $phase."
+        Assert-True (!$button.Current.IsEnabled -and ($null -eq $preview -or $preview.Current.IsOffscreen)) 'A stopped listener exposed a copy action or a code.'
+    }
+    $refresh.SetFocus()
+    $focus = [System.Windows.Automation.AutomationElement]::FocusedElement
+    Assert-True ($focus.Current.ProcessId -eq $Window.Current.ProcessId) 'Cannot dismiss a foreign LAN dialog.'
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    $deadline = [DateTime]::UtcNow.AddSeconds(6)
+    do {
+        $sheet = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.LanShare.Refresh'
+        if ($null -eq $sheet -or $sheet.Current.IsOffscreen) { break }
+        Start-Sleep -Milliseconds 80
+    } until ([DateTime]::UtcNow -ge $deadline)
+    Assert-True ($null -eq $sheet -or $sheet.Current.IsOffscreen) 'LAN share dialog did not close.'
+    Write-Host "LAN share $Surface verified without a listener, including refresh and disabled copy."
+}
+
 function Test-DiscoveryPanels($Window, $ClientProcess, $Folder) {
     $railId = 'Skybridge.DeviceDiscovery.Mode.Code'
     $rail = Assert-VisibleByAutomationId -Root $Window -AutomationId $railId
@@ -234,9 +263,11 @@ function Test-DiscoveryPanels($Window, $ClientProcess, $Folder) {
     $hidden = Find-ByAutomationId -Root $Window -AutomationId 'Skybridge.CrossNetwork.CodeInput'
     Assert-True ($null -eq $hidden -or $hidden.Current.IsOffscreen) 'The code entry remains on the QR page.'
     Save-Scene $Window $ClientProcess $Folder 'DeviceDiscovery' 'devices-qr'
+    Test-LanShareWithoutListener $Window 'Qr'
     $local = Assert-VisibleByAutomationId -Root $Window -AutomationId 'Skybridge.DeviceDiscovery.Mode.LocalScan'
     $local.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     [void](Assert-VisibleByAutomationId -Root $Window -AutomationId 'WorkspaceAction.DeviceDiscoveryScan.ManualConnect')
+    Test-LanShareWithoutListener $Window 'Nearby'
 }
 
 # Exercise the shipped manual picker through UIA. No host credentials or

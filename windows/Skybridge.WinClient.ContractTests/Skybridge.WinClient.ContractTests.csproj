@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
     <PackageReference Include="Concentus" Version="2.2.3" />
     <PackageReference Include="SIPSorcery" Version="10.0.22" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
@@ -45,6 +46,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\Audio\AudioWavePcmFile.cs" Link="Services\Audio\AudioWavePcmFile.cs" />
     <Compile Include="WindowsLanConnectionInfoTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WindowsLanConnectionInfo.cs" Link="Services\WindowsLanConnectionInfo.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\LanDirectQrImage.cs" Link="Services\LanDirectQrImage.cs" />
     <Compile Include="LanProtocolIdentityBindingTests.cs" />
     <Compile Include="LanPibResponderTests.cs" />
     <Compile Include="LanFileFirstPairTests.cs" />

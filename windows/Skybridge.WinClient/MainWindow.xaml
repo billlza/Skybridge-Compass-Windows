@@ -2300,11 +2300,20 @@
                                     ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}"
                                     VerticalAlignment="Center" />
                             </Grid>
-                                <TextBox
-                                    x:Uid="DiscoverySearchBox"
-                                    Text="{Binding DiscoverySearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                    PlaceholderText="Search devices"
-                                    HorizontalAlignment="Stretch" />
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Uid="DiscoverySearchBox"
+                                        Text="{Binding DiscoverySearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        PlaceholderText="Search devices"
+                                        HorizontalAlignment="Stretch" />
+                                    <ContentControl IsTabStop="False" x:Name="LanShareNearbyAction" Grid.Column="1"
+                                            Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                            ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                </Grid>
                             <Expander x:Uid="AudioReceiveExpander" Visibility="{Binding IsDiscoveryLocalScanModeSelected, Converter={StaticResource BoolToVisibilityConverter}}" Header="Audio reception" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                 <StackPanel Spacing="10">
                                     <TextBlock x:Uid="AudioReceiveDescription" Text="Play audio from authenticated connected devices through an output you choose. Each request needs your approval." TextWrapping="Wrap" />
@@ -2394,6 +2403,8 @@
                                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                         <TextBlock x:Uid="DiscoveryQrBannerTitle" Text="Scan to Connect" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                                         <TextBlock x:Uid="DiscoveryQrBannerBody" Text="Generate an encrypted QR on this device, or scan another device's code to start a cross-network connection." FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" TextWrapping="Wrap" />
+                                        <ContentControl IsTabStop="False" x:Name="LanShareQrAction" HorizontalAlignment="Left" Margin="0,4,0,0"
+                                            ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

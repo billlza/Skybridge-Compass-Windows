@@ -2203,4 +2203,16 @@
   <data name="SettingsNetworkNone" xml:space="preserve">
     <value>ネットワーク接続なし</value>
   </data>
+  <data name="DesktopActionLanShareNearby" xml:space="preserve"><value>この PC に接続</value></data>
+  <data name="DesktopActionLanShareQr" xml:space="preserve"><value>LAN で直接接続</value></data>
+  <data name="LanShareTitle" xml:space="preserve"><value>この PC に接続</value></data>
+  <data name="LanShareHelp" xml:space="preserve"><value>スマートフォンの SkyBridge で読み取り、両端末の識別情報を確認してください。同じ LAN に接続し、受信を有効にしてください。</value></data>
+  <data name="LanShareNeedsListener" xml:space="preserve"><value>ログインし、ネットワークを選択してファイルまたは音声の受信を開始し、ここで更新してください。</value></data>
+  <data name="LanShareRefresh" xml:space="preserve"><value>更新</value></data>
+  <data name="LanShareDetail" xml:space="preserve"><value>接続情報</value></data>
+  <data name="LanShareCode" xml:space="preserve"><value>接続用 QR コード</value></data>
+  <data name="LanShareRead" xml:space="preserve"><value>接続情報を確認中…</value></data>
+  <data name="LanShareChanged" xml:space="preserve"><value>接続または識別情報が変わりました。受信を確認して更新してください。方式の変更後は再起動してください。</value></data>
+  <data name="LanShareImageFailed" xml:space="preserve"><value>QR コードを生成できません。更新して再試行してください。</value></data>
+  <data name="LanShareCopy" xml:space="preserve"><value>接続情報をコピー</value></data>
 </root>

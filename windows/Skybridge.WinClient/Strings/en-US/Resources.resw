@@ -2247,4 +2247,16 @@
   <data name="SettingsNetworkNone" xml:space="preserve">
     <value>No network access</value>
   </data>
+  <data name="DesktopActionLanShareNearby" xml:space="preserve"><value>Connect to this PC</value></data>
+  <data name="DesktopActionLanShareQr" xml:space="preserve"><value>Connect over LAN</value></data>
+  <data name="LanShareTitle" xml:space="preserve"><value>Connect to this PC</value></data>
+  <data name="LanShareHelp" xml:space="preserve"><value>Scan with SkyBridge on your phone, then verify the identity on both devices. Stay on the same LAN and keep reception enabled.</value></data>
+  <data name="LanShareNeedsListener" xml:space="preserve"><value>Sign in, select an adapter and enable file or audio reception, then return here and refresh.</value></data>
+  <data name="LanShareRefresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="LanShareDetail" xml:space="preserve"><value>Connection details</value></data>
+  <data name="LanShareCode" xml:space="preserve"><value>QR code for this PC</value></data>
+  <data name="LanShareRead" xml:space="preserve"><value>Checking the active listener…</value></data>
+  <data name="LanShareChanged" xml:space="preserve"><value>The connection or identity changed. Check reception and refresh. Restart the app if you changed handshake mode.</value></data>
+  <data name="LanShareImageFailed" xml:space="preserve"><value>Could not create the QR code. Refresh to try again.</value></data>
+  <data name="LanShareCopy" xml:space="preserve"><value>Copy connection info</value></data>
 </root>

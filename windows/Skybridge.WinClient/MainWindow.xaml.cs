@@ -86,6 +86,7 @@ public sealed partial class MainWindow : Window
         ViewModel.PropertyChanged += OnFileTransferAccountChanged;
         ViewModel.AccountSession.IdentityChanged += OnDesktopIdentityChanged;
         RootShell.DataContext = ViewModel;
+        InstallLanShareActions();
         RemoteControlHost = new RemoteControlHostViewModel(
             _remoteControlWorkspace,
             RemoteControlText,

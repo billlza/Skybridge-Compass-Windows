@@ -8,6 +8,12 @@ Use the same x64 package on Windows 10 21H2 or newer. Standard connections use M
 
 Go to **Settings → Advanced → Handshake mode** to select Automatic, Q-Periapt, X-Wing or ML-KEM-768. A specified mode limits new handshakes to that algorithm. Restart after changing the mode. An unavailable Q requirement stays saved. On an older system explicitly select a compatible mode to make new connections.
 
+## Connect from a phone on the same LAN
+
+Sign in and start file or audio reception on the intended adapter. On the discovery page, choose **Connect to this PC** in Nearby or **Connect over LAN** in the QR tab. Scan the code with SkyBridge on the phone. You can also copy the public connection information and paste it into the phone's direct connection form. Verify the device identity on both screens.
+
+The code contains the current IPv4 address, MAIN port, public device information and signer fingerprint. It grants no trust or account access. The sheet does not start reception. After an adapter, account or listener change, select the receiver again and refresh. An already copied address may become unreachable.
+
 ## Desktop connections
 
 From Remote Desktop, choose the manual connection action.
