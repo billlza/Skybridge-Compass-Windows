@@ -130,7 +130,7 @@ internal static class LanFileFirstPairTests
             var incoming = await ready.Task.WaitAsync(ct);
             Require(comparisons == 2 && left.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == host.ProtocolPublicKeyFingerprint &&
                 right.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == left.PublicMaterial.ProtocolPublicKeyFingerprint &&
-                left.TrustedPeers.Count == 0 && right.TrustedPeers.Count == 0 && incoming.LocalIdentity.Capabilities is ["file_transfer"],
+                left.TrustedPeers.Count == 0 && right.TrustedPeers.Count == 0 && incoming.LocalIdentity.Capabilities is ["file_transfer", "classic_resume", "classic_approval_v1"],
                 "First pairing did not create only mutually approved file authorities.");
             await using (var changedKem = new LanProductControlListener(async (client, token) =>
             {

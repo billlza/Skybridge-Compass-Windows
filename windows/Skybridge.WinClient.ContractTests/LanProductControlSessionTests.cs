@@ -33,6 +33,7 @@ internal static class LanProductControlSessionTests
     internal static IReadOnlyList<(string Name, Func<Task> Run)> ConnectedFileCases =>
     [
         ("connected LAN file recipient sends multi-chunk bytes with a verified receipt for either MAIN role", ConnectedFile),
+        ("authenticated LAN reopens a reset stream once, honors a smaller MACed offset and only transmits the suffix", AutomaticResume),
         ("connected LAN file recipient retires a changed route and rejects same-peer replacement", ChangedFileRoute)
     ];
     private const string PeerId = "id:1a2b3c4d-22aa-33bb-44cc-5555deadbeef";
@@ -147,6 +148,67 @@ internal static class LanProductControlSessionTests
             }
             finally { Directory.Delete(root, recursive: true); }
         }
+    }
+
+    private static async Task AutomaticResume()
+    {
+        await using var fixture = await Fixture.Connect();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        await fixture.Admit(peerFilePort: checked((ushort)((IPEndPoint)listener.LocalEndpoint).Port), extensions: true);
+        var recipient = fixture.Session.CurrentFileRecipient() ?? throw new Exception("Missing recipient.");
+        Require(recipient.SupportsResume && recipient.SupportsApproval, "Missing negotiated capabilities.");
+        Throws<InvalidOperationException>(() => fixture.Session.RequireFileRecipient(recipient with { SupportsApproval = false }));
+        var file = Path.Combine(AppContext.BaseDirectory, $"retry-{Guid.NewGuid():N}.bin");
+        var attempt = new ClassicSendAttempt();
+        var key = ClassicFileTransferWire.DeriveTransferKey(fixture.Keys, attempt.Id);
+        try
+        {
+            var data = RandomNumberGenerator.GetBytes(393217);
+            await File.WriteAllBytesAsync(file, data, fixture.Token);
+            var sending = ClassicFileTransferSender.SendToRecipientAsync(fixture.Session, recipient, attempt.Id, file,
+                null, fixture.Token, new FileSendSettings(65536, 1, true, 1), attempt);
+            using var saved = new MemoryStream();
+            ClassicFileMetadata metadata;
+            using (var peer = await listener.AcceptTcpClientAsync(fixture.Token))
+            {
+                var network = peer.GetStream();
+                var offer = await ClassicFileTransferFrames.ReadAsync(network, fixture.Token);
+                metadata = ClassicFileTransferWire.Decode<ClassicFileMetadata>(offer.Payload);
+                ClassicFileTransferWire.Verify(metadata, key);
+                await ClassicFileTransferReceiver.SendApprovalAsync(network, metadata, null, key, fixture.Token);
+                for (int i = 0; i < 2; ++i)
+                {
+                    var chunk = await ClassicFileTransferFrames.ReadAsync(network, fixture.Token);
+                    var bytes = ClassicFileTransferWire.OpenChunk(ClassicFileTransferWire.Decode<ClassicFileChunk>(chunk.Payload),
+                        i, data.Length - i * 65536, 65536, key);
+                    if (i == 0) saved.Write(bytes);
+                }
+                peer.LingerState = new LingerOption(true, 0);
+            }
+            using var resumed = await listener.AcceptTcpClientAsync(fixture.Token);
+            var stream = resumed.GetStream();
+            var frame = await ClassicFileTransferFrames.ReadAsync(stream, fixture.Token);
+            Require(frame.Type == ClassicFileFrameType.ResumeRequest, "Reconnect emitted metadata.");
+            var request = ClassicFileTransferWire.Decode<ClassicResumeRequest>(frame.Payload);
+            ClassicFileTransferWire.Verify(request, key);
+            Require(request.ResumeOffset >= 131072 && request.TransferId == attempt.Id, "Acknowledged a different transfer or lost progress.");
+            await ClassicFileTransferReceiver.SendResumeDecisionAsync(stream, request.TransferId, saved.Length, null, key, fixture.Token);
+            for (int index = 1; saved.Length < data.Length; ++index)
+            {
+                frame = await ClassicFileTransferFrames.ReadAsync(stream, fixture.Token);
+                Require(frame.Type == ClassicFileFrameType.Chunk, "Unexpected suffix frame.");
+                saved.Write(ClassicFileTransferWire.OpenChunk(ClassicFileTransferWire.Decode<ClassicFileChunk>(frame.Payload),
+                    index, data.Length - saved.Length, 65536, key));
+            }
+            Require((await ClassicFileTransferFrames.ReadAsync(stream, fixture.Token)).Type == ClassicFileFrameType.Complete
+                && saved.ToArray().SequenceEqual(data), "Reassembled data did not match.");
+            await ClassicFileTransferOperation.SendReceiptAsync(stream,
+                new(metadata.TransferId, true, saved.Length, 2, metadata.FileHash), key, fixture.Token);
+            var receipt = await sending;
+            Require(attempt.LastAccepted == 65536 && receipt.Bytes == data.Length && !listener.Pending(), "Resume offset, receipt or retry budget changed.");
+        }
+        finally { CryptographicOperations.ZeroMemory(key); File.Delete(file); }
     }
 
     private static async Task ChangedFileRoute()
@@ -501,12 +563,13 @@ internal static class LanProductControlSessionTests
             return new(local, remote, role, extensions ?? Array.Empty<byte>(), localFilePort, generalFiles, inboundOnly);
         }
         internal void Cancel() => _deadline.Cancel();
-        internal async Task Admit(string? peerSpelling = null, ushort peerFilePort = 8080)
+        internal async Task Admit(string? peerSpelling = null, ushort peerFilePort = 8080, bool extensions = false)
         {
             var admission = Session.CompleteAdmissionAsync(Token);
             Require((await Read()).Kind == LanControlMessageKind.Identity, "Missing local identity.");
             var ping = LanProductControlMessages.Payload<LanProductPing>(await Read());
-            await Send(LanControlMessageKind.Identity, Identity() with { DeviceId = peerSpelling ?? PeerId, FileTransferPort = peerFilePort });
+            await Send(LanControlMessageKind.Identity, Identity() with { DeviceId = peerSpelling ?? PeerId, FileTransferPort = peerFilePort,
+                Capabilities = extensions ? ["file_transfer", "classic_resume", "classic_approval_v1"] : ["file_transfer"] });
             await Send(LanControlMessageKind.Pong, ping);
             await admission;
         }

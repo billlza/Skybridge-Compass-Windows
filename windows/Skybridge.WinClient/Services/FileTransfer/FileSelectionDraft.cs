@@ -13,6 +13,28 @@ internal sealed class FileSelectionDraft
     private readonly List<DraftFile> _files = [];
     private (string Id, string Signer)? _recipient;
     private DraftFile? _unconfirmed;
+    private (DraftFile File, ClassicSendAttempt Attempt)? _continuation;
+    internal bool HasContinuation => _continuation is not null;
+
+    internal ClassicSendAttempt? Begin(DraftFile file, bool canResume)
+    {
+        if (_continuation is { } saved)
+        {
+            if (!canResume || saved.File != file)
+                throw new InvalidOperationException("Continue with the original device over a resume-capable connection.");
+            saved.Attempt.Begin();
+            return saved.Attempt;
+        }
+        return canResume ? new ClassicSendAttempt() : null;
+    }
+
+    internal void Retain(DraftFile file, ClassicSendAttempt attempt)
+    {
+        if (file.IsFolder || !attempt.HasPrefix || _files.FirstOrDefault() != file || _recipient == null || _unconfirmed != null)
+            throw new InvalidOperationException("No current verified file selection for this checkpoint.");
+        _continuation = (file, attempt);
+    }
+    internal void DropContinuation() => _continuation = null;
 
     internal IReadOnlyList<DraftFile> Files => _files.ToArray();
     internal bool NeedsReceiptCheck => _unconfirmed is not null;
@@ -35,11 +57,12 @@ internal sealed class FileSelectionDraft
         if (!Accepts(id, signer)) throw new InvalidOperationException("The pending files belong to another recipient.");
         _recipient = (id, signer);
     }
-    internal void MarkDeliveryUnconfirmed(DraftFile file) => _unconfirmed = file;
+    internal void MarkDeliveryUnconfirmed(DraftFile file) { _continuation = null; _unconfirmed = file; }
     internal void ConfirmRecipientChecked() => _unconfirmed = null;
 
     internal void Remove(DraftFile file)
     {
+        if (_continuation?.File == file) DropContinuation();
         _files.Remove(file);
         if (file == _unconfirmed) _unconfirmed = null;
         if (_files.Count == 0) Clear();
@@ -47,6 +70,7 @@ internal sealed class FileSelectionDraft
 
     internal void Clear()
     {
+        DropContinuation();
         _files.Clear();
         _recipient = null;
         _unconfirmed = null;

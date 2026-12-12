@@ -88,6 +88,8 @@ public sealed partial class MainWindow
         DraftPanel.Visibility = files.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         DraftFiles.ItemsSource = files;
         DraftFiles.IsEnabled = DraftClear.IsEnabled = DraftSend.IsEnabled = !sending;
+        DraftPause.Visibility = sending && _fileTransferWorkspace.CanPause ? Visibility.Visible : Visibility.Collapsed;
+        DraftSend.Content = RemoteControlText(_fileTransferWorkspace.CanContinue ? "FileTransferContinue" : "FileTransferStart");
         DraftCancel.Visibility = sending ? Visibility.Visible : Visibility.Collapsed;
     });
 
@@ -97,6 +99,7 @@ public sealed partial class MainWindow
         catch (Exception failure) { ViewModel.ApplyLiveFileTransfer(_fileTransferWorkspace.Snapshot(), failure.Message); }
     }
 
+    private void OnPauseDraft(object sender, RoutedEventArgs args) => _fileTransferWorkspace.PauseBatch();
     private void OnCancelDraft(object sender, RoutedEventArgs args) => _fileTransferWorkspace.CancelBatch();
     private void OnEditDraft(object sender, RoutedEventArgs args)
     {
@@ -217,7 +220,8 @@ public sealed partial class MainWindow
         public FileTransferSlots TransferSlots => window._fileTransferSlots;
         public FileSendSettings SendSettings
         {
-            get { window._operatorSettings.RequireTrustedTransferSettings(); return new(window.ViewModel.Settings.TransferBufferSize, window.ViewModel.Settings.TransferSpeedLimitMBps); }
+            get { window._operatorSettings.RequireTrustedTransferSettings(); return new(window.ViewModel.Settings.TransferBufferSize, window.ViewModel.Settings.TransferSpeedLimitMBps,
+                window.ViewModel.Settings.AutoRetryFailedTransfers, window.ViewModel.Settings.RetryCount); }
         }
         public PublishReceivedFile PublishIncoming => (partial, root, name, hash, authorize, token) =>
         {

@@ -19,6 +19,7 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
     private readonly PublishReceivedFile? _publish;
     private readonly Func<bool>? _keepAwake;
     private readonly FileTransferSlots? _slots;
+    private readonly ClassicFileCheckpoints _checkpoints = ClassicFileCheckpoints.ForCurrentUser();
     private readonly CancellationTokenSource _lifetime;
     private readonly Task _run;
 
@@ -83,46 +84,107 @@ internal sealed class ClassicFileTransferListener : IAsyncDisposable
             {
                 var stream = client.GetStream();
                 var first = await ClassicFileTransferOperation.ReadAsync(stream, TimeSpan.FromSeconds(5), _lifetime.Token).ConfigureAwait(false);
-                if (first.Type != ClassicFileFrameType.Metadata) throw new InvalidDataException("A new file connection must start with metadata.");
-                metadata = ClassicFileTransferWire.Decode<ClassicFileMetadata>(first.Payload);
-                ClassicFileTransferWire.ValidateMetadata(metadata);
+                ClassicResumeRequest? request = null;
+                if (first.Type == ClassicFileFrameType.ResumeRequest)
+                    request = ClassicFileTransferWire.Decode<ClassicResumeRequest>(first.Payload);
+                else if (first.Type == ClassicFileFrameType.Metadata)
+                {
+                    metadata = ClassicFileTransferWire.Decode<ClassicFileMetadata>(first.Payload);
+                    ClassicFileTransferWire.ValidateMetadata(metadata);
+                }
+                else throw new InvalidDataException("Expected file metadata or a resume request.");
                 var address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address
                     ?? throw new IOException("The incoming file connection has no IP endpoint.");
-                var session = _resolveSession(metadata.SenderDeviceId
+                var session = _resolveSession(request?.SenderDeviceId ?? metadata?.SenderDeviceId
                     ?? throw new InvalidDataException("The incoming file has no authenticated sender identity."));
-                _requireCurrent?.Invoke();
-                if (_requireCurrent != null && (session.LocalIdentity.FileTransferPort != Port ||
-                    session.LocalIdentity.Capabilities?.Contains("file_transfer", StringComparer.Ordinal) != true))
-                    throw new InvalidDataException("The sender has no ordinary file session on this receiver.");
-                var key = session.AuthorizeIncomingTransfer(metadata, address);
+                void RequireCurrent()
+                {
+                    _requireCurrent?.Invoke();
+                    if (!session.IsReady || !ReferenceEquals(session, _resolveSession(session.PeerDeviceId)))
+                        throw new InvalidOperationException("The incoming file session expired.");
+                    if (_requireCurrent != null && (session.LocalIdentity.FileTransferPort != Port ||
+                        session.LocalIdentity.Capabilities?.Contains("file_transfer", StringComparer.Ordinal) != true))
+                        throw new InvalidDataException("The sender has no ordinary file session on this receiver.");
+                }
+                RequireCurrent();
+                var key = request != null ? session.AuthorizeIncomingResume(request, address) :
+                    session.AuthorizeIncomingTransfer(metadata!, address);
                 using var operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, session.Lifetime);
                 try
                 {
                     using var approval = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
-                    approval.CancelAfter(TimeSpan.FromSeconds(45));
+                    approval.CancelAfter(TimeSpan.FromSeconds(request == null ? 60 : 10));
+                    ClassicPrefixRecord? retained = null;
+                    long accepted = 0;
+                    async Task Reject(string reason, bool denied = false)
+                    {
+                        if (request != null)
+                            await ClassicFileTransferReceiver.SendResumeDecisionAsync(stream, request.TransferId, 0, reason, key, operation.Token).ConfigureAwait(false);
+                        else if (metadata!.ApprovalProtocol != null)
+                            await ClassicFileTransferReceiver.SendApprovalAsync(stream, metadata, denied ? "denied" : "unavailable", key, operation.Token).ConfigureAwait(false);
+                        else
+                            await ClassicFileTransferOperation.SendReceiptAsync(stream, new(metadata.TransferId, false, 0, 2, Error: reason),
+                                key, operation.Token).ConfigureAwait(false);
+                    }
                     IDisposable? admitted = null;
                     if (_slots is not null)
                     {
                         try { admitted = await _slots.AcquireAsync(approval.Token).ConfigureAwait(false); }
                         catch (Exception error) when (error is IOException || (error is OperationCanceledException && !operation.IsCancellationRequested))
                         {
-                            await ClassicFileTransferOperation.SendReceiptAsync(stream,
-                                new(metadata.TransferId, false, 0, 2, Error: "The receiver's transfer queue is busy."), key, operation.Token).ConfigureAwait(false);
+                            await Reject("The receiver's transfer queue is busy.").ConfigureAwait(false);
                             throw;
                         }
                     }
                     using var slot = admitted;
                     operation.Token.ThrowIfCancellationRequested();
-                    var accepted = await _approve(metadata, _destination, approval.Token).ConfigureAwait(false);
-                    if (!accepted)
+                    var id = request?.TransferId ?? metadata!.TransferId;
+                    ClassicFileCheckpoints.Lease? lease = null;
+                    try { lease = _checkpoints.Acquire(ClassicCheckpointOwner.From(session, _destination), id); }
+                    catch (IOException)
                     {
-                        await ClassicFileTransferOperation.SendReceiptAsync(stream,
-                            new(metadata.TransferId, false, 0, 2, Error: "The receiver declined this file."), key, operation.Token).ConfigureAwait(false);
-                        throw new ClassicFileTransferRejectedException("The incoming file was declined.");
+                        await Reject("resume_destination_unavailable").ConfigureAwait(false);
+                        throw;
                     }
+                    using var checkpoint = lease;
+                    try
+                    {
+                        retained = checkpoint.Load();
+                        if (request != null)
+                        {
+                            if (retained == null || retained.Metadata.SenderDeviceId != request.SenderDeviceId)
+                                throw new InvalidDataException("No approved file checkpoint exists for this sender.");
+                            ClassicFileTransferWire.ValidateOffset(request.ResumeOffset, retained.Metadata);
+                            accepted = Math.Min(request.ResumeOffset, retained.Bytes);
+                            metadata = ClassicFileTransferWire.Authenticate(retained.Metadata, key);
+                        }
+                        else if (retained != null)
+                            throw new InvalidDataException("This file already has a retained checkpoint. Resume it by ID.");
+                    }
+                    catch (Exception error) when (error is InvalidDataException or IOException or CryptographicException or System.Text.Json.JsonException)
+                    {
+                        await Reject("resume_state_unavailable").ConfigureAwait(false);
+                        throw;
+                    }
+                    if (request == null)
+                    {
+                        bool approved;
+                        try { approved = await _approve(metadata!, _destination, approval.Token).ConfigureAwait(false); }
+                        catch (Exception) when (!operation.IsCancellationRequested)
+                        {
+                            await Reject("File approval is unavailable.").ConfigureAwait(false);
+                            throw;
+                        }
+                        if (!approved)
+                        {
+                            await Reject("The receiver declined this file.", true).ConfigureAwait(false);
+                            throw new ClassicFileTransferRejectedException("The incoming file was declined.");
+                        }
+                    }
+                    RequireCurrent();
                     using var power = WindowsPowerKeepAwake.ForFileTransfer(_keepAwake?.Invoke() == true);
-                    var result = await ClassicFileTransferReceiver.ReceiveAsync(stream, metadata, key,
-                        _destination, _progress, operation.Token, _requireCurrent, _publish).ConfigureAwait(false);
+                    var result = await ClassicFileTransferReceiver.ReceiveAsync(stream, metadata!, key,
+                        _destination, _progress, operation.Token, RequireCurrent, _publish, checkpoint, retained, accepted).ConfigureAwait(false);
                     _completed(metadata, result, null);
                 }
                 finally { CryptographicOperations.ZeroMemory(key); }

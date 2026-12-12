@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace Skybridge.WinClient.Services.FileTransfer;
 
-internal enum ClassicFileFrameType : uint { Metadata = 1, Chunk = 2, Complete = 3, Receipt = 4 }
+internal enum ClassicFileFrameType : uint { Metadata = 1, Chunk = 2, Complete = 3, Receipt = 4, ResumeRequest = 5, ResumeAck = 6, Approval = 7 }
 internal sealed record ClassicFileFrame(ClassicFileFrameType Type, byte[] Payload);
 
 /// <summary>Framing for one ordered classic file-transfer connection; its transaction owns the stream and cancellation.</summary>
@@ -33,9 +33,11 @@ internal static class ClassicFileTransferFrames
 
     private static void ValidateHeader(ClassicFileFrameType type, uint length)
     {
-        if (type is not (ClassicFileFrameType.Metadata or ClassicFileFrameType.Chunk or ClassicFileFrameType.Complete or ClassicFileFrameType.Receipt))
+        if (type is not (ClassicFileFrameType.Metadata or ClassicFileFrameType.Chunk or ClassicFileFrameType.Complete or ClassicFileFrameType.Receipt
+            or ClassicFileFrameType.ResumeRequest or ClassicFileFrameType.ResumeAck or ClassicFileFrameType.Approval))
             throw new InvalidDataException("Unsupported classic file-transfer frame type.");
-        if (length > ClassicFileTransferWire.MaximumMessageBytes || (type == ClassicFileFrameType.Complete ? length != 0 : length == 0))
+        if ((type is ClassicFileFrameType.Approval or ClassicFileFrameType.ResumeRequest or ClassicFileFrameType.ResumeAck && length > 2048) ||
+            length > ClassicFileTransferWire.MaximumMessageBytes || (type == ClassicFileFrameType.Complete ? length != 0 : length == 0))
             throw new InvalidDataException("Invalid classic file-transfer frame length.");
     }
 }

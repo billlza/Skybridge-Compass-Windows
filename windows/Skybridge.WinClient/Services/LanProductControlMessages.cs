@@ -93,7 +93,8 @@ internal static class LanProductControlMessages
             [new(pairing.ProtocolSigningAlgorithm, pairing.ProtocolPublicKey.ToArray())],
             DeviceName: pairing.DeviceName, Platform: "Windows", OsVersion: Environment.OSVersion.VersionString,
             AccountDisplayName: accountDevice.AccountDisplayName, NebulaId: accountDevice.NebulaId,
-            Capabilities: fileTransferPort is not null && advertiseGeneralFiles ? ["file_transfer"] : [], FileTransferPort: fileTransferPort);
+            Capabilities: fileTransferPort is not null && advertiseGeneralFiles ? ["file_transfer",
+                FileTransfer.ClassicFileTransferWire.ResumeCapability, FileTransfer.ClassicFileTransferWire.ApprovalCapability] : [], FileTransferPort: fileTransferPort);
     }
 
     internal static void ValidateIdentity(LanProductIdentity identity, ProductHandshakePeerContext expected,

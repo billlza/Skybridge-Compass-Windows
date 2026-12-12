@@ -9,34 +9,76 @@ internal static class ClassicFileTransferReceiver
 {
     internal static async Task<ClassicFileTransferResult> ReceiveAsync(Stream network, ClassicFileMetadata metadata,
         ReadOnlyMemory<byte> key, string destinationDirectory, IProgress<ClassicFileTransferProgress>? progress,
-        CancellationToken cancellationToken, Action? requireCurrent = null, PublishReceivedFile? publish = null)
+        CancellationToken cancellationToken, Action? requireCurrent = null, PublishReceivedFile? publish = null,
+        ClassicFileCheckpoints.Lease? checkpoint = null, ClassicPrefixRecord? retained = null, long accepted = 0)
     {
         ClassicFileTransferWire.Verify(metadata, key.Span);
         requireCurrent?.Invoke();
         string? partial = null;
         string? savedPath = null;
         bool ownsPartial = false;
+        bool answered = retained is null && metadata.ApprovalProtocol is null;
+        bool suspended = false;
         long received = 0;
         try
         {
             ValidateWindowsFileName(metadata.FileName);
             var root = ValidateReceiveDirectory(destinationDirectory);
             partial = Path.Combine(root, $".skybridge-{Guid.NewGuid():N}.part");
-            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
                 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 ownsPartial = true;
-                await ReceiveContentAsync(network, metadata, key, async (plaintext, token) =>
+                using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                if (retained != null)
                 {
-                    await output.WriteAsync(plaintext, token).ConfigureAwait(false);
-                    received += plaintext.Length;
-                    progress?.Report(new(metadata.TransferId, metadata.FileName, received, metadata.FileSize, true));
-                }, () => { cancellationToken.ThrowIfCancellationRequested(); requireCurrent?.Invoke(); }, cancellationToken).ConfigureAwait(false);
+                    if (checkpoint is null || metadata with { MetadataAuthTag = null } != retained.Metadata)
+                        throw new InvalidDataException("Resume has no matching file contract.");
+                    await checkpoint.RestoreAsync(retained, accepted, output, digest, cancellationToken).ConfigureAwait(false);
+                    received = accepted;
+                    requireCurrent?.Invoke();
+                    await SendResumeDecisionAsync(network, metadata.TransferId, accepted, null, key, cancellationToken).ConfigureAwait(false);
+                    answered = true;
+                    progress?.Report(new(metadata.TransferId, metadata.FileName, accepted, metadata.FileSize, true, $"Resumed · {accepted:N0} B"));
+                }
+                else if (metadata.ApprovalProtocol != null)
+                {
+                    requireCurrent?.Invoke();
+                    await SendApprovalAsync(network, metadata, null, key, cancellationToken).ConfigureAwait(false);
+                    answered = true;
+                }
+                try
+                {
+                    await ReceiveChunksAsync(network, metadata, key, async (plaintext, token) =>
+                    {
+                        await output.WriteAsync(plaintext, token).ConfigureAwait(false);
+                        received += plaintext.Length;
+                        progress?.Report(new(metadata.TransferId, metadata.FileName, received, metadata.FileSize, true));
+                    }, () => { cancellationToken.ThrowIfCancellationRequested(); requireCurrent?.Invoke(); },
+                    digest, received, cancellationToken).ConfigureAwait(false);
+                }
+                catch (ClassicStreamInterruptedException interruption) when (checkpoint != null && received > 0 && !cancellationToken.IsCancellationRequested)
+                {
+                    requireCurrent?.Invoke();
+                    try
+                    {
+                        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                        await checkpoint.SaveAsync(metadata, output, received, cancellationToken).ConfigureAwait(false);
+                        suspended = true;
+                    }
+                    catch (Exception persistence) { throw new AggregateException("Could not retain the verified file prefix.", interruption, persistence); }
+                    throw;
+                }
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
+                output.Position = 0;
+                var readback = await SHA256.HashDataAsync(output, cancellationToken).ConfigureAwait(false);
+                if (output.Length != metadata.FileSize || Convert.ToHexStringLower(readback) != metadata.FileHash)
+                    throw new IOException("The file on disk differs from the authenticated file.");
             }
             cancellationToken.ThrowIfCancellationRequested();
             requireCurrent?.Invoke();
+            if (retained != null) checkpoint!.Remove();
             savedPath = await (publish ?? PublishVerifiedAsync)(partial, root, metadata.FileName, metadata.FileHash,
                 effect => { cancellationToken.ThrowIfCancellationRequested(); requireCurrent?.Invoke(); effect(); }, cancellationToken).ConfigureAwait(false);
             await ClassicFileTransferOperation.SendReceiptAsync(network,
@@ -49,20 +91,34 @@ internal static class ClassicFileTransferReceiver
             // Before commit, remove only the private staging file owned by this operation.
             try { if (savedPath is null && ownsPartial && partial is not null) File.Delete(partial); }
             catch (Exception cleanup) { throw new AggregateException("Receive failed and its partial file could not be removed.", failure, cleanup); }
+            if (suspended) throw new ClassicFilePausedException(received, failure);
             if (savedPath is not null) throw new IOException("The file was saved, but its receipt could not be delivered: " + savedPath, failure);
             if (!cancellationToken.IsCancellationRequested)
             {
                 try
                 {
-                    await ClassicFileTransferOperation.SendReceiptAsync(network,
-                        new(metadata.TransferId, false, received, 2, Error: "The receiver could not validate and save the complete file."),
-                        key, cancellationToken).ConfigureAwait(false);
+                    if (!answered && retained != null)
+                        await SendResumeDecisionAsync(network, metadata.TransferId, 0, "resume_state_invalid", key, cancellationToken).ConfigureAwait(false);
+                    else if (!answered)
+                        await SendApprovalAsync(network, metadata, "unavailable", key, cancellationToken).ConfigureAwait(false);
+                    else
+                        await ClassicFileTransferOperation.SendReceiptAsync(network,
+                            new(metadata.TransferId, false, received, 2, Error: "The receiver could not validate and save the complete file."),
+                            key, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception receiptFailure) { throw new AggregateException("Receive and failure-receipt delivery failed.", failure, receiptFailure); }
             }
             throw;
         }
     }
+
+    internal static Task SendResumeDecisionAsync(Stream stream, string id, long offset, string? error,
+        ReadOnlyMemory<byte> key, CancellationToken token) => ClassicFileTransferOperation.WriteAsync(stream,
+            ClassicFileFrameType.ResumeAck, ClassicFileTransferWire.Encode(ClassicFileTransferWire.ResumeAck(id, offset, error, key.Span)), token);
+
+    internal static Task SendApprovalAsync(Stream stream, ClassicFileMetadata metadata, string? refusal,
+        ReadOnlyMemory<byte> key, CancellationToken token) => ClassicFileTransferOperation.WriteAsync(stream,
+            ClassicFileFrameType.Approval, ClassicFileTransferWire.Encode(ClassicFileTransferWire.Approval(metadata, refusal, key.Span)), token);
 
     // Shared classic framing/crypto/hash path. The sink owns storage and must retain
     // any admitted write until actual completion. No receipt or pathname is created here.
@@ -71,9 +127,18 @@ internal static class ClassicFileTransferReceiver
         Action requireAuthorization, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(write); ArgumentNullException.ThrowIfNull(requireAuthorization);
-        Check(); ClassicFileTransferWire.Verify(metadata, key.Span); Check();
+        cancellationToken.ThrowIfCancellationRequested();
+        requireAuthorization();
+        ClassicFileTransferWire.Verify(metadata, key.Span);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        long received = 0; int index = 0;
+        await ReceiveChunksAsync(network, metadata, key, write, requireAuthorization, digest, 0, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ReceiveChunksAsync(Stream network, ClassicFileMetadata metadata, ReadOnlyMemory<byte> key,
+        Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> write, Action requireAuthorization, IncrementalHash digest,
+        long received, CancellationToken cancellationToken)
+    {
+        int index = checked((int)(received / metadata.ChunkSize));
         while (received < metadata.FileSize)
         {
             Check();

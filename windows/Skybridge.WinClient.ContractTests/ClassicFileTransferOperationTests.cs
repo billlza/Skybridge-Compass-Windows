@@ -11,6 +11,8 @@ internal static class ClassicFileTransferOperationTests
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
         ("classic file workers commit exact disk bytes and authenticated receipts including empty files", RoundTrip),
+        ("classic user pause resumes the retained on-disk prefix after reopening, with new session keys and a verified receipt", ResumeAfterPause),
+        ("changed sources, wrong owners and altered retained bytes cannot resume or publish", ChangedCheckpoint),
         ("a lost final receipt requires checking the recipient and a verified rejection does not", MissingReceipt),
         ("classic scan refusal discards staged bytes and produces a verified negative receipt", () => ScanAtCommit(null)),
         ("sender settings reject unsupported values and cancellation interrupts the rate limiter", SettingsBoundary),
@@ -27,6 +29,121 @@ internal static class ClassicFileTransferOperationTests
     private static readonly LanProductIdentity Identity = new("id:fixture-device", [new(0x0101, new byte[1184])], 1,
         DeviceName: "Fixture", Platform: "Windows");
     private static void Require(bool value, string reason) { if (!value) throw new InvalidOperationException(reason); }
+
+    private sealed class PauseFirst(ClassicSendAttempt attempt) : IProgress<ClassicFileTransferProgress>
+    {
+        public void Report(ClassicFileTransferProgress value) { if (value.Bytes == 65536) attempt.Pause(); }
+    }
+
+    private sealed class IsolatedProtector : ISessionProtector
+    {
+        private readonly byte[] _key = RandomNumberGenerator.GetBytes(32);
+        public byte[] Protect(byte[] bytes)
+        {
+            using var aes = new AesGcm(_key, 16);
+            var result = new byte[bytes.Length + 28];
+            RandomNumberGenerator.Fill(result.AsSpan(0, 12));
+            aes.Encrypt(result.AsSpan(0, 12), bytes, result.AsSpan(28), result.AsSpan(12, 16));
+            return result;
+        }
+        public byte[] Unprotect(byte[] bytes)
+        {
+            using var aes = new AesGcm(_key, 16);
+            var result = new byte[bytes.Length - 28];
+            aes.Decrypt(bytes.AsSpan(0, 12), bytes.AsSpan(28), bytes.AsSpan(12, 16), result);
+            return result;
+        }
+    }
+
+    private static async Task ResumeAfterPause()
+    {
+        await using var first = await Fixture.Connect();
+        var source = Path.Combine(first.Root, "resumable.bin");
+        var data = RandomNumberGenerator.GetBytes(393217);
+        await File.WriteAllBytesAsync(source, data);
+        var owner = new ClassicCheckpointOwner("local", "local-sign", Identity.DeviceId, "peer-sign", first.Destination);
+        var folder = Path.Combine(first.Root, "prefixes");
+        ISessionProtector protector = OperatingSystem.IsWindows() ? new DpapiSessionProtector() : new IsolatedProtector();
+        var attempt = new ClassicSendAttempt();
+        var settings = new FileSendSettings(65536, 0, false);
+        Require(settings.AutomaticResumeAttempts == 0 && new FileSendSettings(65536, 0, true, 2).AutomaticResumeAttempts == 2,
+            "Automatic resume settings were not respected.");
+        using (var lease = new ClassicFileCheckpoints(folder, protector).Acquire(owner, attempt.Id))
+        {
+            await using var selected = await ClassicFileTransferSender.PrepareAsync(source, attempt.Id, Identity, Key, first.Token, settings, true, attempt);
+            var sending = ClassicFileTransferSender.SendAsync(first.Send, selected, Key, new PauseFirst(attempt), first.Token);
+            var metadata = await first.Metadata();
+            Require(!first.Receive.DataAvailable, "Content arrived before the operator approved the metadata.");
+            var receiving = ClassicFileTransferReceiver.ReceiveAsync(first.Receive, metadata, Key, first.Destination, null, first.Token, checkpoint: lease);
+            try { await sending; throw new Exception("Pause completed a file."); }
+            catch (ClassicFilePausedException) { first.Send.Close(); }
+            try { await receiving; throw new Exception("The incomplete file was published."); }
+            catch (ClassicFilePausedException) { }
+            Require(attempt.Offered == 65536 && !Directory.EnumerateFileSystemEntries(first.Destination).Any(),
+                "The pause boundary was lost or staging leaked.");
+        }
+        using var reopened = new ClassicFileCheckpoints(folder, protector).Acquire(owner, attempt.Id);
+        var retained = reopened.Load() ?? throw new Exception("Missing persisted prefix.");
+        await using var second = await Fixture.Connect();
+        var nextKey = RandomNumberGenerator.GetBytes(32);
+        attempt.Begin();
+        await using var continued = await ClassicFileTransferSender.PrepareAsync(source, attempt.Id, Identity, nextKey, second.Token, settings, true, attempt);
+        var result = ClassicFileTransferSender.SendAsync(second.Send, continued, nextKey, null, second.Token);
+        var frame = await ClassicFileTransferFrames.ReadAsync(second.Receive, second.Token);
+        Require(frame.Type == ClassicFileFrameType.ResumeRequest, "Resuming sent a new file offer.");
+        var request = ClassicFileTransferWire.Decode<ClassicResumeRequest>(frame.Payload);
+        ClassicFileTransferWire.Verify(request, nextKey);
+        var current = ClassicFileTransferWire.Authenticate(retained.Metadata, nextKey);
+        var saved = await ClassicFileTransferReceiver.ReceiveAsync(second.Receive, current, nextKey, first.Destination, null,
+            second.Token, checkpoint: reopened, retained: retained, accepted: Math.Min(request.ResumeOffset, retained.Bytes));
+        var receipt = await result;
+        Require(attempt.LastAccepted == 65536 && saved.Bytes == data.Length && receipt.FileHash == Convert.ToHexStringLower(SHA256.HashData(data)) &&
+            receipt.TransferId == attempt.Id && (await File.ReadAllBytesAsync(saved.SavedPath!)).SequenceEqual(data) && reopened.Load() == null,
+            "Resumed file, readback, receipt or checkpoint cleanup differed.");
+    }
+
+    private static async Task ChangedCheckpoint()
+    {
+        await using var fixture = await Fixture.Connect();
+        var path = Path.Combine(fixture.Root, "changed.bin");
+        var data = RandomNumberGenerator.GetBytes(131072);
+        await File.WriteAllBytesAsync(path, data);
+        var attempt = new ClassicSendAttempt();
+        var settings = new FileSendSettings(65536, 0);
+        await using (var original = await ClassicFileTransferSender.PrepareAsync(path, attempt.Id, Identity, Key, fixture.Token, settings, true, attempt))
+            attempt.RecordProgress(65536);
+        data[0] ^= 1;
+        await File.WriteAllBytesAsync(path, data);
+        try
+        {
+            await using var other = await ClassicFileTransferSender.PrepareAsync(path, attempt.Id, Identity, Key, fixture.Token, settings, true, attempt);
+            throw new Exception("Changed file accepted on resume.");
+        }
+        catch (InvalidDataException) { }
+        var owner = new ClassicCheckpointOwner("local", "sign", Identity.DeviceId, "peer", fixture.Destination);
+        var folder = Path.Combine(fixture.Root, "checkpoints");
+        var store = new ClassicFileCheckpoints(folder, new IsolatedProtector());
+        using var lease = store.Acquire(owner, attempt.Id);
+        await using var source = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        source.SetLength(65536);
+        await lease.SaveAsync(attempt.Original!, source, 65536, fixture.Token);
+        using var otherOwner = store.Acquire(owner with { PeerSigner = "changed" }, attempt.Id);
+        Require(otherOwner.Load() == null, "A different key inherited the grant.");
+        var prefix = lease.Load() ?? throw new Exception("Missing prefix.");
+        var record = Directory.GetFiles(folder, "*.resume").Single();
+        var bytes = await File.ReadAllBytesAsync(record);
+        bytes[^1] ^= 1;
+        await File.WriteAllBytesAsync(record, bytes);
+        source.SetLength(0);
+        source.Position = 0;
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        try { await lease.RestoreAsync(prefix, 65536, source, digest, fixture.Token); throw new Exception("Altered bytes were accepted."); }
+        catch (InvalidDataException) { }
+        Require(!ClassicFileTransferSender.CanResume(new InvalidDataException(), attempt, attempt.Original!, default) &&
+            !ClassicFileTransferSender.CanResume(new FileDeliveryUnconfirmedException(new IOException()), attempt, attempt.Original!, default) &&
+            !ClassicFileTransferSender.CanResume(new ClassicFileTransferRejectedException("declined"), attempt, attempt.Original!, default),
+            "A failed authorization or unconfirmed delivery was retried.");
+    }
 
     private static async Task RoundTrip()
     {

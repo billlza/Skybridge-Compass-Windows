@@ -527,7 +527,7 @@ foreach ($templateSignal in @(
 [xml]$actionTemplateDocument = $mainWindow
 $draft = $actionTemplateDocument.SelectSingleNode("//*[local-name()='Border' and @*[local-name()='Name' and .='DraftPanel']]")
 Assert-True ($null -ne $draft -and $null -ne $draft.SelectSingleNode("ancestor::*[contains(@Visibility, 'IsFileTransferTransferTabSelected')]")) "The pending batch must belong to the transfer tab."
-foreach ($entry in @{Send="OnSendDraft"; Clear="OnEditDraft"; Cancel="OnCancelDraft"}.GetEnumerator()) {
+foreach ($entry in @{Send="OnSendDraft"; Clear="OnEditDraft"; Pause="OnPauseDraft"; Cancel="OnCancelDraft"}.GetEnumerator()) {
     $id = "Skybridge.FileTransfer.Draft." + $entry.Key
     $buttons = @($draft.SelectNodes(".//*[local-name()='Button' and @AutomationProperties.AutomationId='$id']"))
     Assert-True ($buttons.Count -eq 1 -and $buttons[0].GetAttribute("Click") -eq $entry.Value) "Missing native draft action: $id"

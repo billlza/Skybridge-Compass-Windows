@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 namespace Skybridge.WinClient.Services;
 
 internal sealed record LanFileRecipient(Guid RouteGeneration, string DeviceId, string SignerFingerprint,
-    ushort Port, string DisplayName);
+    ushort Port, string DisplayName, bool SupportsResume = false, bool SupportsApproval = false);
 
 /// <summary>One authenticated compatible-LAN control session shared by native feature operations.</summary>
 internal sealed class LanProductControlSession : IAsyncDisposable
@@ -294,9 +294,18 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             var port = GeneralFilePort(identity);
             if (!IsReady || port is null) return null;
             return new(_fileRouteGeneration, _peer.PeerDeviceId, PeerHandshakeIdentity.Fingerprint,
-                port.Value, string.IsNullOrWhiteSpace(identity?.DeviceName) ? _peer.PeerDeviceId : identity.DeviceName);
+                port.Value, string.IsNullOrWhiteSpace(identity?.DeviceName) ? _peer.PeerDeviceId : identity.DeviceName,
+                HasFileCapability(identity, FileTransfer.ClassicFileTransferWire.ResumeCapability),
+                HasFileCapability(identity, FileTransfer.ClassicFileTransferWire.ApprovalCapability));
         }
     }
+
+    private static bool HasFileCapability(LanProductIdentity? identity, string capability) =>
+        identity?.Capabilities?.Any(c => string.Equals(c.Trim(), capability, StringComparison.OrdinalIgnoreCase)) == true;
+
+    private static bool FileProtocolChanged(LanProductIdentity? previous, LanProductIdentity current) =>
+        HasFileCapability(previous, FileTransfer.ClassicFileTransferWire.ResumeCapability) != HasFileCapability(current, FileTransfer.ClassicFileTransferWire.ResumeCapability) ||
+        HasFileCapability(previous, FileTransfer.ClassicFileTransferWire.ApprovalCapability) != HasFileCapability(current, FileTransfer.ClassicFileTransferWire.ApprovalCapability);
 
     private static ushort? GeneralFilePort(LanProductIdentity? identity) =>
         identity?.FileTransferPort is > 0 && identity.Capabilities?.Contains("file_transfer", StringComparer.Ordinal) == true
@@ -309,7 +318,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             var current = CurrentFileRecipient();
             if (current is null || selected.RouteGeneration != current.RouteGeneration ||
                 selected.DeviceId != current.DeviceId || selected.SignerFingerprint != current.SignerFingerprint ||
-                selected.Port != current.Port)
+                selected.Port != current.Port || selected.SupportsResume != current.SupportsResume ||
+                selected.SupportsApproval != current.SupportsApproval)
                 throw new InvalidOperationException("The selected file receiver or its authenticated connection has changed. Select the device again.");
             return _fileRouteLifetime.Token;
         }
@@ -353,17 +363,28 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         }
     }
 
-    internal byte[] AuthorizeIncomingTransfer(FileTransfer.ClassicFileMetadata metadata, IPAddress remoteAddress)
+    internal byte[] AuthorizeIncomingTransfer(FileTransfer.ClassicFileMetadata metadata, IPAddress remoteAddress) =>
+        AuthorizeIncoming(metadata.SenderDeviceId, metadata.TransferId, remoteAddress, key => FileTransfer.ClassicFileTransferWire.Verify(metadata, key));
+
+    internal byte[] AuthorizeIncomingResume(FileTransfer.ClassicResumeRequest request, IPAddress remoteAddress) =>
+        AuthorizeIncoming(request.SenderDeviceId, request.TransferId, remoteAddress, key =>
+        {
+            if (!HasFileCapability(_localIdentity, FileTransfer.ClassicFileTransferWire.ResumeCapability))
+                throw new InvalidDataException("No general-file resume permission was announced on this session.");
+            FileTransfer.ClassicFileTransferWire.Verify(request, key);
+        });
+
+    private byte[] AuthorizeIncoming(string? senderDeviceId, string transferId, IPAddress remoteAddress, Action<byte[]> verify)
     {
         lock (_stateGate)
         {
-            if (!IsReady || !RemoteAddress.MapToIPv6().Equals(remoteAddress.MapToIPv6()) || metadata.SenderDeviceId is null ||
-                RemoteControlHandshakeBinding.CanonicalDeviceId(metadata.SenderDeviceId) != _peer.PeerDeviceId)
+            if (!IsReady || !RemoteAddress.MapToIPv6().Equals(remoteAddress.MapToIPv6()) || senderDeviceId is null ||
+                RemoteControlHandshakeBinding.CanonicalDeviceId(senderDeviceId) != _peer.PeerDeviceId)
                 throw new InvalidDataException("The incoming transfer has no matching live authenticated peer session.");
-            var key = FileTransfer.ClassicFileTransferWire.DeriveTransferKey(_keys, metadata.TransferId);
+            var key = FileTransfer.ClassicFileTransferWire.DeriveTransferKey(_keys, transferId);
             try
             {
-                FileTransfer.ClassicFileTransferWire.Verify(metadata, key);
+                verify(key);
                 return key;
             }
             catch
@@ -424,7 +445,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                         lock (_stateGate)
                         {
                             if (_remoteIdentity?.DeviceId != identity.DeviceId ||
-                                GeneralFilePort(_remoteIdentity) != GeneralFilePort(identity))
+                                GeneralFilePort(_remoteIdentity) != GeneralFilePort(identity) || FileProtocolChanged(_remoteIdentity, identity))
                             {
                                 _fileRouteGeneration = Guid.NewGuid();
                                 retiredRoute = _fileRouteLifetime;

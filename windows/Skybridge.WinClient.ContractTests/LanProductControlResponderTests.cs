@@ -248,7 +248,7 @@ internal static class LanProductControlResponderTests
             await using var f = await Incoming.Open(bootstrap: true, filePort: receive.Port);
             await f.BeginHandshake(); await f.Finish();
             var announced = LanProductControlMessages.Payload<LanProductIdentity>(await f.Read());
-            Require(announced.FileTransferPort == receive.Port && announced.Capabilities is ["file_transfer"] && announced.RemoteControlPort == null,
+            Require(announced.FileTransferPort == receive.Port && announced.Capabilities is ["file_transfer", "classic_resume", "classic_approval_v1"] && announced.RemoteControlPort == null,
                 "Passive MAIN announced another service or port.");
             var ping = LanProductControlMessages.Payload<LanProductPing>(await f.Read());
             var sender = Identity(PeerId, PeerPublicKey);
@@ -281,7 +281,7 @@ internal static class LanProductControlResponderTests
         await using var f = await Incoming.Open(bootstrap: true, filePort: 42123);
         await f.BeginHandshake(); await f.Finish();
         var local = LanProductControlMessages.Payload<LanProductIdentity>(await f.Read());
-        Require(local.FileTransferPort == 42123 && local.Capabilities is ["file_transfer"] && local.RemoteControlPort == null,
+        Require(local.FileTransferPort == 42123 && local.Capabilities is ["file_transfer", "classic_resume", "classic_approval_v1"] && local.RemoteControlPort == null,
             "File MAIN published an audio or remote control capability.");
         var ping = LanProductControlMessages.Payload<LanProductPing>(await f.Read());
         await f.Send(LanControlMessageKind.Identity, Identity(PeerId, PeerPublicKey));

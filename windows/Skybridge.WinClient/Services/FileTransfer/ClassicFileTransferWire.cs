@@ -11,7 +11,12 @@ internal sealed record ClassicFileMetadata(
     string TransferId, string FileName, long FileSize, string FileHash, int ChunkSize,
     int SecurityVersion, byte[]? MetadataAuthTag = null, string? Compression = null,
     string? SenderDeviceId = null, string? SenderDeviceName = null, string? SenderPlatform = null,
-    string? SenderOSVersion = null, string? SenderModelName = null, string? SenderChip = null);
+    string? SenderOSVersion = null, string? SenderModelName = null, string? SenderChip = null,
+    string? ApprovalProtocol = null);
+
+internal sealed record ClassicResumeRequest(string TransferId, string SenderDeviceId, long ResumeOffset, int SecurityVersion, byte[] AuthTag);
+internal sealed record ClassicResumeAck(string TransferId, bool Accepted, long ResumeOffset, int SecurityVersion, byte[] AuthTag, string? Error = null);
+internal sealed record ClassicFileApproval(string TransferId, string MetadataDigest, bool Accepted, int SecurityVersion, byte[] AuthTag, string? Reason = null);
 
 internal sealed record ClassicFileChunk(int Index, byte[] Data, int Size, byte[] Nonce, byte[] AuthenticationTag);
 
@@ -23,6 +28,9 @@ internal sealed record ClassicFileReceipt(
 internal static class ClassicFileTransferWire
 {
     internal const int SecurityVersion = 2;
+    internal const string ApprovalProtocol = "metadata-bound-v1";
+    internal const string ApprovalCapability = "classic_approval_v1";
+    internal const string ResumeCapability = "classic_resume";
     internal const long MaximumFileBytes = 2L * 1024 * 1024 * 1024;
     internal const int MinimumChunkBytes = 64 * 1024;
     internal const int MaximumChunkBytes = 512 * 1024;
@@ -165,6 +173,8 @@ internal static class ClassicFileTransferWire
         ArgumentNullException.ThrowIfNull(value);
         ValidateVersion(value.SecurityVersion);
         ValidateTransferId(value.TransferId);
+        if (value.ApprovalProtocol is not (null or ApprovalProtocol))
+            throw new InvalidDataException("Unsupported file approval protocol.");
         ValidateVisible(value.FileName, 255);
         if (string.IsNullOrWhiteSpace(value.FileName) || value.FileName.Trim() != value.FileName ||
             value.FileName is "." or ".." || value.FileName.Contains('/') || value.FileName.Contains('\\'))
@@ -232,7 +242,8 @@ internal static class ClassicFileTransferWire
         ("transfer_id", m.TransferId), ("file_name", m.FileName), ("file_size", m.FileSize.ToString(CultureInfo.InvariantCulture)),
         ("file_hash", m.FileHash), ("chunk_size", m.ChunkSize.ToString(CultureInfo.InvariantCulture)), ("compression", m.Compression),
         ("sender_device_id", m.SenderDeviceId), ("sender_device_name", m.SenderDeviceName), ("sender_platform", m.SenderPlatform),
-        ("sender_os_version", m.SenderOSVersion), ("sender_model_name", m.SenderModelName), ("sender_chip", m.SenderChip)
+        ("sender_os_version", m.SenderOSVersion), ("sender_model_name", m.SenderModelName), ("sender_chip", m.SenderChip),
+        .. (m.ApprovalProtocol is null ? Array.Empty<(string, string?)>() : [("approval_protocol", m.ApprovalProtocol)])
     ]);
 
     internal static byte[] ReceiptTranscript(ClassicFileReceipt r) => Transcript(2, r.SecurityVersion,
@@ -240,6 +251,95 @@ internal static class ClassicFileTransferWire
         ("transfer_id", r.TransferId), ("success", r.Success ? "1" : "0"),
         ("received_bytes", r.ReceivedBytes.ToString(CultureInfo.InvariantCulture)), ("file_hash", r.FileHash), ("error", r.Error)
     ]);
+
+    internal static void ValidateOffset(long offset, ClassicFileMetadata metadata)
+    {
+        ValidateMetadata(metadata);
+        if (offset < 0 || offset > metadata.FileSize || (offset != metadata.FileSize && offset % metadata.ChunkSize != 0))
+            throw new InvalidDataException("Invalid file checkpoint boundary.");
+    }
+
+    private static byte[] ResumeTranscript(ClassicResumeRequest request)
+    {
+        ValidateTransferId(request.TransferId);
+        ValidateVisible(request.SenderDeviceId, 256);
+        if (string.IsNullOrWhiteSpace(request.SenderDeviceId) || request.ResumeOffset is <= 0 or > MaximumFileBytes)
+            throw new InvalidDataException("A resume requires a sender and nonempty file prefix.");
+        return Transcript(3, request.SecurityVersion, [
+            ("transfer_id", request.TransferId), ("sender_device_id", request.SenderDeviceId),
+            ("resume_offset", request.ResumeOffset.ToString(CultureInfo.InvariantCulture))]);
+    }
+
+    private static byte[] ResumeTranscript(ClassicResumeAck response)
+    {
+        ValidateTransferId(response.TransferId);
+        ValidateVisible(response.Error, 1024);
+        if (response.Accepted != (response.Error is null) || (!response.Accepted && response.ResumeOffset != 0))
+            throw new InvalidDataException("Inconsistent resume decision.");
+        return Transcript(4, response.SecurityVersion, [
+            ("transfer_id", response.TransferId), ("accepted", response.Accepted ? "1" : "0"),
+            ("resume_offset", response.ResumeOffset.ToString(CultureInfo.InvariantCulture)), ("error", response.Error)]);
+    }
+
+    private static byte[] ApprovalTranscript(ClassicFileApproval decision)
+    {
+        ValidateTransferId(decision.TransferId);
+        ValidateHash(decision.MetadataDigest);
+        if (decision.Reason is not (null or "denied" or "unavailable") || decision.Accepted != (decision.Reason is null))
+            throw new InvalidDataException("Inconsistent file approval decision.");
+        return Transcript(5, decision.SecurityVersion, [
+            ("transfer_id", decision.TransferId), ("metadata_digest", decision.MetadataDigest),
+            ("accepted", decision.Accepted ? "1" : "0"), ("reason", decision.Reason), ("approval_protocol", ApprovalProtocol)]);
+    }
+
+    internal static ClassicResumeRequest ResumeRequest(ClassicFileMetadata metadata, long offered, ReadOnlySpan<byte> key)
+    {
+        ValidateOffset(offered, metadata);
+        RequireKey(key);
+        var request = new ClassicResumeRequest(metadata.TransferId, metadata.SenderDeviceId ??
+            throw new InvalidDataException("A sender identity is required."), offered, SecurityVersion, []);
+        return request with { AuthTag = HMACSHA256.HashData(key, ResumeTranscript(request)) };
+    }
+
+    internal static void Verify(ClassicResumeRequest request, ReadOnlySpan<byte> key) =>
+        RequireAuthentication(request.AuthTag, ResumeTranscript(request), key);
+
+    internal static ClassicResumeAck ResumeAck(string id, long offset, string? error, ReadOnlySpan<byte> key)
+    {
+        RequireKey(key);
+        var response = new ClassicResumeAck(id, error is null, offset, SecurityVersion, [], error);
+        return response with { AuthTag = HMACSHA256.HashData(key, ResumeTranscript(response)) };
+    }
+
+    internal static long Verify(ClassicResumeAck response, ClassicFileMetadata metadata, long offered, ReadOnlySpan<byte> key)
+    {
+        RequireAuthentication(response.AuthTag, ResumeTranscript(response), key);
+        ValidateOffset(offered, metadata);
+        ValidateOffset(response.ResumeOffset, metadata);
+        if (response.TransferId != metadata.TransferId || response.ResumeOffset > offered)
+            throw new InvalidDataException("The resume response does not match this file checkpoint.");
+        if (!response.Accepted || response.ResumeOffset == 0)
+            throw new ClassicFileTransferRejectedException("The receiver has no available verified prefix. " + response.Error);
+        return response.ResumeOffset;
+    }
+
+    internal static ClassicFileApproval Approval(ClassicFileMetadata metadata, string? refusal, ReadOnlySpan<byte> key)
+    {
+        Verify(metadata, key);
+        if (metadata.ApprovalProtocol != ApprovalProtocol) throw new InvalidDataException("File approval was not negotiated.");
+        var digest = Convert.ToHexStringLower(SHA256.HashData(MetadataTranscript(metadata)));
+        var decision = new ClassicFileApproval(metadata.TransferId, digest, refusal is null, SecurityVersion, [], refusal);
+        return decision with { AuthTag = HMACSHA256.HashData(key, ApprovalTranscript(decision)) };
+    }
+
+    internal static void Verify(ClassicFileApproval decision, ClassicFileMetadata metadata, ReadOnlySpan<byte> key)
+    {
+        RequireAuthentication(decision.AuthTag, ApprovalTranscript(decision), key);
+        if (metadata.ApprovalProtocol != ApprovalProtocol || decision.TransferId != metadata.TransferId ||
+            decision.MetadataDigest != Convert.ToHexStringLower(SHA256.HashData(MetadataTranscript(metadata))))
+            throw new InvalidDataException("The approval belongs to a different file offer.");
+        if (!decision.Accepted) throw new ClassicFileTransferRejectedException("File approval refused: " + decision.Reason);
+    }
 
     private static byte[] Transcript(byte purpose, int version, (string Name, string? Value)[] fields)
     {

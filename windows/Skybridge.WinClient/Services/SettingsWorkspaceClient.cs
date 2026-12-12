@@ -642,7 +642,7 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
         d.Add(new("File Transfer", "Config · Rate limit", "Unlimited (default · 0…500 MiB/s)", "The LAN and WebRTC senders pace outgoing file data."));
         // Card: Options / 选项
         d.Add(new("File Transfer", "Options · Show notification", "On (default)", DisplayOnly + "."));
-        d.Add(new("File Transfer", "Options · Resume enabled", "On (default)", NotPersisted + ". Bound to auto-retry policy on mac; display-only here."));
+        d.Add(new("File Transfer", "Options · Resume enabled", "On (default)", "Automatic resume uses the saved retry limit for interrupted classic transfers with a verified checkpoint."));
         d.Add(new("File Transfer", "Options · Keep history", "On (default)", "The transfer archive follows the saved retention preference."));
         d.Add(new("File Transfer", "Options · Keep system awake", "Off (default)", "Active transfers hold a Windows system power request when enabled."));
         d.Add(new("File Transfer", "Options · Retry count", "3 (default)", NotPersisted + "."));

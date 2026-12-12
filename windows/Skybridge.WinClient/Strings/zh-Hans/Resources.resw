@@ -2075,6 +2075,9 @@
   <data name="FileTransferDraftResend" xml:space="preserve"><value>再次发送</value></data>
   <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>待发送文件</value></data>
   <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>移除</value></data>
+  <data name="FileTransferDraftPause.Content" xml:space="preserve"><value>暂停</value></data>
+  <data name="FileTransferContinue" xml:space="preserve"><value>继续传输…</value></data>
+  <data name="FileTransferStart" xml:space="preserve"><value>发送…</value></data>
   <data name="FileTransferDraftSend.Content" xml:space="preserve"><value>发送…</value></data>
   <data name="FileTransferDraftClear.Content" xml:space="preserve"><value>清空选择</value></data>
   <data name="FileTransferDraftCancel.Content" xml:space="preserve"><value>取消传输</value></data>

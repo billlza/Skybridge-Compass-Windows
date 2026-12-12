@@ -156,6 +156,7 @@
     <Compile Include="NativeLanFileTransferValidation.cs" />
     <None Update="Fixtures\classic-file-transfer-v2.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferWire.cs" Link="Services\FileTransfer\ClassicFileTransferWire.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileCheckpoints.cs" Link="Services\FileTransfer\ClassicFileCheckpoints.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferFrames.cs" Link="Services\FileTransfer\ClassicFileTransferFrames.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferOperation.cs" Link="Services\FileTransfer\ClassicFileTransferOperation.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\FileTransfer\ClassicFileTransferSender.cs" Link="Services\FileTransfer\ClassicFileTransferSender.cs" />

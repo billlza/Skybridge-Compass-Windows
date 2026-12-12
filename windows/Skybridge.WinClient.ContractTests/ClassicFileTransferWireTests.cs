@@ -10,6 +10,7 @@ internal static class ClassicFileTransferWireTests
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
         ("classic transfer matches Apple v2 transcripts and shared key derivation", GoldenContracts),
+        ("Mac approval and nonzero resume authenticate the exact metadata, sender, decision and byte offsets", ContinuationContracts),
         ("classic metadata rejects tampering duplicate fields and unsafe names", MetadataBoundaries),
         ("classic chunks retain authenticated bytes and enforce ordering", ChunkBoundaries),
         ("classic receipts require the expected authenticated final file", ReceiptBoundaries),
@@ -23,6 +24,36 @@ internal static class ClassicFileTransferWireTests
     {
         try { action(); } catch (T) { return; }
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+    }
+
+    // Captured with CryptoKit from the development tree's ClassicTransferCanonicalTranscript
+    // and ClassicTransferApprovalContract. These are independent of our JSON and HMAC implementation.
+    private static Task ContinuationContracts()
+    {
+        var key = Enumerable.Repeat((byte)42, 32).ToArray();
+        var file = ClassicFileTransferWire.Authenticate(new ClassicFileMetadata("continuation-1", "校验.bin", 196731,
+            new string('a', 64), 65536, 2, SenderDeviceId: "id:fixture-device", ApprovalProtocol: "metadata-bound-v1"), key);
+        var request = ClassicFileTransferWire.ResumeRequest(file, 131072, key);
+        var ack = ClassicFileTransferWire.ResumeAck(file.TransferId, 65536, null, key);
+        var refusal = ClassicFileTransferWire.ResumeAck(file.TransferId, 0, "resume_state_unavailable", key);
+        var approval = ClassicFileTransferWire.Approval(file, null, key);
+        Require(Convert.ToBase64String(file.MetadataAuthTag!) == "Q94sZHkvGYPvh6nII+i9jAKAORJ1mGGJB83buY/2KuQ=" &&
+            Convert.ToBase64String(request.AuthTag) == "UbDA0/yRFkquMFbHqpf8qhLmFt08QcS+hXFZUrCpVKw=" &&
+            Convert.ToBase64String(ack.AuthTag) == "hXMUXenTtVG17vbl2Y5Gj6K3KeJH0YfWL0Jz/7RzLuQ=" &&
+            Convert.ToBase64String(refusal.AuthTag) == "olSHDnlotRBM5j6x1PDtQMaqwXU23BG0ae+1aJ28sIw=" &&
+            Convert.ToBase64String(approval.AuthTag) == "WIvtL0K6wV3sUDWiqHghDVSUUdvKrdeycygB5kJhXlM=", "Swift v2 authentication bytes changed.");
+        ClassicFileTransferWire.Verify(request, key);
+        ClassicFileTransferWire.Verify(approval, file, key);
+        Require(ClassicFileTransferWire.Verify(ack, file, 131072, key) == 65536, "Sender ignored the receiver offset.");
+        Throws<CryptographicException>(() => ClassicFileTransferWire.Verify(file with { ApprovalProtocol = null }, key));
+        Throws<CryptographicException>(() => ClassicFileTransferWire.Verify(request with { SenderDeviceId = "other" }, key));
+        Throws<CryptographicException>(() => ClassicFileTransferWire.Verify(ack with { ResumeOffset = 131072 }, file, 131072, key));
+        Throws<ClassicFileTransferRejectedException>(() => ClassicFileTransferWire.Verify(refusal, file, 131072, key));
+        Throws<InvalidDataException>(() => ClassicFileTransferWire.Verify(approval, file with { FileName = "changed" }, key));
+        foreach (var offset in new long[] { -1, 1234, 196608, 196731, 262144 })
+            Throws<InvalidDataException>(() => ClassicFileTransferWire.Verify(
+                ClassicFileTransferWire.ResumeAck(file.TransferId, offset, null, key), file, 131072, key));
+        return Task.CompletedTask;
     }
 
     private static Task GoldenContracts()
@@ -131,6 +162,12 @@ internal static class ClassicFileTransferWireTests
         {
             using var input = new MemoryStream(truncated);
             await ThrowsAsync<EndOfStreamException>(() => ClassicFileTransferFrames.ReadAsync(input, default));
+        }
+        foreach (uint kind in new uint[] {5, 6, 7})
+        {
+            using var channel = new MemoryStream(new byte[] { 0, 0, 0, (byte)kind, 0, 0, 0, 2, 123, 125 });
+            var extension = await ClassicFileTransferFrames.ReadAsync(channel, default);
+            Require((uint)extension.Type == kind && extension.Payload.Length == 2, "Lost an Apple extension frame.");
         }
         foreach (var malformed in new[] {
             new byte[] { 0, 0, 0, 1, 0, 0, 0, 0 }, new byte[] { 0, 0, 0, 3, 0, 0, 0, 1 },

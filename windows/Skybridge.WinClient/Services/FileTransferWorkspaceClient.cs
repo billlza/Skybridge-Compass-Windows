@@ -53,6 +53,14 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
     private readonly FileSelectionDraft _draft = new();
     private Audio.AccountAudioAuthorization? _draftAccount;
     private CancellationTokenSource? _sending;
+    private ClassicSendAttempt? _pausable;
+    internal bool CanPause { get { lock (_state) return _pausable is { PauseRequested: false }; } }
+    internal bool CanContinue { get { lock (_state) return _draft.HasContinuation; } }
+    internal void PauseBatch()
+    {
+        lock (_state) _pausable?.Pause();
+        DraftChanged?.Invoke();
+    }
     internal event Action? DraftChanged;
     internal (IReadOnlyList<DraftFile> Files, bool Sending) DraftSnapshot()
     {
@@ -305,6 +313,8 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
             if (RequireAccount().NebulaId != account.NebulaId)
                 throw new InvalidOperationException(_text("FileTransferLiveSignIn"));
             Func<string, string, CancellationToken, Task<ClassicFileTransferResult>> send;
+            bool canResume = false;
+            ClassicSendAttempt? attempt = null;
             CancellationToken lifetime = batch.Token;
             void CheckRecipient(string id, string signer)
             {
@@ -320,7 +330,8 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     deviceId = live.Recipient.DeviceId;
                     signerFingerprint = live.Recipient.SignerFingerprint;
                     lifetime = connected.Lifetime;
-                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(connected, live.Recipient, id, path, _progress, ct, _selection.SendSettings);
+                    canResume = live.Recipient.SupportsResume;
+                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(connected, live.Recipient, id, path, _progress, ct, _selection.SendSettings, attempt);
                     break;
                 case FileRecipientSelection.WebRtc online:
                     deviceId = online.Recipient.DeviceId;
@@ -340,7 +351,8 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     deviceId = recipient.DeviceId;
                     signerFingerprint = recipient.SignerFingerprint;
                     lifetime = session.Lifetime;
-                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(session, recipient, id, path, _progress, ct, _selection.SendSettings);
+                    canResume = recipient.SupportsResume;
+                    send = (id,path,ct) => ClassicFileTransferSender.SendToRecipientAsync(session, recipient, id, path, _progress, ct, _selection.SendSettings, attempt);
                     break;
                 default: throw new InvalidOperationException("Unknown file recipient selection.");
             }
@@ -362,13 +374,33 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
                     path = await FileTransferFolderArchive.CreateAsync(path, staging, admission.Token);
                 }
                 epoch.RequireCurrent();
-                try { await SendFileAsync(send, path, admission.Token); }
+                lock (_state)
+                {
+                    attempt = _draft.Begin(file, canResume);
+                    _pausable = file.IsFolder ? null : attempt;
+                }
+                DraftChanged?.Invoke();
+                try { await SendFileAsync(send, path, admission.Token, attempt?.Id); }
+                catch (Exception failure) when (!file.IsFolder && attempt is { HasPrefix: true } &&
+                    (failure is ClassicFilePausedException || ClassicFileTransferOperation.Interrupted(failure)))
+                {
+                    lock (_state)
+                        if (ReferenceEquals(_draftAccount, epoch) && !batch.IsCancellationRequested)
+                            _draft.Retain(file, attempt);
+                    throw;
+                }
                 catch (FileDeliveryUnconfirmedException)
                 {
                     lock (_state)
                         if (ReferenceEquals(_draftAccount, epoch)) _draft.MarkDeliveryUnconfirmed(file);
                     throw;
                 }
+                catch (OperationCanceledException) when (batch.IsCancellationRequested)
+                {
+                    lock (_state) if (ReferenceEquals(_draftAccount, epoch)) _draft.DropContinuation();
+                    throw;
+                }
+                finally { lock (_state) _pausable = null; }
                 lock (_state) _draft.Remove(file);
                 DraftChanged?.Invoke();
             }
@@ -394,9 +426,9 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         }
     }
 
-    private async Task SendFileAsync(Func<string, string, CancellationToken, Task<ClassicFileTransferResult>> send, string path, CancellationToken token)
+    private async Task SendFileAsync(Func<string, string, CancellationToken, Task<ClassicFileTransferResult>> send, string path, CancellationToken token, string? originalId)
     {
-        var transferId = Guid.NewGuid().ToString("D");
+        var transferId = originalId ?? Guid.NewGuid().ToString("D");
         try
         {
             SetStatus(_text("FileTransferLiveSending"));
@@ -461,10 +493,10 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
         bool publish;
         lock (_state)
         {
-            _active[progress.TransferId] = new(progress.FileName, progress.IsIncoming ? "Receiving" : "Sending",
+            _active[progress.TransferId] = new(progress.FileName, progress.Phase ?? (progress.IsIncoming ? "Receiving" : "Sending"),
                 $"{progress.Bytes:N0} / {progress.TotalBytes:N0} B", binding, "");
             var now = Environment.TickCount64;
-            publish = now - _lastProgress >= 100 || progress.Bytes == progress.TotalBytes;
+            publish = progress.Phase is not null || now - _lastProgress >= 100 || progress.Bytes == progress.TotalBytes;
             if (publish) _lastProgress = now;
         }
         if (publish) Publish();
@@ -475,6 +507,12 @@ internal sealed class FileTransferWorkspaceClient : IFileTransferWorkspaceClient
     internal void ReportWebRtcProgress(ClassicFileTransferProgress progress) => ReportProgress(progress, "WebRTC · PQC");
     private void Complete(string? transferId, string? name, ClassicFileTransferResult? result, Exception? failure)
     {
+        if (failure is ClassicFilePausedException && transferId != null)
+        {
+            lock (_state) _active.Remove(transferId);
+            SetStatus(failure.Message);
+            return;
+        }
         var item = FileTransferHistoryItem.FromCompletion(transferId, name ?? _text("FileTransferLiveIncoming"),
             result, failure, _text("FileTransferLiveReceiptVerified"));
         lock (_state)

@@ -2075,6 +2075,9 @@
   <data name="FileTransferDraftResend" xml:space="preserve"><value>再送信</value></data>
   <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>選択したファイル</value></data>
   <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>削除</value></data>
+  <data name="FileTransferDraftPause.Content" xml:space="preserve"><value>一時停止</value></data>
+  <data name="FileTransferContinue" xml:space="preserve"><value>再開…</value></data>
+  <data name="FileTransferStart" xml:space="preserve"><value>送信…</value></data>
   <data name="FileTransferDraftSend.Content" xml:space="preserve"><value>送信…</value></data>
   <data name="FileTransferDraftClear.Content" xml:space="preserve"><value>選択を解除</value></data>
   <data name="FileTransferDraftCancel.Content" xml:space="preserve"><value>転送を中止</value></data>

@@ -8,25 +8,52 @@ internal static class ClassicFileTransferSender
 {
     internal static async Task<ClassicFileTransferResult> SendToRecipientAsync(LanProductControlSession session,
         LanFileRecipient recipient, string transferId, string path, IProgress<ClassicFileTransferProgress>? progress, CancellationToken token,
-        FileSendSettings? settings = null)
+        FileSendSettings? settings = null, ClassicSendAttempt? continuation = null)
     {
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, session.Lifetime, session.RequireFileRecipient(recipient));
+        if (continuation is { HasPrefix: true } && !recipient.SupportsResume)
+            throw new InvalidOperationException("The selected connection cannot resume this transfer.");
         var key = session.AuthorizeFileTransfer(recipient, transferId);
         try
         {
-            await using var prepared = await PrepareAsync(path, transferId, session.LocalIdentity, key, operation.Token, settings).ConfigureAwait(false);
-            using var client = new TcpClient();
-            using var connecting = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
-            connecting.CancelAfter(TimeSpan.FromSeconds(10));
-            await client.ConnectAsync(session.RemoteAddress, recipient.Port, connecting.Token).ConfigureAwait(false);
-            session.RequireFileRecipient(recipient);
-            return await SendAsync(client.GetStream(), prepared, key, progress, operation.Token).ConfigureAwait(false);
+            var options = settings ?? new FileSendSettings(ClassicFileTransferWire.MaximumChunkBytes, 0);
+            var retries = recipient.SupportsResume && continuation != null ? options.AutomaticResumeAttempts : 0;
+            for (var retry = 0; ; retry++)
+            {
+                operation.Token.ThrowIfCancellationRequested();
+                session.RequireFileRecipient(recipient);
+                if (continuation?.Original is { } original && original.ChunkSize != options.ChunkBytes)
+                    options = new FileSendSettings(original.ChunkSize, options.BytesPerSecond / (1024 * 1024), false);
+                await using var prepared = await PrepareAsync(path, transferId, session.LocalIdentity, key,
+                    operation.Token, options, recipient.SupportsApproval, continuation).ConfigureAwait(false);
+                try
+                {
+                    using var client = new TcpClient();
+                    using var connecting = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
+                    connecting.CancelAfter(TimeSpan.FromSeconds(10));
+                    await client.ConnectAsync(session.RemoteAddress, recipient.Port, connecting.Token).ConfigureAwait(false);
+                    session.RequireFileRecipient(recipient);
+                    return await SendAsync(client.GetStream(), prepared, key, progress, operation.Token).ConfigureAwait(false);
+                }
+                catch (Exception failure) when (retry < retries && CanResume(failure, continuation, prepared.Metadata, operation.Token))
+                {
+                    // The receiver must finish suspending its prefix before the new connection claims it.
+                    progress?.Report(new(transferId, prepared.Metadata.FileName, continuation!.Offered, prepared.Metadata.FileSize, false,
+                        $"Reconnecting · {retry + 1}/{retries}"));
+                    await Task.Delay(TimeSpan.FromMilliseconds(500 << Math.Min(retry, 3)), operation.Token).ConfigureAwait(false);
+                }
+            }
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
+    internal static bool CanResume(Exception error, ClassicSendAttempt? attempt, ClassicFileMetadata metadata, CancellationToken token) =>
+        !token.IsCancellationRequested && attempt is { HasPrefix: true, PauseRequested: false } &&
+        attempt.Offered < metadata.FileSize && ClassicFileTransferOperation.Interrupted(error);
+
     internal static async Task<PreparedFile> PrepareAsync(string sourcePath, string transferId,
-        LanProductIdentity localIdentity, ReadOnlyMemory<byte> key, CancellationToken cancellationToken, FileSendSettings? settings = null)
+        LanProductIdentity localIdentity, ReadOnlyMemory<byte> key, CancellationToken cancellationToken, FileSendSettings? settings = null,
+        bool requireApproval = false, ClassicSendAttempt? continuation = null)
     {
         // Keep this descriptor for hashing and transmission. Windows denies writers
         // for its lifetime; the second digest also detects changed Unix test sources.
@@ -44,8 +71,10 @@ internal static class ClassicFileTransferSender
                 length, hash, settings?.ChunkBytes ?? ClassicFileTransferWire.MaximumChunkBytes, ClassicFileTransferWire.SecurityVersion,
                 SenderDeviceId: localIdentity.DeviceId, SenderDeviceName: localIdentity.DeviceName,
                 SenderPlatform: localIdentity.Platform, SenderOSVersion: localIdentity.OsVersion,
-                SenderModelName: localIdentity.ModelName, SenderChip: localIdentity.Chip), key.Span);
-            return new(source, metadata, settings?.BytesPerSecond ?? 0);
+                SenderModelName: localIdentity.ModelName, SenderChip: localIdentity.Chip,
+                ApprovalProtocol: requireApproval ? ClassicFileTransferWire.ApprovalProtocol : null), key.Span);
+            continuation?.CheckSource(metadata);
+            return new(source, metadata, settings?.BytesPerSecond ?? 0, continuation);
         }
         catch (Exception failure)
         {
@@ -62,13 +91,36 @@ internal static class ClassicFileTransferSender
         var source = prepared.Source;
         var metadata = prepared.Metadata;
         ClassicFileTransferWire.Verify(metadata, key.Span);
-        await ClassicFileTransferOperation.WriteAsync(network, ClassicFileFrameType.Metadata,
-            ClassicFileTransferWire.Encode(metadata), cancellationToken).ConfigureAwait(false);
+        long offset = 0;
+        if (prepared.Attempt is { HasPrefix: true } checkpoint)
+        {
+            var request = ClassicFileTransferWire.ResumeRequest(metadata, checkpoint.Offered, key.Span);
+            await ClassicFileTransferOperation.WriteAsync(network, ClassicFileFrameType.ResumeRequest,
+                ClassicFileTransferWire.Encode(request), cancellationToken).ConfigureAwait(false);
+            var response = await ClassicFileTransferOperation.ReadAsync(network, TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+            if (response.Type != ClassicFileFrameType.ResumeAck) throw new InvalidDataException("Expected a resume acknowledgement.");
+            offset = ClassicFileTransferWire.Verify(ClassicFileTransferWire.Decode<ClassicResumeAck>(response.Payload),
+                metadata, checkpoint.Offered, key.Span);
+            checkpoint.Accepted(offset);
+            progress?.Report(new(metadata.TransferId, metadata.FileName, offset, metadata.FileSize, false, $"Resumed · {offset:N0} B"));
+        }
+        else
+        {
+            await ClassicFileTransferOperation.WriteAsync(network, ClassicFileFrameType.Metadata,
+                ClassicFileTransferWire.Encode(metadata), cancellationToken).ConfigureAwait(false);
+            if (metadata.ApprovalProtocol != null)
+            {
+                var response = await ClassicFileTransferOperation.ReadAsync(network, TimeSpan.FromSeconds(90), cancellationToken).ConfigureAwait(false);
+                if (response.Type != ClassicFileFrameType.Approval) throw new InvalidDataException("Expected file approval before sending content.");
+                ClassicFileTransferWire.Verify(ClassicFileTransferWire.Decode<ClassicFileApproval>(response.Payload), metadata, key.Span);
+            }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var receipt = ReadReceiptAsync(network, metadata, key, lifetime.Token);
         int attemptedCompletion = 0;
         var sending = SendChunksAsync(network, source, metadata, key, progress, new(prepared.BytesPerSecond),
-            () => Interlocked.Exchange(ref attemptedCompletion, 1), lifetime.Token);
+            () => Interlocked.Exchange(ref attemptedCompletion, 1), lifetime.Token, prepared.Attempt, offset);
         try
         {
             var first = await Task.WhenAny(sending, receipt).ConfigureAwait(false);
@@ -98,9 +150,10 @@ internal static class ClassicFileTransferSender
     }
 
     /// <summary>Owns the selected descriptor across hashing and sending, prepared before opening the peer's timed file connection.</summary>
-    internal sealed class PreparedFile(FileStream source, ClassicFileMetadata metadata, double bytesPerSecond = 0) : IAsyncDisposable
+    internal sealed class PreparedFile(FileStream source, ClassicFileMetadata metadata, double bytesPerSecond = 0, ClassicSendAttempt? attempt = null) : IAsyncDisposable
     {
         private int _sending;
+        internal ClassicSendAttempt? Attempt { get; } = attempt;
         internal FileStream Source { get; } = source;
         internal double BytesPerSecond { get; } = bytesPerSecond;
         internal void BeginSending()
@@ -113,16 +166,25 @@ internal static class ClassicFileTransferSender
 
     private static async Task SendChunksAsync(Stream network, FileStream source, ClassicFileMetadata metadata,
         ReadOnlyMemory<byte> key, IProgress<ClassicFileTransferProgress>? progress, FileSendSettings.Pacer pacer,
-        Action attemptingCompletion, CancellationToken cancellationToken)
+        Action attemptingCompletion, CancellationToken cancellationToken, ClassicSendAttempt? attempt, long offset)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(metadata.ChunkSize);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         try
         {
-            long sent = 0;
-            var index = 0;
+            // The second digest includes the prefix, even though only the suffix goes over the wire.
+            for (long cursor = 0; cursor < offset;)
+            {
+                var bytes = (int)Math.Min(metadata.ChunkSize, offset - cursor);
+                await source.ReadExactlyAsync(buffer.AsMemory(0, bytes), cancellationToken).ConfigureAwait(false);
+                digest.AppendData(buffer, 0, bytes);
+                cursor += bytes;
+            }
+            long sent = offset;
+            var index = checked((int)(offset / metadata.ChunkSize));
             while (sent < metadata.FileSize)
             {
+                if (sent > 0 && attempt?.PauseRequested == true) throw new ClassicFilePausedException(sent);
                 var count = checked((int)Math.Min(metadata.ChunkSize, metadata.FileSize - sent));
                 await pacer.WaitAsync(count, cancellationToken).ConfigureAwait(false);
                 await source.ReadExactlyAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
@@ -131,6 +193,7 @@ internal static class ClassicFileTransferSender
                 await ClassicFileTransferOperation.WriteAsync(network, ClassicFileFrameType.Chunk,
                     ClassicFileTransferWire.Encode(chunk), cancellationToken).ConfigureAwait(false);
                 sent += count;
+                attempt?.RecordProgress(sent);
                 progress?.Report(new(metadata.TransferId, metadata.FileName, sent, metadata.FileSize, false));
             }
             if (source.Length != metadata.FileSize || ClassicFileTransferOperation.Hash(digest.GetHashAndReset()) != metadata.FileHash)
@@ -148,7 +211,10 @@ internal static class ClassicFileTransferSender
     {
         // The peer may be waiting for its local user to accept the file. This is
         // separate from each data-frame deadline, and never substitutes for a receipt.
-        var frame = await ClassicFileTransferFrames.ReadAsync(network, cancellationToken).ConfigureAwait(false);
+        ClassicFileFrame frame;
+        try { frame = await ClassicFileTransferFrames.ReadAsync(network, cancellationToken).ConfigureAwait(false); }
+        catch (Exception failure) when (ClassicFileTransferOperation.LostStream(failure) && !cancellationToken.IsCancellationRequested)
+        { throw new ClassicStreamInterruptedException(failure); }
         if (frame.Type != ClassicFileFrameType.Receipt) throw new InvalidDataException("The receiver did not send a file receipt.");
         var receipt = ClassicFileTransferWire.Decode<ClassicFileReceipt>(frame.Payload);
         ClassicFileTransferWire.Verify(receipt, metadata, key.Span);
