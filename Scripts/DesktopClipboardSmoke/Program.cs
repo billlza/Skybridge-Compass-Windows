@@ -105,16 +105,30 @@ try
     Check(png.MimeType == "image/png", "read-bitmap");
     await native.WriteAsync(text, Commit, budget.Token);
     await native.WriteAsync(png, Commit, budget.Token);
-    await Dispatch(async () =>
+    // A stream valid only until SetContentWithOptions returns is unusable.
+    // Open it twice after a separate queue turn and a collection boundary.
+    for (var paste = 0; paste < 2; paste++)
     {
-        if (native.Sequence != owned) throw new InvalidOperationException("The bitmap owner changed.");
-        using var image = await (await Clipboard.GetContent().GetBitmapAsync()).OpenReadAsync();
-        var decoder = await BitmapDecoder.CreateAsync(image);
-        var readback = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-            new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-        Check(decoder.PixelWidth == 2 && decoder.PixelHeight == 2 &&
-            readback.DetachPixelData().AsSpan().SequenceEqual(pixels), "write-bitmap-pixels");
-    });
+        if (paste == 1)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await Task.Delay(250, budget.Token);
+        }
+        await Dispatch(async () =>
+        {
+            if (native.Sequence != owned) throw new InvalidOperationException("The bitmap owner changed.");
+            using var image = await (await Clipboard.GetContent().GetBitmapAsync()).OpenReadAsync();
+            var decoder = await BitmapDecoder.CreateAsync(image);
+            var readback = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
+            Check(decoder.PixelWidth == 2 && decoder.PixelHeight == 2 &&
+                readback.DetachPixelData().AsSpan().SequenceEqual(pixels), paste == 0 ? "write-bitmap-pixels" : "delayed-bitmap-pixels");
+        });
+    }
+    Check(await native.ReadAsync(owned, () => true, budget.Token) is null, "no-bitmap-rebroadcast");
+    await native.WriteAsync(png, _ => false, budget.Token);
+    Check(native.Sequence == owned, "retired-bitmap-write");
     foreach (var (format, id) in new[] { ("image/jpeg", BitmapEncoder.JpegEncoderId), ("image/tiff", BitmapEncoder.TiffEncoderId) })
     {
         using var stream = new InMemoryRandomAccessStream();

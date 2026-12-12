@@ -17,6 +17,17 @@ internal sealed class WindowsRemoteClipboard(Func<Action, bool> enqueue) : IRemo
         "CanUploadToCloudClipboard", "Clipboard Viewer Ignore"
     ];
 
+    // Do not capture the publishing closure (or its connection) in a
+    // clipboard event. The package needs only this one bounded pixel stream.
+    private sealed class PublishedBitmap(InMemoryRandomAccessStream image) : IDisposable
+    {
+        private InMemoryRandomAccessStream? _stream = image;
+
+        internal void OnDestroyed(DataPackage sender, object args) => Dispose();
+
+        public void Dispose() => Interlocked.Exchange(ref _stream, null)?.Dispose();
+    }
+
     public uint Sequence => GetClipboardSequenceNumber();
 
     public Task<RemoteClipboardPayload?> ReadAsync(uint expected, Func<bool> current, CancellationToken token) =>
@@ -65,40 +76,55 @@ internal sealed class WindowsRemoteClipboard(Func<Action, bool> enqueue) : IRemo
         {
             payload.Validate();
             var package = new DataPackage();
-            if (payload.IsText)
-            {
-                // Even a URI list remains inert text. Do not resolve paths or request files.
-                package.SetText(RemoteClipboardPayload.Utf8.GetString(payload.Data));
-            }
-            else
-            {
-                using var input = new InMemoryRandomAccessStream();
-                using (var writer = new DataWriter(input.GetOutputStreamAt(0)))
-                {
-                    writer.WriteBytes(payload.Data);
-                    if (await writer.StoreAsync().AsTask(token) != payload.Data.Length)
-                        throw new IOException("The clipboard image was not fully staged.");
-                }
-                input.Seek(0);
-                var codec = payload.MimeType switch
-                {
-                    "image/png" => BitmapDecoder.PngDecoderId,
-                    "image/jpeg" => BitmapDecoder.JpegDecoderId,
-                    "image/tiff" => BitmapDecoder.TiffDecoderId,
-                    _ => throw new InvalidDataException("Unsupported clipboard bitmap.")
-                };
-                using var image = await DecodeAsync(input, codec, token);
-                // Re-encode pixels only, without custom metadata or trailing content.
-                using var png = await EncodeAsync(image, token);
-                package.SetBitmap(RandomAccessStreamReference.CreateFromStream(png));
-            }
-            return commit(() =>
+            bool Publish() => commit(() =>
             {
                 token.ThrowIfCancellationRequested();
                 var options = new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false };
                 if (!Clipboard.SetContentWithOptions(package, options))
                     throw new IOException("Windows declined the clipboard update.");
             });
+
+            if (payload.IsText)
+            {
+                // Even a URI list remains inert text. Do not resolve paths or request files.
+                package.SetText(RemoteClipboardPayload.Utf8.GetString(payload.Data));
+                return Publish();
+            }
+
+            using var input = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(input.GetOutputStreamAt(0)))
+            {
+                writer.WriteBytes(payload.Data);
+                if (await writer.StoreAsync().AsTask(token) != payload.Data.Length)
+                    throw new IOException("The clipboard image was not fully staged.");
+            }
+            input.Seek(0);
+            var codec = payload.MimeType switch
+            {
+                "image/png" => BitmapDecoder.PngDecoderId,
+                "image/jpeg" => BitmapDecoder.JpegDecoderId,
+                "image/tiff" => BitmapDecoder.TiffDecoderId,
+                _ => throw new InvalidDataException("Unsupported clipboard bitmap.")
+            };
+            using var image = await DecodeAsync(input, codec, token);
+            // Re-encode pixels only, without custom metadata or trailing content.
+            // SetBitmap publishes a deferred stream reference. The clipboard
+            // may open it many times after this method returns. Transfer its
+            // lifetime to this DataPackage only after Windows accepts it.
+            var png = await EncodeAsync(image, token);
+            var owner = new PublishedBitmap(png);
+            var published = false;
+            try
+            {
+                package.SetBitmap(RandomAccessStreamReference.CreateFromStream(png));
+                package.Destroyed += owner.OnDestroyed;
+                published = Publish();
+                return published;
+            }
+            finally
+            {
+                if (!published) owner.Dispose();
+            }
         }, token);
 
     private static async Task<SoftwareBitmap> DecodeAsync(IRandomAccessStream input, Guid? codec, CancellationToken token)
