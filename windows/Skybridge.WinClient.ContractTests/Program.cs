@@ -20,6 +20,12 @@ if (args.SequenceEqual(["--native-desktop-connections"]))
     return;
 }
 
+if (args.SequenceEqual(["--tcp-single-worker"]))
+{
+    await TcpProductControlTransportTests.SingleWorkerDeadline();
+    return;
+}
+
 if (args.SequenceEqual(["--tcp-transport"]))
 {
     var tcpContracts = RemoteControlHostSessionTests.Cases.Where(candidate => candidate.Name.StartsWith("TCP ", StringComparison.Ordinal))
@@ -156,6 +162,14 @@ if (args.Length == 2 && args[0] == "--native-webrtc-file-transfer")
     return;
 }
 
+if (args.SequenceEqual(["--join-authority"]))
+{
+    var test = WindowsWebRtcFileSessionTests.Cases.Single(test => test.Name.StartsWith("WebRTC keeps the current JOIN", StringComparison.Ordinal));
+    await test.Run();
+    Console.WriteLine("PASS " + test.Name);
+    return;
+}
+
 if (args.SequenceEqual(["--file-transfer-regressions"]))
 {
     await VerifyFilePickerDuringDiscoveryAsync();
@@ -281,6 +295,28 @@ if (args.Length == 2 && args[0] == "--live-account-devices")
 if (args.SequenceEqual(["--app-operator"]))
 {
     foreach (var test in AppOperatorTests.Cases) { await test.Run(); Console.WriteLine("PASS " + test.Name); }
+    return;
+}
+
+if (args.SequenceEqual(["--settings-other-writer"]))
+{
+    await SettingsPersistenceTests.OtherWriter();
+    return;
+}
+
+if (args.SequenceEqual(["--settings-persistence"]))
+{
+    var failures = new List<Exception>();
+    foreach (var check in SettingsPersistenceTests.Cases)
+    {
+        try { await check.Run(); Console.WriteLine("PASS " + check.Name); }
+        catch (Exception failure)
+        {
+            Console.Error.WriteLine($"FAIL {check.Name}: {failure.Message}");
+            failures.Add(failure);
+        }
+    }
+    if (failures.Count != 0) throw new AggregateException(failures);
     return;
 }
 
@@ -537,7 +573,7 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
         }
     })));
 var allTests = tests.Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
-    .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(remoteHostTests);
+    .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(SettingsPersistenceTests.Cases).Concat(remoteHostTests);
 var selectedTests = args.SequenceEqual(["--audio-account"])
     ? tests.Where(test => test.Name.StartsWith("account ", StringComparison.Ordinal) || test.Name.StartsWith("supabase ", StringComparison.Ordinal))
         .Concat(AccountDeviceTests.Cases).Concat(AccountAudioAuthorizationTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases).Concat(LanProductControlSessionTests.Cases)

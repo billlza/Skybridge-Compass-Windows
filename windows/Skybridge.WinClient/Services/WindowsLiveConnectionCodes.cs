@@ -224,7 +224,7 @@ internal sealed class WindowsLiveConnectionCodes(
                 using var setupLink = sessionToken.Register(planeLifetime.Cancel);
                 var context = await transport.PrepareAsync(adapter, planeLifetime.Token).ConfigureAwait(false);
                 var store = new WebRtcProductSecureSessionStore();
-                using var crypto = hosting ? identity.CreateWebRtcInitiator(paired) : identity.CreateCryptoProvider();
+                using var crypto = hosting ? identity.CreateWebRtcInitiator(paired, peer.RoomIdentity) : identity.CreateCryptoProvider();
                 var handshake = new WebRtcProductHandshakeDriver(crypto, store, new(TimeSpan.FromSeconds(15)));
                 Enter("PQC handshake");
                 var established = hosting ? await handshake.StartInitiatorAsync(context, sessionToken).ConfigureAwait(false)
@@ -248,7 +248,7 @@ internal sealed class WindowsLiveConnectionCodes(
                     }
                     var policy = new WebRtcPairingPolicy(trust.Compared != null, trust.PreviouslyTrusted != null, compare,
                         (verifiedPeer, ct) => CommitFile(() => identity.RememberComparedWebRtcPeer(verifiedPeer, ct)));
-                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, localJoin, receive, CommitFile);
+                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, localJoin, receive, CommitFile, peer.RoomIdentity);
                     using var running = CancellationTokenSource.CreateLinkedTokenSource(token);
                     var lifetime = secure.RunAsync(running.Token);
                     try
@@ -447,7 +447,7 @@ internal sealed class WindowsLiveConnectionCodes(
     }
 
     private sealed record Candidate(string WireId, RemoteControlPairingMaterial Material, IReadOnlyList<CurrentPathSignalingInboundMessage> Early,
-        string Source, CurrentPathWebRtcSignalingPayload? Challenge);
+        string Source, CurrentPathWebRtcSignalingPayload? Challenge, WebRtcRoomIdentity? RoomIdentity);
 
     private static async Task<Candidate> WaitForPeerAsync(CurrentPathWebSocketSignalingClient socket, string room,
         string localId, RemoteControlIdentityStore identity, string? expectedId, string? expectedFingerprint, CancellationToken token)
@@ -478,6 +478,7 @@ internal sealed class WindowsLiveConnectionCodes(
             var known = identity.FindWebRtcIdentity(join.From, expectedFingerprint ?? fp);
             var pinned = known.Compared ?? known.PreviouslyTrusted;
             RemoteControlPairingMaterial material;
+            WebRtcRoomIdentity? currentJoin = null;
             string source;
             if (payload?.ProtocolSigningAlgorithm == null && fp == null && payload?.ProtocolPublicKeyBytes == null)
             {
@@ -489,8 +490,8 @@ internal sealed class WindowsLiveConnectionCodes(
             {
                 if (payload?.ProtocolSigningAlgorithm != "ML-DSA-65" || fp == null || payload.ProtocolPublicKeyBytes == null ||
                     payload.KemPublicKeys == null) throw new InvalidDataException("The joining signer or its PQC keys are incomplete.");
-                var received = WindowsWebRtcPairing.Material(join.From, pinned?.DeviceName ?? join.From, payload.ProtocolPublicKeyBytes,
-                    payload.KemPublicKeys.Select(k => new LanKemPublicKey(k.SuiteWireId, k.PublicKey)), payload.Platform, payload.OsVersion);
+                currentJoin = new WebRtcRoomIdentity(join.From, pinned?.DeviceName ?? join.From, payload);
+                var received = currentJoin.Material;
                 if (received.ProtocolPublicKeyFingerprint != fp || (pinned != null &&
                     !pinned.HasSameAuthority(received) && !pinned.CanAddKemMaterial(received)))
                     throw new InvalidDataException("The joining keys conflict with the pinned device.");
@@ -498,7 +499,7 @@ internal sealed class WindowsLiveConnectionCodes(
                 source = "join";
             }
             return new(join.From, material, early.Where(m => m.Envelope?.From == join.From).ToArray(), source,
-                payload?.JoinReceiptNonce is not null ? payload : null);
+                payload?.JoinReceiptNonce is not null ? payload : null, currentJoin);
         }
     }
 

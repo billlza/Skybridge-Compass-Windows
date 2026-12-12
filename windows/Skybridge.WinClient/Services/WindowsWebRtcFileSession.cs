@@ -49,7 +49,8 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
 
     internal WindowsWebRtcFileSession(LiveWebRtcProductControlContext context, WebRtcAppSecureSessionKeys keys,
         RemoteControlPairingMaterial local, RemoteControlPairingMaterial paired, WebRtcPairingPolicy policy, ushort establishedSuite,
-        CurrentPathWebRtcSignalingPayload localJoin, WindowsWebRtcReceiveOptions? receive = null, Action<Action>? authorizeCommit = null)
+        CurrentPathWebRtcSignalingPayload localJoin, WindowsWebRtcReceiveOptions? receive = null, Action<Action>? authorizeCommit = null,
+        WebRtcRoomIdentity? room = null)
     {
         if (context.SecureSessionState != WebRtcProductControlSecureSessionState.Established ||
             context.SessionIncarnation is not { } owner || context.PeerPublicKeyFingerprint != paired.ProtocolPublicKeyFingerprint ||
@@ -59,7 +60,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         _owner = owner;
         _local = local; _peer = paired; _keys = keys; _plane = context.ControlPlane; _token = _lifetime.Token;
         _localJoinKeys = WindowsWebRtcPairing.PairingKeysFromJoin(local, localJoin);
-        _pairing = new(paired, keys.TranscriptHash, policy, establishedSuite);
+        _pairing = new(paired, keys.TranscriptHash, policy, establishedSuite, room);
         _incoming = receive is null ? null : new(PairingApproved, receive,
             (response, token) => SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(response), token),
             authorizeCommit ?? (effect => { _token.ThrowIfCancellationRequested(); effect(); }), keys.ReceiveKey);

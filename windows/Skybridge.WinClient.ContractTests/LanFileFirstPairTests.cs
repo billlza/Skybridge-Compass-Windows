@@ -144,6 +144,10 @@ internal static class LanFileFirstPairTests
             approval.Digits = Operator.NewDigits();
             var outgoing = await caller.ConnectControlAsync(selected, account, senderPort, ct, Compare, ct.ThrowIfCancellationRequested);
             var incoming = await ready.Task.WaitAsync(ct);
+            var expected = left.PublicMaterial.HasQPeriaptKey && host.HasQPeriaptKey
+                ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound : WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65;
+            Require(outgoing.NegotiatedSuite == expected && incoming.NegotiatedSuite == expected,
+                "MAIN must use the exact shared SKR-3 suite and must not silently substitute its forward-secret variant.");
             Require(comparisons == 2 && left.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == host.ProtocolPublicKeyFingerprint &&
                 right.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == left.PublicMaterial.ProtocolPublicKeyFingerprint &&
                 left.TrustedPeers.Count == 0 && right.TrustedPeers.Count == 0 && incoming.LocalIdentity.Capabilities is ["file_transfer", "classic_resume", "classic_approval_v1"],
@@ -213,6 +217,7 @@ internal static class LanFileFirstPairTests
             Require(fresh.SessionId != outgoing.SessionId && acceptedAgain.SessionId != incoming.SessionId, "The old MAIN session was reused.");
             var renewed = fresh.CurrentFileRecipient() ?? throw new InvalidOperationException("Missing renewed file route.");
             attempt.Begin();
+            Require(fresh.NegotiatedSuite == expected, "Reconnection did not bind the signed selection.");
             var final = await ClassicFileTransferSender.SendToRecipientAsync(fresh, renewed, attempt.Id, staged, null, ct,
                 new FileSendSettings(131072, 0, false), attempt);
             var verified = await saved.Task.WaitAsync(ct);

@@ -27,6 +27,8 @@ namespace Skybridge.WinClient.Settings;
 // =====================================================================================
 public sealed partial class SettingsNetworkView : UserControl
 {
+    private readonly SettingsStatusText _status = new();
+
     public SettingsNetworkView()
     {
         InitializeComponent();
@@ -62,35 +64,35 @@ public sealed partial class SettingsNetworkView : UserControl
             var profile = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
             if (profile is null)
             {
-                CurrentNetworkValue.Text = "未连接";
-                CurrentNetworkDetail.Text = "未检测到活动的 Internet 连接配置文件";
+                CurrentNetworkValue.Text = _status["SettingsNetworkDisconnected"];
+                CurrentNetworkDetail.Text = _status["SettingsNetworkNoProfile"];
                 return;
             }
 
             // ProfileName is the SSID for a Wi-Fi adapter; the adapter/connection name otherwise.
             var name = profile.ProfileName;
-            CurrentNetworkValue.Text = string.IsNullOrWhiteSpace(name) ? "已连接" : name;
+            CurrentNetworkValue.Text = string.IsNullOrWhiteSpace(name) ? _status["SettingsNetworkConnected"] : name;
 
             var level = profile.GetNetworkConnectivityLevel();
             var isWlan = profile.IsWlanConnectionProfile;
-            var kind = isWlan ? "Wi-Fi" : "有线 / 其他";
+            var kind = isWlan ? "Wi-Fi" : _status["SettingsNetworkOther"];
             CurrentNetworkDetail.Text = $"{kind} · {DescribeConnectivity(level)}";
         }
-        catch (Exception)
+        catch (Exception error) when (error is UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            CurrentNetworkValue.Text = "读取失败";
-            CurrentNetworkDetail.Text = "无法读取系统网络配置文件";
+            CurrentNetworkValue.Text = _status["SettingsStatusReadError"];
+            CurrentNetworkDetail.Text = _status["SettingsNetworkReadFailed"];
         }
     }
 
-    private static string DescribeConnectivity(Windows.Networking.Connectivity.NetworkConnectivityLevel level) =>
+    private string DescribeConnectivity(Windows.Networking.Connectivity.NetworkConnectivityLevel level) =>
         level switch
         {
-            Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess => "可访问 Internet",
-            Windows.Networking.Connectivity.NetworkConnectivityLevel.ConstrainedInternetAccess => "受限 Internet",
-            Windows.Networking.Connectivity.NetworkConnectivityLevel.LocalAccess => "仅本地网络",
-            Windows.Networking.Connectivity.NetworkConnectivityLevel.None => "无网络",
-            _ => "未知"
+            Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess => _status["SettingsNetworkInternet"],
+            Windows.Networking.Connectivity.NetworkConnectivityLevel.ConstrainedInternetAccess => _status["SettingsNetworkConstrained"],
+            Windows.Networking.Connectivity.NetworkConnectivityLevel.LocalAccess => _status["SettingsNetworkLocalOnly"],
+            Windows.Networking.Connectivity.NetworkConnectivityLevel.None => _status["SettingsNetworkNone"],
+            _ => _status["SettingsStatusUnknown"]
         };
 
     // Re-bind the list editor to the coordinator's current array. A defensive copy avoids

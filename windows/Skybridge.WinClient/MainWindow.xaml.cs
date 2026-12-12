@@ -212,7 +212,9 @@ public sealed partial class MainWindow : Window
         ViewModel.PropertyChanged -= OnFileTransferAccountChanged;
         ViewModel.AccountSession.IdentityChanged -= OnDesktopIdentityChanged;
         DisposeShellActions();
-        ViewModel.Dispose();
+        // Keep the save-error listener until the coordinator flushes pending edits.
+        try { ViewModel.Dispose(); }
+        finally { _operatorSettings.PersistenceFailed -= OnSettingsPersistenceFailed; }
     }
 
     private async void OnWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)

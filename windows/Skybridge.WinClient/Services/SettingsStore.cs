@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Text.Json.Nodes;
+using System.Threading;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -20,16 +23,15 @@ namespace Skybridge.WinClient.Services;
 //  mismatch, validation failure, save failure, reset failure, and import/export failure
 //  are typed results so settings-runtime truth cannot silently drift.
 //
-//  Schema versioning: SkyBridgeSettings carries SchemaVersion (starts at 1). A loaded file whose
-//  SchemaVersion does not match the current version is treated as foreign → defaults (clean
-//  migration boundary for the future).
+//  Failed reads supply a display model only. They cannot authorize a background write.
+//  A null baseline is reserved for a deliberate full replacement, including recovery by import.
 // =====================================================================================
 
 public interface ISettingsStore
 {
     SettingsStoreLoadResult Load();
 
-    SettingsStoreWriteResult Save(SkyBridgeSettings settings);
+    SettingsStoreWriteResult Save(SkyBridgeSettings settings, SettingsStoreLoadResult? baseline = null);
 
     SettingsStoreWriteResult Reset();
 
@@ -56,26 +58,54 @@ public sealed class SettingsStore : ISettingsStore
     public SettingsStore(string? directory = null)
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        _directory = directory ?? Path.Combine(localAppData, "SkyBridge");
+        _directory = Path.GetFullPath(directory ?? Path.Combine(localAppData, "SkyBridge"));
         _filePath = Path.Combine(_directory, "settings.json");
     }
 
     /// <summary>Absolute path to the on-disk settings file (for diagnostics / Export defaults).</summary>
     public string FilePath => _filePath;
 
-    public SettingsStoreWriteResult Save(SkyBridgeSettings settings)
+    // A separate file keeps the lock stable across the atomic rename. Never
+    // unlink it while a different process might be acquiring the same lock.
+    private FileStream AcquireWriter()
     {
-        var validation = Validate(settings);
-        if (validation is not null)
+        for (var attempt = 0; ; attempt++)
         {
-            return SettingsStoreWriteResult.InvalidSettings(validation);
+            try
+            {
+                return new FileStream(_filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException busy) when (attempt < 10 && (busy.HResult & 0xffff) is 11 or 32 or 35)
+            {
+                // Windows sharing violation or a nonblocking advisory lock in portable tests.
+                Thread.Sleep(10);
+            }
         }
+    }
 
-        var json = JsonSerializer.SerializeToUtf8Bytes(settings, JsonOptions);
+    public SettingsStoreWriteResult Save(SkyBridgeSettings settings, SettingsStoreLoadResult? baseline = null)
+    {
+        if (Validate(settings) is { } invalid) return SettingsStoreWriteResult.InvalidSettings(invalid);
         try
         {
             Directory.CreateDirectory(_directory);
-            File.WriteAllBytes(_filePath, json);
+            using var writer = AcquireWriter();
+            var current = Load();
+            if (current.Status == SettingsStoreLoadStatus.IoFailure)
+                return SettingsStoreWriteResult.IoFailure("settings_save_io_failure");
+
+            if (baseline is not null)
+            {
+                if (!baseline.Trusted || !current.Trusted ||
+                    (baseline.Status == SettingsStoreLoadStatus.Loaded && current.Status == SettingsStoreLoadStatus.MissingDefaults))
+                    return SettingsStoreWriteResult.Conflict();
+
+                var merged = Merge(baseline.Settings, settings, current.Settings);
+                if (merged is null) return SettingsStoreWriteResult.Conflict();
+                if (Validate(merged) is { } problem) return SettingsStoreWriteResult.InvalidSettings(problem);
+                settings = merged;
+            }
+            WriteAtomically(_filePath, settings);
             return SettingsStoreWriteResult.Saved();
         }
         catch (Exception ex) when (IsStorageBoundaryException(ex))
@@ -84,57 +114,71 @@ public sealed class SettingsStore : ISettingsStore
         }
     }
 
-    public SettingsStoreLoadResult Load()
+    // Compare typed snapshots, including nulls and arrays. Unrelated fields
+    // retain the other writer's values. Interdependent preferences commit as a unit.
+    private static SkyBridgeSettings? Merge(SkyBridgeSettings baseline, SkyBridgeSettings next, SkyBridgeSettings current)
     {
+        static JsonObject Fields(SkyBridgeSettings value) =>
+            JsonSerializer.SerializeToNode(value)?.AsObject() ?? throw new InvalidDataException("Missing settings model.");
+
+        var before = Fields(baseline);
+        var proposed = Fields(next);
+        var latest = Fields(current);
+        var changed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in proposed)
+            if (!JsonNode.DeepEquals(before[field.Key], field.Value)) changed.Add(field.Key);
+
+        void IncludePair(string first, string second)
+        {
+            if (!changed.Contains(first) && !changed.Contains(second)) return;
+            changed.Add(first);
+            changed.Add(second);
+        }
+        IncludePair(nameof(next.AppearanceMode), nameof(next.UseDarkMode));
+        IncludePair(nameof(next.BackgroundTheme), nameof(next.CustomBackgroundPath));
+        IncludePair(nameof(next.ScanTransferFilesForVirus), nameof(next.ScanLevel));
+        IncludePair(nameof(next.AutoRetryFailedTransfers), nameof(next.RetryCount));
+        foreach (var key in changed)
+        {
+            if (!JsonNode.DeepEquals(before[key], latest[key]) && !JsonNode.DeepEquals(proposed[key], latest[key]))
+                return null;
+            latest[key] = proposed[key]?.DeepClone();
+        }
+        return latest.Deserialize<SkyBridgeSettings>() ?? throw new InvalidDataException("Missing merged settings model.");
+    }
+
+    private static void WriteAtomically(string destination, SkyBridgeSettings settings)
+    {
+        var directory = Path.GetDirectoryName(destination) ?? throw new IOException("Settings directory is missing.");
+        var staging = Path.Combine(directory, $".settings-{Guid.NewGuid():N}.tmp");
+        var written = false;
         try
         {
-            if (!File.Exists(_filePath))
+            using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                return SettingsStoreLoadResult.MissingDefaults(new SkyBridgeSettings());
+                written = true;
+                JsonSerializer.Serialize(stream, settings, JsonOptions);
+                stream.Flush(flushToDisk: true);
             }
-
-            var bytes = File.ReadAllBytes(_filePath);
-            if (bytes.Length == 0)
-            {
-                return SettingsStoreLoadResult.EmptyFile(new SkyBridgeSettings());
-            }
-
-            var loaded = DeserializeSettings(bytes);
-            if (loaded is null)
-            {
-                return SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), "settings_json_empty");
-            }
-
-            // Schema drift / foreign blob — treat as first run rather than honoring stale shapes.
-            if (loaded.SchemaVersion != CurrentSchemaVersion)
-            {
-                return SettingsStoreLoadResult.SchemaMismatch(new SkyBridgeSettings());
-            }
-
-            var validation = Validate(loaded);
-            return validation is null
-                ? SettingsStoreLoadResult.Loaded(loaded)
-                : SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), validation);
+            if (File.Exists(destination)) File.Replace(staging, destination, null);
+            else File.Move(staging, destination);
+            written = false;
         }
-        catch (JsonException)
+        finally
         {
-            return SettingsStoreLoadResult.InvalidJson(new SkyBridgeSettings());
-        }
-        catch (Exception ex) when (IsStorageBoundaryException(ex))
-        {
-            return SettingsStoreLoadResult.IoFailure(new SkyBridgeSettings());
+            if (written) File.Delete(staging);
         }
     }
+
+    public SettingsStoreLoadResult Load() => Read(_filePath, defaultIfMissing: true);
 
     public SettingsStoreWriteResult Reset()
     {
         try
         {
-            if (File.Exists(_filePath))
-            {
-                File.Delete(_filePath);
-            }
-
+            Directory.CreateDirectory(_directory);
+            using var writer = AcquireWriter();
+            File.Delete(_filePath);
             return SettingsStoreWriteResult.Reset();
         }
         catch (Exception ex) when (IsStorageBoundaryException(ex))
@@ -143,28 +187,17 @@ public sealed class SettingsStore : ISettingsStore
         }
     }
 
-    /// <summary>
-    /// Serialize the given settings to an arbitrary path (the user-chosen Export target). Throws
-    /// on failure so the caller can surface a status — Export is an explicit user action, unlike
-    /// the silent best-effort Save.
-    /// </summary>
     public SettingsStoreWriteResult ExportTo(string path, SkyBridgeSettings settings)
     {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return SettingsStoreWriteResult.IoFailure("settings_export_path_missing");
-        }
-
-        var validation = Validate(settings);
-        if (validation is not null)
-        {
-            return SettingsStoreWriteResult.InvalidSettings(validation);
-        }
-
-        var json = JsonSerializer.SerializeToUtf8Bytes(settings, JsonOptions);
+        if (string.IsNullOrWhiteSpace(path)) return SettingsStoreWriteResult.IoFailure("settings_export_path_missing");
+        if (Validate(settings) is { } invalid) return SettingsStoreWriteResult.InvalidSettings(invalid);
         try
         {
-            File.WriteAllBytes(path, json);
+            var target = Path.GetFullPath(path);
+            if (string.Equals(target, _filePath, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(target, _filePath + ".lock", StringComparison.OrdinalIgnoreCase))
+                return SettingsStoreWriteResult.IoFailure("settings_export_active_path");
+            WriteAtomically(target, settings);
             return SettingsStoreWriteResult.Exported();
         }
         catch (Exception ex) when (IsStorageBoundaryException(ex))
@@ -173,41 +206,29 @@ public sealed class SettingsStore : ISettingsStore
         }
     }
 
-    /// <summary>
-    /// Deserialize settings from an arbitrary path (the user-chosen Import source). Missing,
-    /// empty, corrupt, foreign-schema, and invalid files are explicit untrusted failures so the
-    /// caller can leave the current settings untouched and report the failure honestly.
-    /// </summary>
-    public SettingsStoreLoadResult ImportFrom(string path)
+    public SettingsStoreLoadResult ImportFrom(string path) => string.IsNullOrWhiteSpace(path)
+        ? SettingsStoreLoadResult.MissingFile(new SkyBridgeSettings())
+        : Read(path, defaultIfMissing: false);
+
+    private static SettingsStoreLoadResult Read(string path, bool defaultIfMissing)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            {
-                return SettingsStoreLoadResult.MissingFile(new SkyBridgeSettings());
-            }
-
-            var bytes = File.ReadAllBytes(path);
-            if (bytes.Length == 0)
-            {
-                return SettingsStoreLoadResult.EmptyFile(new SkyBridgeSettings());
-            }
-
-            var loaded = DeserializeSettings(bytes);
-            if (loaded is null)
-            {
-                return SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), "settings_json_empty");
-            }
-
+            // A reader may finish the previous complete file while a writer publishes the next one.
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (file.Length == 0) return SettingsStoreLoadResult.EmptyFile(new SkyBridgeSettings());
+            var loaded = DeserializeSettings(file);
+            if (loaded is null) return SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), "settings_json_empty");
             if (loaded.SchemaVersion != CurrentSchemaVersion)
-            {
                 return SettingsStoreLoadResult.SchemaMismatch(new SkyBridgeSettings());
-            }
-
-            var validation = Validate(loaded);
-            return validation is null
-                ? SettingsStoreLoadResult.Loaded(loaded)
-                : SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), validation);
+            return Validate(loaded) is { } code
+                ? SettingsStoreLoadResult.InvalidSettings(new SkyBridgeSettings(), code)
+                : SettingsStoreLoadResult.Loaded(loaded);
+        }
+        catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return defaultIfMissing ? SettingsStoreLoadResult.MissingDefaults(new SkyBridgeSettings())
+                                    : SettingsStoreLoadResult.MissingFile(new SkyBridgeSettings());
         }
         catch (JsonException)
         {
@@ -219,9 +240,9 @@ public sealed class SettingsStore : ISettingsStore
         }
     }
 
-    private static SkyBridgeSettings? DeserializeSettings(byte[] bytes)
+    private static SkyBridgeSettings? DeserializeSettings(Stream file)
     {
-        using var document = JsonDocument.Parse(bytes);
+        using var document = JsonDocument.Parse(file);
         var settings = document.RootElement.Deserialize<SkyBridgeSettings>(JsonOptions);
         // Old files used the network slider for both purposes. Retain a non-default
         // choice up to the file protocol's limit without changing the network preference.
@@ -237,6 +258,15 @@ public sealed class SettingsStore : ISettingsStore
         {
             return "settings_null";
         }
+
+        if (settings.CustomServiceTypes is null) return "settings_service_type_invalid";
+        if (!double.IsFinite(settings.MinimumSignalStrength) || !double.IsFinite(settings.TransferSpeedLimitMBps) ||
+            !double.IsFinite(settings.RdCompressionLevelDisplay) || !double.IsFinite(settings.MouseSensitivity) ||
+            !double.IsFinite(settings.RdBandwidthLimit) || !double.IsFinite(settings.SystemMonitorRefreshInterval) ||
+            !double.IsFinite(settings.MaxHistoryPoints) || !double.IsFinite(settings.CpuThreshold) ||
+            !double.IsFinite(settings.MemoryThreshold) || !double.IsFinite(settings.TemperatureThreshold) ||
+            !double.IsFinite(settings.FanSpeedThreshold) || !double.IsFinite(settings.DiskThreshold) ||
+            !double.IsFinite(settings.SignalStrengthAlpha)) return "settings_number_invalid";
 
         if (settings.SchemaVersion != CurrentSchemaVersion)
         {
@@ -326,7 +356,7 @@ public sealed class SettingsStore : ISettingsStore
             return "settings_advanced_invalid";
         }
 
-        foreach (var serviceType in settings.CustomServiceTypes ?? Array.Empty<string>())
+        foreach (var serviceType in settings.CustomServiceTypes)
         {
             if (string.IsNullOrWhiteSpace(serviceType)
                 || serviceType.Length > 128
@@ -432,7 +462,8 @@ public enum SettingsStoreWriteStatus
     Reset,
     Exported,
     InvalidSettings,
-    IoFailure
+    IoFailure,
+    Conflict
 }
 
 public sealed record SettingsStoreWriteResult(SettingsStoreWriteStatus Status, string ErrorCode)
@@ -450,6 +481,8 @@ public sealed record SettingsStoreWriteResult(SettingsStoreWriteStatus Status, s
 
     public static SettingsStoreWriteResult InvalidSettings(string code) =>
         new(SettingsStoreWriteStatus.InvalidSettings, code);
+
+    public static SettingsStoreWriteResult Conflict() => new(SettingsStoreWriteStatus.Conflict, "settings_write_conflict");
 
     public static SettingsStoreWriteResult IoFailure(string code) =>
         new(SettingsStoreWriteStatus.IoFailure, code);

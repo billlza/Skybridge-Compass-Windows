@@ -170,6 +170,10 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     private readonly ISettingsStore _store;
     private readonly object _sync = new();
     private SkyBridgeSettings _model;
+    // Last local snapshot submitted to disk, kept separate from live mutations.
+    private SettingsStoreLoadResult _baseline;
+    private bool _dirty;
+    internal event Action<string>? PersistenceFailed;
     private Timer? _saveTimer;
     private bool _disposed;
     private SettingsRuntimeTruth _runtimeTruth;
@@ -184,14 +188,15 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     {
         _store = store ?? new SettingsStore();
         var loadResult = _store.Load();
-        _model = loadResult.Settings;
+        _baseline = loadResult;
+        _model = loadResult.Settings.Clone();
         _runtimeTruth = SettingsRuntimeTruth.FromLoad(loadResult);
     }
 
     /// <summary>Read-only snapshot of the current model (for Export and bulk reads).</summary>
-    public SkyBridgeSettings Snapshot => _model.Clone();
+    public SkyBridgeSettings Snapshot { get { lock (_sync) return _model.Clone(); } }
 
-    public SettingsRuntimeTruth RuntimeTruth => _runtimeTruth;
+    public SettingsRuntimeTruth RuntimeTruth { get { lock (_sync) return _runtimeTruth; } }
     internal void RequireTrustedTransferSettings()
     {
         var truth = RuntimeTruth;
@@ -204,12 +209,13 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     // notifies + debounces a save. The propertyName is the public property name (== JSON key).
     private bool Set<T>(T current, T value, Action<T> assign, [CallerMemberName] string? propertyName = null)
     {
-        if (Equals(current, value))
+        lock (_sync)
         {
-            return false;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (Equals(current, value)) return false;
+            assign(value);
+            ScheduleSaveLocked();
         }
-
-        assign(value);
         RaiseChanged(propertyName);
         return true;
     }
@@ -218,47 +224,45 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         SettingsChanged?.Invoke(this, new SettingsChangedEventArgs(propertyName ?? string.Empty));
-        ScheduleSave();
     }
 
-    private void ScheduleSave()
+    private void ScheduleSaveLocked()
     {
-        lock (_sync)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            // Coalesce rapid changes (slider drags, multi-toggle) into a single write ~300 ms
-            // after the last mutation. A one-shot Timer re-armed on each change.
-            if (_saveTimer is null)
-            {
-                _saveTimer = new Timer(_ => FlushSave(), null, SaveDebounce, Timeout.InfiniteTimeSpan);
-            }
-            else
-            {
-                _saveTimer.Change(SaveDebounce, Timeout.InfiniteTimeSpan);
-            }
-        }
+        // A display fallback cannot replace a profile the user could not read.
+        if (!_runtimeTruth.Trusted) return;
+        _dirty = true;
+        _saveTimer ??= new Timer(_ => FlushPending(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _saveTimer.Change(SaveDebounce, Timeout.InfiniteTimeSpan);
     }
 
-    private void FlushSave()
+    private void FlushPending()
     {
+        string? failure;
         lock (_sync)
         {
-            if (_disposed)
-            {
-                return;
-            }
-
-            var saveResult = _store.Save(_model.Clone());
-            _runtimeTruth = _runtimeTruth with
-            {
-                LastWriteStatus = saveResult.Status,
-                LastErrorCode = saveResult.Succeeded ? _runtimeTruth.LastErrorCode : saveResult.ErrorCode
-            };
+            if (_disposed || !_dirty) return;
+            failure = SaveLocked();
         }
+        if (failure is not null) PersistenceFailed?.Invoke(failure);
+    }
+
+    private string? SaveLocked()
+    {
+        if (!_runtimeTruth.Trusted) return _runtimeTruth.LastErrorCode;
+        var next = _model.Clone();
+        var result = _store.Save(next, _baseline);
+        _runtimeTruth = _runtimeTruth with
+        {
+            LastWriteStatus = result.Status,
+            LastErrorCode = result.ErrorCode,
+            Trusted = result.Status != SettingsStoreWriteStatus.Conflict
+        };
+        if (!result.Succeeded) return result.ErrorCode;
+        // A disjoint edit by another instance remains on disk. Only future
+        // local deltas, never this entire snapshot, can change those fields.
+        _baseline = SettingsStoreLoadResult.Loaded(next);
+        _dirty = false;
+        return null;
     }
 
     // The CLI must distinguish the UI value, durable state and a successful write echo.
@@ -272,8 +276,7 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
             if (!_runtimeTruth.Trusted)
                 throw new IOException("Untrusted stored settings require explicit recovery in the application.");
             _saveTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            FlushSave();
-            if (_runtimeTruth.LastWriteStatus != SettingsStoreWriteStatus.Saved)
+            if (SaveLocked() is not null)
                 throw new IOException("The application setting could not be persisted.");
             return ReadPersistedAppearanceMode();
         }
@@ -302,8 +305,21 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
         set
         {
             if (value is not ("system" or "dark" or "light")) throw new ArgumentOutOfRangeException(nameof(value));
-            Set(_model.AppearanceMode, value, v => _model.AppearanceMode = v);
-            if (value != "system") Set(_model.UseDarkMode, value == "dark", v => _model.UseDarkMode = v, nameof(UseDarkMode));
+            bool modeChanged;
+            bool darkChanged;
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                modeChanged = _model.AppearanceMode != value;
+                darkChanged = value != "system" && _model.UseDarkMode != (value == "dark");
+                if (!modeChanged && !darkChanged) return;
+                _model.AppearanceMode = value;
+                if (darkChanged) _model.UseDarkMode = value == "dark";
+                ScheduleSaveLocked();
+            }
+            // Effects can synchronously read or persist the model on either event.
+            if (modeChanged) RaiseChanged(nameof(AppearanceMode));
+            if (darkChanged) RaiseChanged(nameof(UseDarkMode));
         }
     }
     public string BackgroundTheme
@@ -319,11 +335,7 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public bool UseDarkMode
     {
         get => _model.UseDarkMode;
-        set
-        {
-            Set(_model.UseDarkMode, value, v => _model.UseDarkMode = v);
-            AppearanceMode = value ? "dark" : "light";
-        }
+        set => AppearanceMode = value ? "dark" : "light";
     }
     public int ScanInterval { get => _model.ScanInterval; set => Set(_model.ScanInterval, value, v => _model.ScanInterval = v); }
     public bool ShowDeviceDetails { get => _model.ShowDeviceDetails; set => Set(_model.ShowDeviceDetails, value, v => _model.ShowDeviceDetails = v); }
@@ -342,15 +354,18 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public int DiscoveryTimeout { get => _model.DiscoveryTimeout; set => Set(_model.DiscoveryTimeout, value, v => _model.DiscoveryTimeout = v); }
     public string[] CustomServiceTypes
     {
-        get => _model.CustomServiceTypes;
+        get => (string[])_model.CustomServiceTypes.Clone();
         set
         {
             var next = value ?? Array.Empty<string>();
-            if (!ArrayEquals(_model.CustomServiceTypes, next))
+            lock (_sync)
             {
-                _model.CustomServiceTypes = next;
-                RaiseChanged(nameof(CustomServiceTypes));
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (ArrayEquals(_model.CustomServiceTypes, next)) return;
+                _model.CustomServiceTypes = (string[])next.Clone();
+                ScheduleSaveLocked();
             }
+            RaiseChanged(nameof(CustomServiceTypes));
         }
     }
     public bool ShowTopBarIPLocation { get => _model.ShowTopBarIPLocation; set => Set(_model.ShowTopBarIPLocation, value, v => _model.ShowTopBarIPLocation = v); }
@@ -454,83 +469,66 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
 
     // ---- Bulk operations -------------------------------------------------------------
 
-    /// <summary>
-    /// Export the current settings to a user-chosen path. Returns true on success. Forces a
-    /// pending debounced save to flush first so the export reflects the latest in-memory state.
-    /// </summary>
+    /// <summary>Export this instance's live snapshot without writing the active profile.</summary>
     public bool ExportTo(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return false;
-        }
-
-        FlushSave();
-        var result = _store.ExportTo(path, _model.Clone());
-        _runtimeTruth = _runtimeTruth with
-        {
-            LastWriteStatus = result.Status,
-            LastErrorCode = result.Succeeded ? _runtimeTruth.LastErrorCode : result.ErrorCode
-        };
-        return result.Succeeded;
-    }
-
-    /// <summary>
-    /// Import settings from a user-chosen path, replacing the live model. Returns true on a
-    /// successful, schema-valid import (and persists + raises a bulk change). On any failure the
-    /// current settings are left untouched and false is returned.
-    /// </summary>
-    public bool ImportFrom(string path)
-    {
-        var imported = _store.ImportFrom(path);
-        if (!imported.Succeeded || !imported.Trusted)
-        {
-            _runtimeTruth = _runtimeTruth with
-            {
-                LoadStatus = imported.Status,
-                LastErrorCode = imported.ErrorCode
-            };
-            return false;
-        }
-
-        _runtimeTruth = SettingsRuntimeTruth.FromLoad(imported);
-        ReplaceModel(imported.Settings);
-        return true;
-    }
-
-    /// <summary>
-    /// Reset all settings to their defaults: delete the on-disk file and swap in a fresh-default
-    /// model, then notify (a single bulk PropertyChanged with a null name = "everything changed").
-    /// </summary>
-    public bool Reset()
-    {
-        var result = _store.Reset();
-        _runtimeTruth = _runtimeTruth with
-        {
-            LastWriteStatus = result.Status,
-            Trusted = result.Succeeded || _runtimeTruth.Trusted,
-            LastErrorCode = result.Succeeded ? string.Empty : result.ErrorCode
-        };
-        if (!result.Succeeded)
-        {
-            return false;
-        }
-
-        ReplaceModel(new SkyBridgeSettings());
-        return true;
-    }
-
-    private void ReplaceModel(SkyBridgeSettings next)
     {
         lock (_sync)
         {
-            _model = next;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_runtimeTruth.Trusted) return false;
+            var result = _store.ExportTo(path, _model.Clone());
+            _runtimeTruth = _runtimeTruth with
+            {
+                LastWriteStatus = result.Status,
+                LastErrorCode = result.Succeeded ? _runtimeTruth.LastErrorCode : result.ErrorCode
+            };
+            return result.Succeeded;
         }
+    }
 
-        // null property name = "all properties changed" — every binding re-reads.
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
-        SettingsChanged?.Invoke(this, new SettingsChangedEventArgs(string.Empty));
-        ScheduleSave();
+    /// <summary>A valid backup replaces live settings only after the durable commit.</summary>
+    public bool ImportFrom(string path)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var imported = _store.ImportFrom(path);
+            if (!imported.Succeeded || !imported.Trusted)
+            {
+                _runtimeTruth = _runtimeTruth with { LastWriteStatus = null, LastErrorCode = imported.ErrorCode };
+                return false;
+            }
+            if (!ReplaceLocked(imported, _store.Save(imported.Settings))) return false;
+        }
+        RaiseChanged(null);
+        return true;
+    }
+
+    public bool Reset()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!ReplaceLocked(SettingsStoreLoadResult.MissingDefaults(new SkyBridgeSettings()), _store.Reset()))
+                return false;
+        }
+        RaiseChanged(null);
+        return true;
+    }
+
+    private bool ReplaceLocked(SettingsStoreLoadResult next, SettingsStoreWriteResult result)
+    {
+        if (!result.Succeeded)
+        {
+            _runtimeTruth = _runtimeTruth with { LastWriteStatus = result.Status, LastErrorCode = result.ErrorCode };
+            return false;
+        }
+        _saveTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _dirty = false;
+        _baseline = next;
+        _model = next.Settings.Clone();
+        _runtimeTruth = SettingsRuntimeTruth.FromLoad(next) with { LastWriteStatus = result.Status };
+        return true;
     }
 
     private static bool ArrayEquals(string[] a, string[] b)
@@ -558,28 +556,16 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
-        Timer? timer;
+        string? failure;
         lock (_sync)
         {
-            if (_disposed)
-            {
-                return;
-            }
-
+            if (_disposed) return;
             _disposed = true;
-            timer = _saveTimer;
+            _saveTimer?.Dispose();
             _saveTimer = null;
+            failure = _dirty && _runtimeTruth.Trusted ? SaveLocked() : null;
         }
-
-        // Flush any pending debounced write so a change made in the last 300 ms before close is
-        // not lost, then release the timer.
-        timer?.Dispose();
-        var saveResult = _store.Save(_model.Clone());
-        _runtimeTruth = _runtimeTruth with
-        {
-            LastWriteStatus = saveResult.Status,
-            LastErrorCode = saveResult.Succeeded ? _runtimeTruth.LastErrorCode : saveResult.ErrorCode
-        };
+        if (failure is not null) PersistenceFailed?.Invoke(failure);
     }
 }
 

@@ -173,10 +173,11 @@ internal sealed class LanProductControlSession : IAsyncDisposable
     }
 
     internal static async Task<LanProductControlSession> ConnectUsbAsync(NativeUsbCable cable,
-        RemoteControl.RemoteControlIdentityStore identity, RemoteControl.RemoteControlPairingMaterial peer,
+        RemoteControl.RemoteControlIdentityStore identity, RemoteControl.RemoteControlIdentityStore.FileHandshakePlan plan,
         RemoteControl.RemoteControlSecurityIdentity account, Action requireCurrent, CancellationToken token)
     {
-        using var crypto = identity.CreateWebRtcInitiator(peer);
+        var peer = plan.Peer;
+        using var crypto = identity.CreateFileInitiator(plan);
         var expected = new ProductHandshakePeerContext(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
         var transport = new TcpProductControlTransport(await cable.OpenAsync(null, token).ConfigureAwait(false));
         LanProductControlSession? session = null;

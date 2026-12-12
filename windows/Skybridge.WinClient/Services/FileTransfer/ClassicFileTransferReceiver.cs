@@ -1,3 +1,4 @@
+using System.Text;
 using System.Security.Cryptography;
 
 namespace Skybridge.WinClient.Services.FileTransfer;
@@ -220,11 +221,39 @@ internal static class ClassicFileTransferReceiver
         return Task.FromResult(saved ?? throw new InvalidOperationException("The file commit was not authorized."));
     }
 
+    // Leave room for the entire suffix and the original extension. A dotfile
+    // or an extension that cannot fit with a single stem character is treated
+    // as one name. Never cut a UTF-8 sequence or invent a shorter extension.
+    private static string CollisionName(string original, int index)
+    {
+        var suffix = FormattableString.Invariant($" ({index})");
+        var available = ClassicFileTransferWire.MaximumFileNameBytes - Encoding.UTF8.GetByteCount(suffix);
+        var extension = Path.GetExtension(original);
+        var stem = original[..(original.Length - extension.Length)];
+        var capacity = available - Encoding.UTF8.GetByteCount(extension);
+        if (stem.Length == 0 || capacity < Rune.GetRuneAt(stem, 0).Utf8SequenceLength)
+        {
+            stem = original;
+            extension = string.Empty;
+            capacity = available;
+        }
+        int end = 0;
+        foreach (var rune in stem.EnumerateRunes())
+        {
+            if (rune.Utf8SequenceLength > capacity) break;
+            capacity -= rune.Utf8SequenceLength;
+            end += rune.Utf16SequenceLength;
+        }
+        var name = stem[..end] + suffix + extension;
+        ValidateWindowsFileName(name);
+        return name;
+    }
+
     internal static string CommitWithoutOverwrite(string partial, string root, string fileName, Action<string>? moveHeld = null)
     {
         for (var index = 0; index < 1000; index++)
         {
-            var name = index == 0 ? fileName : $"{Path.GetFileNameWithoutExtension(fileName)} ({index}){Path.GetExtension(fileName)}";
+            var name = index == 0 ? fileName : CollisionName(fileName, index);
             var destination = Path.Combine(root, name);
             try
             {
@@ -232,7 +261,7 @@ internal static class ClassicFileTransferReceiver
                 else moveHeld(destination);
                 return destination;
             }
-            catch (IOException) when (File.Exists(destination) || Directory.Exists(destination)) { }
+            catch (IOException) when (File.Exists(destination) || Directory.Exists(destination)) { continue; }
         }
         throw new IOException("The receive folder contains too many files with the same name.");
     }

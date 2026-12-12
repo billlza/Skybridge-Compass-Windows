@@ -32,6 +32,7 @@ public sealed partial class MainWindow
         _notifications.NotificationAdded += OnNotificationAdded;
         ViewModel.PropertyChanged += OnShellStateChanged;
         ViewModel.Settings.PropertyChanged += OnShellSettingsChanged;
+        _operatorSettings.PersistenceFailed += OnSettingsPersistenceFailed;
         _systemNotifications = new WindowsAppNotificationService(Title, () =>
         {
             if (!DispatcherQueue.TryEnqueue(() =>
@@ -51,6 +52,8 @@ public sealed partial class MainWindow
     private async void OnShellLoaded(object sender, RoutedEventArgs args)
     {
         RootShell.Loaded -= OnShellLoaded;
+        if (!_operatorSettings.RuntimeTruth.Trusted)
+            _notifications.Add(RemoteControlText("SettingsProfileNotice"), RemoteControlText("SettingsProfileUnreadable"), "\uE7BA");
         await ApplyShellBackgroundAsync();
         if (_showNotificationsOnLoad && !_hostShutdownInProgress)
         {
@@ -82,6 +85,20 @@ public sealed partial class MainWindow
             if (ViewModel.Settings.ShowSystemNotifications) _systemNotifications?.Initialize();
             UpdateNotificationBadge();
         }
+    }
+
+    private void OnSettingsPersistenceFailed(string code)
+    {
+        // The debounce timer runs off the UI thread. Log the bounded reason even
+        // when shutdown has already detached the notification center.
+        WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", code);
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_hostShutdownInProgress || _hostShutdownComplete) return;
+            var detail = code == "settings_write_conflict" ? "SettingsProfileConflict" : "SettingsProfileWriteFailed";
+            _notifications.Add(RemoteControlText("SettingsProfileNotice"), RemoteControlText(detail), "\uE7BA");
+        }) && !_hostShutdownComplete)
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", "Settings notification dispatcher is unavailable.");
     }
 
     private void OnNotificationCenterChanged(object? sender, PropertyChangedEventArgs args) => UpdateNotificationBadge();

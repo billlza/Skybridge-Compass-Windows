@@ -406,13 +406,14 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                 ArgumentNullException.ThrowIfNull(requireCurrent);
                 var route = candidate.Routes.Control ?? throw new InvalidOperationException("The selected device has no resolved control route.");
                 var identity = await GetConnectionIdentityAsync(cancellationToken).ConfigureAwait(false);
-                var peer = await identity.PrepareLanFilePeerAsync(candidate.Peer.DeviceId, candidate.Peer.PublicKeyFingerprint,
+                var plan = await identity.PrepareLanFilePeerAsync(candidate.Peer.DeviceId, candidate.Peer.PublicKeyFingerprint,
                     route, compareFilePeer, requireCurrent, cancellationToken).ConfigureAwait(false);
                 requireCurrent(); cancellationToken.ThrowIfCancellationRequested();
                 var local = identity.PublicMaterial;
                 var accountDevice = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId, local.DeviceId, local.DeviceName);
                 accountDevice.Validate();
-                authority = new(route, new(peer.DeviceId, peer.ProtocolPublicKeyFingerprint), identity.CreateWebRtcInitiator(peer), accountDevice, local);
+                authority = new(route, new(plan.Peer.DeviceId, plan.Peer.ProtocolPublicKeyFingerprint),
+                    identity.CreateFileInitiator(plan), accountDevice, local);
             }
             var session = await LanProductControlSession.ConnectAsync(authority, localFileTransferPort, cancellationToken).ConfigureAwait(false);
             try
@@ -467,11 +468,11 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
             LanProductControlSession? session = null;
             try
             {
-                var peer = await identity.PrepareUsbPeerAsync(id, selected.Fingerprint, cable, requireCurrent, token).ConfigureAwait(false);
+                var plan = await identity.PrepareUsbPeerAsync(id, selected.Fingerprint, cable, requireCurrent, token).ConfigureAwait(false);
                 var local = identity.PublicMaterial;
                 var accountDevice = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId, local.DeviceId, local.DeviceName);
                 accountDevice.Validate();
-                session = await LanProductControlSession.ConnectUsbAsync(cable, identity, peer, accountDevice, requireCurrent, token).ConfigureAwait(false);
+                session = await LanProductControlSession.ConnectUsbAsync(cable, identity, plan, accountDevice, requireCurrent, token).ConfigureAwait(false);
                 lock (_stateGate)
                 {
                     ObjectDisposedException.ThrowIf(_disposed, this);

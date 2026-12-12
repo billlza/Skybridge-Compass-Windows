@@ -13,10 +13,51 @@ internal sealed record WebRtcPairingPolicy(bool Remembered, bool LegacyTrusted,
     Func<string, string, CancellationToken, Task<WebRtcComparison>> Compare,
     Action<RemoteControlPairingMaterial, CancellationToken> Remember);
 
+// A room's JOIN is a provisional offer. Its exact KEM inventory must be
+// repeated over the authenticated channel before either side can approve it.
+internal sealed class WebRtcRoomIdentity
+{
+    internal RemoteControlPairingMaterial Material { get; }
+    private readonly LanKemPublicKey[] _keys;
+
+    internal WebRtcRoomIdentity(string id, string name, CurrentPathWebRtcSignalingPayload join)
+    {
+        if (join.ProtocolSigningAlgorithm != "ML-DSA-65" || join.ProtocolPublicKeyBytes is not { } signer ||
+            join.KemPublicKeys is not { Count: > 0 and <= 8 } keys ||
+            keys.Select(key => key.SuiteWireId).Distinct().Count() != keys.Count)
+            throw new InvalidDataException("The joining signer or its PQC keys are incomplete.");
+        _keys = keys.Select(k => new LanKemPublicKey(k.SuiteWireId, k.PublicKey.ToArray())).ToArray();
+        Material = WindowsWebRtcPairing.Material(id, name, signer, _keys, join.Platform, join.OsVersion);
+        if (Material.ProtocolPublicKeyFingerprint != join.ProtocolPublicKeyFingerprint)
+            throw new InvalidDataException("The JOIN signing key differs from the advertised fingerprint.");
+    }
+
+    internal ushort SelectSuite(RemoteControlPairingMaterial peer, ushort preferred)
+    {
+        if (!Material.HasSameAuthority(peer))
+            throw new InvalidDataException("The JOIN does not belong to this peer.");
+        if (_keys.Any(key => key.SuiteWireId == preferred)) return preferred;
+        // The ML-KEM public key is shared by two distinct wire protocols.
+        // A canonical-only JOIN does not offer an ephemeral contribution.
+        if (preferred == WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure &&
+            _keys.Any(key => key.SuiteWireId == WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65))
+            return WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65;
+        throw new InvalidDataException("The current JOIN has no compatible handshake suite.");
+    }
+
+    internal void RequireEcho(RemoteControlPairingMaterial peer, LanKemPublicKey[] confirmed)
+    {
+        if (!Material.HasSameAuthority(peer) || confirmed.Length != _keys.Length ||
+            _keys.Any(expected => !confirmed.Any(key => key.SuiteWireId == expected.SuiteWireId &&
+                key.PublicKey.AsSpan().SequenceEqual(expected.PublicKey))))
+            throw new InvalidDataException("Authenticated KEM inventory differs from the current JOIN.");
+    }
+}
+
 // One object per FIN-verified owner. The control reader delivers authenticated votes
 // while the independent worker waits for the operator and the other screen.
 internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidate, ReadOnlyMemory<byte> transcript, WebRtcPairingPolicy policy,
-    ushort establishedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)
+    ushort establishedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WebRtcRoomIdentity? room = null)
 {
     internal const string Capability = "webrtc_pairing_sas_v1";
     private readonly TaskCompletionSource<(RemoteControlPairingMaterial Material, bool SupportsSas, bool SharesDirectory)> _identity = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -40,6 +81,7 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
     internal void ReceiveIdentity(LanProductIdentity peer)
     {
         LanProductControlMessages.ValidateIdentity(peer, new(candidate.DeviceId, candidate.ProtocolPublicKeyFingerprint), establishedSuite);
+        room?.RequireEcho(candidate, peer.KemPublicKeys);
         var signer = peer.ProtocolIdentityPublicKeys!.Single(p => p.ProtocolSigningAlgorithm == candidate.ProtocolSigningAlgorithm);
         var confirmed = Material(peer.DeviceId, peer.DeviceName ?? candidate.DeviceName, signer.PublicKey, peer.KemPublicKeys, peer.Platform, peer.OsVersion);
         if (!candidate.HasSameProtocolIdentity(confirmed)) throw new InvalidDataException("The authenticated identity changed.");

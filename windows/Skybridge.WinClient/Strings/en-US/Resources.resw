@@ -2187,4 +2187,67 @@
   <data name="ManualRemove" xml:space="preserve"><value>Remove from recent connections</value></data>
   <data name="ManualExpired" xml:space="preserve"><value>This session is no longer available.</value></data>
   <data name="ManualEnded" xml:space="preserve"><value>Ended</value></data>
+  <data name="SettingsProfileNotice" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="SettingsProfileUnreadable" xml:space="preserve">
+    <value>The saved settings could not be read. Changes will stay in this window. Restart the app or import a valid backup.</value>
+  </data>
+  <data name="SettingsProfileConflict" xml:space="preserve">
+    <value>Saved settings changed elsewhere. Your edits were not saved. Restart the app to load the latest settings.</value>
+  </data>
+  <data name="SettingsProfileWriteFailed" xml:space="preserve">
+    <value>Could not save the latest changes. Check file access and available space before trying again.</value>
+  </data>
+  <data name="SettingsCacheMeasured" xml:space="preserve">
+    <value>Current cache size is {0}</value>
+  </data>
+  <data name="SettingsCacheReadFailed" xml:space="preserve">
+    <value>Cache size unavailable</value>
+  </data>
+  <data name="SettingsCacheClearFailed" xml:space="preserve">
+    <value>Could not clear all cache entries</value>
+  </data>
+  <data name="SettingsStatusUnknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="SettingsStatusReadError" xml:space="preserve">
+    <value>Could not read status</value>
+  </data>
+  <data name="SettingsGeoAllowed" xml:space="preserve">
+    <value>Allowed</value>
+  </data>
+  <data name="SettingsGeoDenied" xml:space="preserve">
+    <value>Denied in Windows privacy settings</value>
+  </data>
+  <data name="SettingsGeoUnspecified" xml:space="preserve">
+    <value>Not set in Windows privacy settings</value>
+  </data>
+  <data name="SettingsNetworkDisconnected" xml:space="preserve">
+    <value>Disconnected</value>
+  </data>
+  <data name="SettingsNetworkNoProfile" xml:space="preserve">
+    <value>No active Internet connection profile found</value>
+  </data>
+  <data name="SettingsNetworkConnected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="SettingsNetworkOther" xml:space="preserve">
+    <value>Ethernet or other</value>
+  </data>
+  <data name="SettingsNetworkReadFailed" xml:space="preserve">
+    <value>Could not read the system network profile</value>
+  </data>
+  <data name="SettingsNetworkInternet" xml:space="preserve">
+    <value>Internet access</value>
+  </data>
+  <data name="SettingsNetworkConstrained" xml:space="preserve">
+    <value>Limited Internet access</value>
+  </data>
+  <data name="SettingsNetworkLocalOnly" xml:space="preserve">
+    <value>Local network only</value>
+  </data>
+  <data name="SettingsNetworkNone" xml:space="preserve">
+    <value>No network access</value>
+  </data>
 </root>

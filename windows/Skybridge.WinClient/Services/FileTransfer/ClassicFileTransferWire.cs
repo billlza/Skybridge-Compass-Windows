@@ -29,6 +29,7 @@ internal static class ClassicFileTransferWire
 {
     internal const int SecurityVersion = 2;
     internal const string ApprovalProtocol = "metadata-bound-v1";
+    internal const int MaximumFileNameBytes = 255;
     internal const string ApprovalCapability = "classic_approval_v1";
     internal const string ResumeCapability = "classic_resume";
     internal const long MaximumFileBytes = 2L * 1024 * 1024 * 1024;
@@ -175,7 +176,7 @@ internal static class ClassicFileTransferWire
         ValidateTransferId(value.TransferId);
         if (value.ApprovalProtocol is not (null or ApprovalProtocol))
             throw new InvalidDataException("Unsupported file approval protocol.");
-        ValidateVisible(value.FileName, 255);
+        ValidateVisible(value.FileName, MaximumFileNameBytes);
         if (string.IsNullOrWhiteSpace(value.FileName) || value.FileName.Trim() != value.FileName ||
             value.FileName is "." or ".." || value.FileName.Contains('/') || value.FileName.Contains('\\'))
             throw new InvalidDataException("The file name must be a single visible name.");

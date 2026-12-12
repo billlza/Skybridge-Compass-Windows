@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net.Sockets;
 
 namespace Skybridge.WinClient.Services;
@@ -132,7 +133,15 @@ internal sealed class TcpProductControlTransport : IProductHandshakeTransport, I
     {
         ArgumentNullException.ThrowIfNull(prepareFrame);
         using var deadline = BeginOperation(cancellationToken);
+        var started = Stopwatch.GetTimestamp();
         deadline.CancelAfter(_sendTimeout);
+        // A busy worker pool can delay CancelAfter. Check elapsed time on
+        // the writer itself before admitting a callback or committing bytes.
+        void CheckBudget()
+        {
+            if (Stopwatch.GetElapsedTime(started) >= _sendTimeout) deadline.Cancel();
+            deadline.Token.ThrowIfCancellationRequested();
+        }
         var entered = false;
         var writeStarted = false;
         var inAdmissionCallback = false;
@@ -144,22 +153,27 @@ internal sealed class TcpProductControlTransport : IProductHandshakeTransport, I
         {
             await _sendGate.WaitAsync(deadline.Token).ConfigureAwait(false);
             entered = true;
-            deadline.Token.ThrowIfCancellationRequested();
+            CheckBudget();
             phase = "checking frame admission";
             inAdmissionCallback = true;
             frame = prepareFrame();
             inAdmissionCallback = false;
             if (frame.IsEmpty || frame.Length > _maximumOutboundFrameBytes)
                 throw new InvalidDataException("Admitted frame exceeds the outbound limit.");
-            deadline.Token.ThrowIfCancellationRequested();
+            CheckBudget();
             var header = new byte[4];
             BinaryPrimitives.WriteUInt32BigEndian(header, checked((uint)frame.Length));
             phase = "writing the frame prefix";
-            writeStarted = true;
-            writeOutcome = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            lock (_stateGate) { _activeWriteOutcome = writeOutcome; }
+            lock (_stateGate)
+            {
+                CheckBudget();
+                writeOutcome = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _activeWriteOutcome = writeOutcome;
+                writeStarted = true;
+            }
             await _stream.WriteAsync(header, deadline.Token).ConfigureAwait(false);
             phase = "writing the frame body";
+            CheckBudget();
             await _stream.WriteAsync(frame, deadline.Token).ConfigureAwait(false);
         }
         // A callback's own cancellation must retain its cause even if the timer expires concurrently.

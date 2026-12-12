@@ -107,7 +107,7 @@ internal static class AppOperatorTests
         public SettingsStoreLoadResult Load() => Untrusted
             ? SettingsStoreLoadResult.InvalidJson(new SkyBridgeSettings())
             : SettingsStoreLoadResult.Loaded(new SkyBridgeSettings { AppearanceMode = "dark" });
-        public SettingsStoreWriteResult Save(SkyBridgeSettings settings)
+        public SettingsStoreWriteResult Save(SkyBridgeSettings settings, SettingsStoreLoadResult? baseline = null)
         {
             Writes++;
             return FailSave ? SettingsStoreWriteResult.IoFailure("test_write_failure") : SettingsStoreWriteResult.Saved();

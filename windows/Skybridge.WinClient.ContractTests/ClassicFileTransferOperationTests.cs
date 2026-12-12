@@ -26,6 +26,7 @@ internal static class ClassicFileTransferOperationTests
         ("history never marks failed, missing or mismatched receipts as delivered", HistoryRejectsUnverified),
         ("classic receiver rejects a changed whole file and removes its partial output", BadDigest),
         ("classic receiver cancellation retires its partial output without overwriting files", Cancellation),
+        ("collision copies keep their Unicode file names within the forwarding budget", CollisionForwarding),
         ("classic Windows file names reject device paths and alternate streams", FileNames),
         ("classic receiver returns an authenticated rejection before creating an unsafe file", RejectedDestination),
         ("selected folder archive preserves nested entries and cancels before file creation", FolderArchive)
@@ -89,7 +90,7 @@ internal static class ClassicFileTransferOperationTests
         public void Report(ClassicFileTransferProgress value) { if (value.Bytes == 65536) attempt.Pause(); }
     }
 
-    private sealed class IsolatedProtector : ISessionProtector
+    internal sealed class IsolatedProtector : ISessionProtector
     {
         private readonly byte[] _key = RandomNumberGenerator.GetBytes(32);
         public byte[] Protect(byte[] bytes)
@@ -533,6 +534,44 @@ internal static class ClassicFileTransferOperationTests
         try { await receiving; throw new Exception("Cancelled transfer succeeded."); }
         catch (OperationCanceledException) { }
         Require(Directory.GetFileSystemEntries(fixture.Destination).Length == 0, "Cancelled receive leaked a partial file.");
+    }
+
+    internal static async Task CollisionForwarding()
+    {
+        foreach (var name in new[] { new string('a', 251) + ".bin", new string('图', 83) + ".png",
+            string.Concat(Enumerable.Repeat("🎵", 62)) + ".zip", "s." + new string('f', 253),
+            "notes .final.txt", ".profile" })
+        {
+            await using var fixture = await Fixture.Connect();
+            var original = Path.Combine(fixture.Destination, name);
+            await File.WriteAllTextAsync(original, "keep", fixture.Token);
+            var bytes = RandomNumberGenerator.GetBytes(57);
+            var temporary = Path.Combine(fixture.Destination, ".partial");
+            for (var copy = 1; copy <= 12; copy++)
+            {
+                await File.WriteAllBytesAsync(temporary, bytes, fixture.Token);
+                var committed = ClassicFileTransferReceiver.CommitWithoutOverwrite(temporary, fixture.Destination, name);
+                var saved = Path.GetFileName(committed);
+                Require(System.Text.Encoding.UTF8.GetByteCount(saved) <= 255 && saved.Contains($" ({copy})", StringComparison.Ordinal),
+                    "A collision name exceeded the protocol byte budget or lost the copy index.");
+                if (name == "notes .final.txt") Require(saved == $"notes .final ({copy}).txt", "An embedded space was rewritten.");
+                if (name.EndsWith(".bin") || name.EndsWith(".png") || name.EndsWith(".zip"))
+                    Require(Path.GetExtension(saved) == Path.GetExtension(name), "Lost the file type.");
+                Require(!saved.Contains('\uFFFD') && (await File.ReadAllBytesAsync(committed, fixture.Token)).SequenceEqual(bytes),
+                    "A character or the received file was damaged.");
+                if (copy != 12) continue;
+                await using var prepared = await ClassicFileTransferSender.PrepareAsync(committed, "forward", Identity, Key, fixture.Token);
+                var sending = ClassicFileTransferSender.SendAsync(fixture.Send, prepared, Key, null, fixture.Token);
+                var metadata = await fixture.Metadata();
+                var received = await ClassicFileTransferReceiver.ReceiveAsync(fixture.Receive, metadata, Key, fixture.Root, null, fixture.Token);
+                var result = await sending;
+                Require(result.FileHash == Convert.ToHexStringLower(SHA256.HashData(bytes)) &&
+                    received.SavedPath == Path.Combine(fixture.Root, saved) &&
+                    (await File.ReadAllBytesAsync(received.SavedPath, fixture.Token)).SequenceEqual(bytes),
+                    "The saved copy could not be forwarded with a matching receipt.");
+            }
+            Require(await File.ReadAllTextAsync(original, fixture.Token) == "keep", "Overwrote the original file.");
+        }
     }
 
     private static Task FileNames()

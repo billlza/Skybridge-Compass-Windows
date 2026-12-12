@@ -35,6 +35,8 @@ public sealed partial class SettingsGeneralView : UserControl
     // load (that is not a user edit). Flips true after the first SelectionChanged so every subsequent
     // change is treated as a genuine user choice.
     private bool _languageSelectionInitialized;
+    private readonly SettingsStatusText _status = new();
+    private bool _cacheOperationPending;
 
     public SettingsGeneralView()
     {
@@ -44,7 +46,7 @@ public sealed partial class SettingsGeneralView : UserControl
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        await RefreshCacheSizeAsync().ConfigureAwait(false);
+        await RefreshCacheSizeAsync(clear: false);
     }
 
     // ---- 界面语言 (UI Language) -----------------------------------------------------------
@@ -76,12 +78,12 @@ public sealed partial class SettingsGeneralView : UserControl
             var bcp47 = LanguageSettings.MapStoredValueToBcp47(storedValue);
 
             Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride =
-                string.IsNullOrWhiteSpace(bcp47) ? string.Empty : bcp47!.Trim();
+                string.IsNullOrWhiteSpace(bcp47) ? string.Empty : bcp47.Trim();
         }
-        catch (Exception)
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            // Never let an override-setup failure crash the Settings surface; the persisted value
-            // (saved by the binding) still applies on the next launch via App.ApplyLanguageOverride.
+            // Startup also reads the persisted language before constructing the window.
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", "Language override unavailable in the current process.");
         }
 
         if (LanguageRestartNote is not null)
@@ -100,164 +102,28 @@ public sealed partial class SettingsGeneralView : UserControl
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "SkyBridge");
 
-    // Tap handler for the frosted 清除缓存 Border. Deletes the real cache entries, then recomputes
-    // and re-renders the 当前缓存：<size> status. Fully defensive: a locked/missing file never
-    // crashes the Settings surface — it is skipped and the status reflects whatever remains.
-    private async void OnClearCacheTapped(object sender, TappedRoutedEventArgs e)
+    private async void OnClearCacheTapped(object sender, TappedRoutedEventArgs e) =>
+        await RefreshCacheSizeAsync(clear: true);
+
+    private async Task RefreshCacheSizeAsync(bool clear)
     {
+        if (_cacheOperationPending) return;
+        _cacheOperationPending = true;
+        ClearCacheAffordance.IsHitTestVisible = false;
         try
         {
-            if (ClearCacheAffordance is not null)
-            {
-                ClearCacheAffordance.IsHitTestVisible = false;
-            }
-
-            await Task.Run(ClearCacheEntries).ConfigureAwait(true);
+            var bytes = await Task.Run(() => SettingsCache.Measure(CacheRoot, clear));
+            CacheSizeStatus.Text = string.Format(CultureInfo.CurrentCulture,
+                _status["SettingsCacheMeasured"], FormatBytes(bytes));
         }
-        catch (Exception)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            // Best-effort: never crash the Settings surface on a cache-clear failure.
+            CacheSizeStatus.Text = _status[clear ? "SettingsCacheClearFailed" : "SettingsCacheReadFailed"];
         }
         finally
         {
-            await RefreshCacheSizeAsync().ConfigureAwait(true);
-
-            if (ClearCacheAffordance is not null)
-            {
-                ClearCacheAffordance.IsHitTestVisible = true;
-            }
-        }
-    }
-
-    // Delete every cache* entry under the cache root. Runs on a thread-pool thread (file I/O).
-    private static void ClearCacheEntries()
-    {
-        var root = CacheRoot;
-        if (!Directory.Exists(root))
-        {
-            return;
-        }
-
-        foreach (var dir in EnumerateCacheDirectories(root))
-        {
-            try
-            {
-                Directory.Delete(dir, recursive: true);
-            }
-            catch (Exception)
-            {
-                // Locked / in-use entry — skip it; the size readout will reflect what remains.
-            }
-        }
-
-        foreach (var file in EnumerateCacheFiles(root))
-        {
-            try
-            {
-                File.Delete(file);
-            }
-            catch (Exception)
-            {
-                // Skip locked files.
-            }
-        }
-    }
-
-    // Compute the real on-disk cache size and render it into the 当前缓存：<size> status.
-    private async Task RefreshCacheSizeAsync()
-    {
-        long bytes = 0;
-        try
-        {
-            bytes = await Task.Run(ComputeCacheBytes).ConfigureAwait(true);
-        }
-        catch (Exception)
-        {
-            bytes = 0;
-        }
-
-        if (CacheSizeStatus is not null)
-        {
-            // 'settings.general.cacheSize' = verbatim '当前缓存：' + computed size.
-            CacheSizeStatus.Text = "当前缓存：" + FormatBytes(bytes);
-        }
-    }
-
-    // Sum the byte size of every cache* entry under the cache root (real on-disk count).
-    private static long ComputeCacheBytes()
-    {
-        var root = CacheRoot;
-        if (!Directory.Exists(root))
-        {
-            return 0;
-        }
-
-        long total = 0;
-
-        foreach (var dir in EnumerateCacheDirectories(root))
-        {
-            total += DirectorySize(dir);
-        }
-
-        foreach (var file in EnumerateCacheFiles(root))
-        {
-            total += SafeFileLength(file);
-        }
-
-        return total;
-    }
-
-    private static System.Collections.Generic.IEnumerable<string> EnumerateCacheDirectories(string root)
-    {
-        try
-        {
-            return Directory.EnumerateDirectories(root, "cache*", SearchOption.TopDirectoryOnly);
-        }
-        catch (Exception)
-        {
-            return System.Array.Empty<string>();
-        }
-    }
-
-    private static System.Collections.Generic.IEnumerable<string> EnumerateCacheFiles(string root)
-    {
-        try
-        {
-            return Directory.EnumerateFiles(root, "cache*", SearchOption.TopDirectoryOnly);
-        }
-        catch (Exception)
-        {
-            return System.Array.Empty<string>();
-        }
-    }
-
-    private static long DirectorySize(string path)
-    {
-        long total = 0;
-        try
-        {
-            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
-            {
-                total += SafeFileLength(file);
-            }
-        }
-        catch (Exception)
-        {
-            // Unreadable subtree — count what we could.
-        }
-
-        return total;
-    }
-
-    private static long SafeFileLength(string file)
-    {
-        try
-        {
-            return new FileInfo(file).Length;
-        }
-        catch (Exception)
-        {
-            return 0;
+            _cacheOperationPending = false;
+            ClearCacheAffordance.IsHitTestVisible = true;
         }
     }
 

@@ -131,10 +131,13 @@ internal sealed class SettingsWorkspaceActions
         }
 
         var ok = _coordinator.ImportSettings(path);
+        if (!ok && _coordinator.Service.RuntimeTruth.LastWriteStatus == SettingsStoreWriteStatus.IoFailure)
+            return new SettingsWorkspaceActionResult("Settings import failed",
+                "The backup was readable, but saving it failed. Your current settings were kept.");
         var displayPath = RedactPath(path);
         return ok
             ? new SettingsWorkspaceActionResult("Settings imported", $"Settings replaced from {displayPath}. Live effects re-applied.")
-            : new SettingsWorkspaceActionResult("Settings import failed", $"Could not import a valid settings file from {displayPath}; current settings kept.");
+            : new SettingsWorkspaceActionResult("Settings import failed", $"Could not read valid settings from {displayPath}. Your current settings were kept.");
     }
 
     private Task<SettingsWorkspaceActionResult?> DoResetAsync()

@@ -6,9 +6,13 @@ namespace Skybridge.WinClient.Services.RemoteControl;
 
 public sealed partial class RemoteControlIdentityStore
 {
+    // An approved signer and a freshly negotiated KEM are separate facts. Only
+    // the selected, signed suite may appear in this connection's MessageA.
+    internal sealed record FileHandshakePlan(RemoteControlPairingMaterial Peer, ushort SuiteWireId);
+
     // Discovery identifies a candidate and a route. Only the two signed decisions
     // authorize the initial signer. Later connections fetch fresh signed KEM material.
-    internal async Task<RemoteControlPairingMaterial> PrepareLanFilePeerAsync(string deviceId, string fingerprint, DiscoveryPeerEndpoint route,
+    internal async Task<FileHandshakePlan> PrepareLanFilePeerAsync(string deviceId, string fingerprint, DiscoveryPeerEndpoint route,
         Func<string, string, CancellationToken, Task<bool>> compare, Action requireCurrent, CancellationToken token)
     {
         if (route.Service != SkyBridgeProtocolConstants.TcpControlDnsSdService || route.Provenance != "resolved-dns-sd-endpoint" ||
@@ -21,7 +25,7 @@ public sealed partial class RemoteControlIdentityStore
             ThrowIfDisposed(); requireCurrent(); token.ThrowIfCancellationRequested();
             CheckKnownSigner(id, fingerprint);
             peer = _trusted.SingleOrDefault(p => p.DeviceId == id) ?? _filePaired.SingleOrDefault(p => p.DeviceId == id);
-            if (peer != null && !peer.IsProtocolIdentityOnly) return peer;
+            if (peer != null && !peer.IsProtocolIdentityOnly) return new(peer, ExistingInitiatorSuite(peer));
             authProfile = _qSession?.AuthProfile;
         }
         if (peer is null)
@@ -48,7 +52,7 @@ public sealed partial class RemoteControlIdentityStore
         }
     }
 
-    internal Task<RemoteControlPairingMaterial> PrepareUsbPeerAsync(string deviceId, string fingerprint, NativeUsbCable cable,
+    internal Task<FileHandshakePlan> PrepareUsbPeerAsync(string deviceId, string fingerprint, NativeUsbCable cable,
         Action requireCurrent, CancellationToken token)
     {
         requireCurrent(); token.ThrowIfCancellationRequested();
@@ -59,7 +63,7 @@ public sealed partial class RemoteControlIdentityStore
             async (message, ct) => await cable.ExchangeAsync(message, ct).ConfigureAwait(false), requireCurrent, token);
     }
 
-    private async Task<RemoteControlPairingMaterial> RefreshFileKeysAsync(string deviceId, string fingerprint,
+    private async Task<FileHandshakePlan> RefreshFileKeysAsync(string deviceId, string fingerprint,
         RemoteControlPairingMaterial peer, string? authProfile, string? endpointDigest,
         Func<byte[],CancellationToken,Task<ReadOnlyMemory<byte>>> exchange, Action requireCurrent, CancellationToken token)
     {
@@ -88,7 +92,11 @@ public sealed partial class RemoteControlIdentityStore
             if (!_trusted.Concat(_filePaired).Any(p => p.HasSameProtocolIdentity(material)))
                 throw new InvalidDataException("The file pairing ended during KEM refresh.");
         }
-        return material;
+        // RequireResponseBindings already checked the entire signed SKR-3
+        // intersection, including the Q profile. 0x0102 uses a different KDF
+        // and is not an alias for the approved 0x0101 wire suite.
+        return new(material, q is not null ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound
+            : WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65);
     }
 
     private async Task<RemoteControlPairingMaterial> PairSignerAsync(string deviceId, string fingerprint, DiscoveryPeerEndpoint route,

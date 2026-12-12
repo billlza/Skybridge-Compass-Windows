@@ -17,6 +17,7 @@ internal static class WindowsWebRtcFileSessionTests
         ("bundled Apple-style video and data answer keeps valid RTX and removes RTX for an unnegotiated format", WebRtcMediaAnswerTests.InactiveBundledVideo),
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
         ("WebRTC preserves the bound ICE reader and directs disconnect only to the original room and peer", CurrentPathDescriptionReplayTests.DirectedDepartureAsync),
+        ("WebRTC keeps the current JOIN suite distinct from a legacy forward-secret authority", JoinWireSuite),
         ("a signed iPad issuer can deliver its exact JOIN receipt challenge", AppleIssuerChallenge),
         ("An identical authenticated-room description preserves later ICE and rejects changed SDP, room or peer", CurrentPathDescriptionReplayTests.RunAsync),
         ("Mac candidate-enriched offer and answer preserve the accepted description and bound ICE generation", CurrentPathDescriptionReplayTests.EnrichedReplayAsync),
@@ -208,6 +209,67 @@ internal static class WindowsWebRtcFileSessionTests
     }
 
     private static Task BothDirections() => Transfer(accept: true);
+
+    private static async Task JoinWireSuite()
+    {
+        var root = Directory.CreateTempSubdirectory("web-join-wire-");
+        try
+        {
+            using var signing = DesktopSigningKey.Generate();
+            using var kem = DesktopKemKey.Generate();
+            var peer = RemoteControlPairingMaterial.Create("id:" + Guid.NewGuid(), "Peer",
+                signing.ExportMLDsaPublicKey(), kem.ExportEncapsulationKey());
+            ISessionProtector protector = OperatingSystem.IsWindows() ? new DpapiSessionProtector()
+                : new ClassicFileTransferOperationTests.IsolatedProtector();
+            using var local = await RemoteControlIdentityStore.LoadOrCreateAsync(root.FullName, "Local", protector: protector);
+            var join = WindowsWebRtcPairing.JoinPayload(peer);
+            var wire = JsonSerializer.SerializeToUtf8Bytes(join);
+            var received = JsonSerializer.Deserialize<CurrentPathWebRtcSignalingPayload>(wire) ?? throw new InvalidDataException();
+            var room = new WebRtcRoomIdentity(peer.DeviceId, peer.DeviceName, received);
+            var candidate = room.Material;
+            var context = new ProductHandshakePeerContext(candidate.DeviceId, candidate.ProtocolPublicKeyFingerprint);
+            using var provider = local.CreateWebRtcInitiator(candidate, room);
+            var first = await provider.CreateInitiatorMessageAAsync(context);
+            Require(first.SupportedSuiteWireIds.SequenceEqual(new ushort[] { 0x0101 }) &&
+                first.InitiatorContribution.IsEmpty, "MessageA invented a suite absent from the current JOIN.");
+            using var legacy = local.CreateWebRtcInitiator(peer);
+            var previous = await legacy.CreateInitiatorMessageAAsync(context);
+            Require(previous.SupportedSuiteWireIds.SequenceEqual(new ushort[] { 0x0102 }) &&
+                previous.InitiatorContribution.Length == 32, "Existing authority lost its forward-secret contribution.");
+
+            var ml = new LanKemPublicKey(0x0101, peer.MlKem768PublicKey.ToArray());
+            var fs = new LanKemPublicKey(0x0102, peer.MlKem768PublicKey.ToArray());
+            var identity = new LanProductIdentity(peer.DeviceId, [ml], 0,
+                [new("ML-DSA-65", peer.ProtocolPublicKey.ToArray())], Capabilities: [WindowsWebRtcPairing.Capability]);
+            var policy = new WebRtcPairingPolicy(false, false, (_,_,_) => throw new Exception("No approval yet"),
+                (_,_) => throw new Exception("No persistence yet"));
+            var pairing = new WindowsWebRtcPairing(candidate, RandomNumberGenerator.GetBytes(32), policy,
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, room);
+            pairing.ReceiveIdentity(identity);
+            static void Reject(Action action)
+            {
+                try { action(); }
+                catch (InvalidDataException) { return; }
+                throw new InvalidOperationException("A changed room authority was accepted.");
+            }
+            Reject(() => pairing.ReceiveIdentity(identity with { KemPublicKeys = [fs] }));
+            Reject(() => pairing.ReceiveIdentity(identity with { KemPublicKeys = [ml, fs] }));
+            Reject(() => room.SelectSuite(candidate, WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound));
+            var alias = new CurrentPathWebRtcSignalingPayload(protocolSigningAlgorithm: "ML-DSA-65",
+                protocolPublicKeyFingerprint: peer.ProtocolPublicKeyFingerprint, protocolPublicKeyBytes: peer.ProtocolPublicKey.ToArray(),
+                kemPublicKeys: [new(0x0102, fs.PublicKey)]);
+            var fsJoin = new WebRtcRoomIdentity(peer.DeviceId, peer.DeviceName, alias);
+            using var upgraded = local.CreateWebRtcInitiator(peer, fsJoin);
+            var direct = await upgraded.CreateInitiatorMessageAAsync(context);
+            Require(direct.SupportedSuiteWireIds.SequenceEqual(new ushort[] { 0x0102 }) &&
+                direct.InitiatorContribution.Length == 32, "An explicit FS room lost its original suite.");
+            alias.KemPublicKeys!.Single().PublicKey[0] ^= 1;
+            fsJoin.RequireEcho(candidate, [fs]);
+            Reject(() => fsJoin.RequireEcho(candidate, [ml]));
+            Require(!local.TrustedPeers.Any() && !local.FileTransferPeers.Any(), "A provisional JOIN created trust.");
+        }
+        finally { root.Delete(true); }
+    }
 
     private static async Task AppleIssuerChallenge()
     {
@@ -551,7 +613,11 @@ internal static class WindowsWebRtcFileSessionTests
             }
             var rawA = new Wire(); var rawB = new Wire(); rawA.Other = rawB; rawB.Other = rawA;
             var laneA = new WebRtcProductFramedPlane(rawA); var laneB = new WebRtcProductFramedPlane(rawB);
-            using var ca = left.CreateWebRtcInitiator(b); using var cb = right.CreateCryptoProvider();
+            var localJoin = WindowsWebRtcPairing.JoinPayload(a);
+            var remoteJoin = WindowsWebRtcPairing.JoinPayload(b);
+            var joining = new WebRtcRoomIdentity(b.DeviceId, b.DeviceName, remoteJoin);
+            var issuer = new WebRtcRoomIdentity(a.DeviceId, a.DeviceName, localJoin);
+            using var ca = left.CreateWebRtcInitiator(b, joining); using var cb = right.CreateCryptoProvider();
             var sa = new WebRtcProductSecureSessionStore(); var sb = new WebRtcProductSecureSessionStore();
             try
             {
@@ -565,8 +631,8 @@ internal static class WindowsWebRtcFileSessionTests
                 Require(lastTranscript != transcript && ka.TranscriptHash.Span.SequenceEqual(kb.TranscriptHash.Span),
                     "Each pairing must bind the new, mutually signed handshake.");
                 lastTranscript = transcript;
-                await using var first = new WindowsWebRtcFileSession(owners[0], ka, a, b, Policy(left, b, false), suiteA, WindowsWebRtcPairing.JoinPayload(a));
-                await using var second = new WindowsWebRtcFileSession(owners[1], kb, b, a, Policy(right, a, reject), suiteB, WindowsWebRtcPairing.JoinPayload(b));
+                await using var first = new WindowsWebRtcFileSession(owners[0], ka, a, b, Policy(left, b, false), suiteA, localJoin, room: joining);
+                await using var second = new WindowsWebRtcFileSession(owners[1], kb, b, a, Policy(right, a, reject), suiteB, remoteJoin, room: issuer);
                 var loops = Task.WhenAll(first.RunAsync(token), second.RunAsync(token));
                 try
                 {

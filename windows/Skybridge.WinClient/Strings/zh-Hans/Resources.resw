@@ -2143,4 +2143,67 @@
   <data name="ManualRemove" xml:space="preserve"><value>从最近连接移除</value></data>
   <data name="ManualExpired" xml:space="preserve"><value>此会话已不可用。</value></data>
   <data name="ManualEnded" xml:space="preserve"><value>已结束</value></data>
+  <data name="SettingsProfileNotice" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="SettingsProfileUnreadable" xml:space="preserve">
+    <value>无法读取已保存的设置，更改仅在当前窗口生效。请重启应用或导入有效备份。</value>
+  </data>
+  <data name="SettingsProfileConflict" xml:space="preserve">
+    <value>其他窗口已更改设置，本次编辑未保存。请重启应用以加载最新设置。</value>
+  </data>
+  <data name="SettingsProfileWriteFailed" xml:space="preserve">
+    <value>无法保存最新更改。请检查文件访问权限和剩余空间后重试。</value>
+  </data>
+  <data name="SettingsCacheMeasured" xml:space="preserve">
+    <value>当前缓存占用 {0}</value>
+  </data>
+  <data name="SettingsCacheReadFailed" xml:space="preserve">
+    <value>无法读取缓存大小</value>
+  </data>
+  <data name="SettingsCacheClearFailed" xml:space="preserve">
+    <value>部分缓存未能清除</value>
+  </data>
+  <data name="SettingsStatusUnknown" xml:space="preserve">
+    <value>未知</value>
+  </data>
+  <data name="SettingsStatusReadError" xml:space="preserve">
+    <value>状态读取失败</value>
+  </data>
+  <data name="SettingsGeoAllowed" xml:space="preserve">
+    <value>已授权</value>
+  </data>
+  <data name="SettingsGeoDenied" xml:space="preserve">
+    <value>已拒绝，可在 Windows 隐私设置中修改</value>
+  </data>
+  <data name="SettingsGeoUnspecified" xml:space="preserve">
+    <value>尚未在 Windows 隐私设置中授权</value>
+  </data>
+  <data name="SettingsNetworkDisconnected" xml:space="preserve">
+    <value>未连接</value>
+  </data>
+  <data name="SettingsNetworkNoProfile" xml:space="preserve">
+    <value>未检测到活动的 Internet 连接配置文件</value>
+  </data>
+  <data name="SettingsNetworkConnected" xml:space="preserve">
+    <value>已连接</value>
+  </data>
+  <data name="SettingsNetworkOther" xml:space="preserve">
+    <value>有线或其他</value>
+  </data>
+  <data name="SettingsNetworkReadFailed" xml:space="preserve">
+    <value>无法读取系统网络配置文件</value>
+  </data>
+  <data name="SettingsNetworkInternet" xml:space="preserve">
+    <value>可访问 Internet</value>
+  </data>
+  <data name="SettingsNetworkConstrained" xml:space="preserve">
+    <value>Internet 访问受限</value>
+  </data>
+  <data name="SettingsNetworkLocalOnly" xml:space="preserve">
+    <value>仅本地网络</value>
+  </data>
+  <data name="SettingsNetworkNone" xml:space="preserve">
+    <value>无网络</value>
+  </data>
 </root>

@@ -2143,4 +2143,67 @@
   <data name="ManualRemove" xml:space="preserve"><value>履歴から削除</value></data>
   <data name="ManualExpired" xml:space="preserve"><value>このセッションは利用できません。</value></data>
   <data name="ManualEnded" xml:space="preserve"><value>終了済み</value></data>
+  <data name="SettingsProfileNotice" xml:space="preserve">
+    <value>設定</value>
+  </data>
+  <data name="SettingsProfileUnreadable" xml:space="preserve">
+    <value>保存済みの設定を読み込めません。変更はこのウィンドウのみに適用されます。アプリを再起動するか、有効なバックアップを読み込んでください。</value>
+  </data>
+  <data name="SettingsProfileConflict" xml:space="preserve">
+    <value>別の場所で設定が変更されたため、編集内容を保存できませんでした。アプリを再起動して最新の設定を読み込んでください。</value>
+  </data>
+  <data name="SettingsProfileWriteFailed" xml:space="preserve">
+    <value>最新の変更を保存できませんでした。ファイルのアクセス権と空き容量を確認してから、もう一度お試しください。</value>
+  </data>
+  <data name="SettingsCacheMeasured" xml:space="preserve">
+    <value>キャッシュ使用量は {0} です</value>
+  </data>
+  <data name="SettingsCacheReadFailed" xml:space="preserve">
+    <value>キャッシュサイズを取得できません</value>
+  </data>
+  <data name="SettingsCacheClearFailed" xml:space="preserve">
+    <value>一部のキャッシュを削除できませんでした</value>
+  </data>
+  <data name="SettingsStatusUnknown" xml:space="preserve">
+    <value>不明</value>
+  </data>
+  <data name="SettingsStatusReadError" xml:space="preserve">
+    <value>状態を取得できません</value>
+  </data>
+  <data name="SettingsGeoAllowed" xml:space="preserve">
+    <value>許可済み</value>
+  </data>
+  <data name="SettingsGeoDenied" xml:space="preserve">
+    <value>Windows のプライバシー設定で拒否されています</value>
+  </data>
+  <data name="SettingsGeoUnspecified" xml:space="preserve">
+    <value>Windows のプライバシー設定で未設定です</value>
+  </data>
+  <data name="SettingsNetworkDisconnected" xml:space="preserve">
+    <value>未接続</value>
+  </data>
+  <data name="SettingsNetworkNoProfile" xml:space="preserve">
+    <value>使用中のインターネット接続プロファイルはありません</value>
+  </data>
+  <data name="SettingsNetworkConnected" xml:space="preserve">
+    <value>接続済み</value>
+  </data>
+  <data name="SettingsNetworkOther" xml:space="preserve">
+    <value>有線またはその他</value>
+  </data>
+  <data name="SettingsNetworkReadFailed" xml:space="preserve">
+    <value>システムのネットワークプロファイルを読み込めません</value>
+  </data>
+  <data name="SettingsNetworkInternet" xml:space="preserve">
+    <value>インターネット接続あり</value>
+  </data>
+  <data name="SettingsNetworkConstrained" xml:space="preserve">
+    <value>制限付きインターネット接続</value>
+  </data>
+  <data name="SettingsNetworkLocalOnly" xml:space="preserve">
+    <value>ローカルネットワークのみ</value>
+  </data>
+  <data name="SettingsNetworkNone" xml:space="preserve">
+    <value>ネットワーク接続なし</value>
+  </data>
 </root>

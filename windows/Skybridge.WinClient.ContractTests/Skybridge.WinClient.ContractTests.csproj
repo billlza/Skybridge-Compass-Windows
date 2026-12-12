@@ -20,6 +20,7 @@
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <Compile Include="..\Skybridge.WinClient\Services\DesktopPqcKeys.cs" Link="Services\DesktopPqcKeys.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="SettingsPersistenceTests.cs" />
     <Compile Include="AdvancedRemoteSessionTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\AdvancedRemoteSession.cs" Link="Services\AdvancedRemoteSession.cs" />
     <Compile Include="AudioFilePcmPlaybackTests.cs" />
@@ -204,6 +205,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\SessionStore.cs" Link="Services\SessionStore.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SkyBridgeProtocolConstants.cs" Link="Services\SkyBridgeProtocolConstants.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SettingsStore.cs" Link="Services\SettingsStore.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\SettingsCache.cs" Link="Services\SettingsCache.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SkybridgeNativeLibraryResolver.cs" Link="Services\SkybridgeNativeLibraryResolver.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SettingsService.cs" Link="Services\SettingsService.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SupabaseAuthClient.cs" Link="Services\SupabaseAuthClient.cs" />

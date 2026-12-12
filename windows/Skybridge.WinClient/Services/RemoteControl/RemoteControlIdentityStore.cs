@@ -244,29 +244,54 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
 
     // A provisional room candidate is only an expected signer for this handshake.
     // This method neither imports an authority nor grants a remote-control capability.
-    internal WebRtcProductPqcHandshakeCryptoProvider CreateWebRtcInitiator(RemoteControlPairingMaterial peer)
+    internal WebRtcProductPqcHandshakeCryptoProvider CreateWebRtcInitiator(RemoteControlPairingMaterial peer, WebRtcRoomIdentity? room = null)
     {
         lock (_gate)
         {
             ThrowIfDisposed();
-            CheckKnownSigner(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
-            peer.RequireInitiatorKem();
-            var soa = new RemoteControlHandshakeSoa(RemoteControlHandshakeBinding.PeerId(PublicMaterial.DeviceId),
-                RemoteControlHandshakeBinding.PeerId(peer.DeviceId), RandomNumberGenerator.GetBytes(16));
-            if (peer.MlKem768PublicKey.IsEmpty && _qSession is null)
-                throw new PlatformNotSupportedException("The peer requires Q-Periapt. This Windows device supports ML-KEM-768.");
-            if (peer.HasQPeriaptKey && _qSession is not null)
-            {
-                return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
-                    _signingPrivateKey, peer.MlKem768PublicKey, ReadOnlyMemory<byte>.Empty, RequirePolicySession(),
-                    peer.QPeriaptPublicKey, ReadOnlyMemory<byte>.Empty, soa.EncodeTlv(), WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound));
-            }
-            return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
-                _signingPrivateKey, peer.MlKem768PublicKey,
-                platformVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
-                initiatorExtensionsRaw: soa.EncodeTlv(),
-                initiatorSuiteWireId: WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure));
+            var preferred = ExistingInitiatorSuite(peer);
+            return CreateInitiator(peer, room is null ? preferred : room.SelectSuite(peer, preferred));
         }
+    }
+
+    internal WebRtcProductPqcHandshakeCryptoProvider CreateFileInitiator(FileHandshakePlan plan)
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            if (!_trusted.Concat(_filePaired).Any(p => p.HasSameProtocolIdentity(plan.Peer)))
+                throw new InvalidOperationException("The file pairing ended before the handshake.");
+            return CreateInitiator(plan.Peer, plan.SuiteWireId);
+        }
+    }
+
+    private ushort ExistingInitiatorSuite(RemoteControlPairingMaterial peer)
+    {
+        if (peer.MlKem768PublicKey.IsEmpty && _qSession is null)
+            throw new PlatformNotSupportedException("The peer requires Q-Periapt. This Windows device supports ML-KEM-768.");
+        return peer.HasQPeriaptKey && _qSession is not null
+            ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound
+            : WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65ForwardSecure;
+    }
+
+    private WebRtcProductPqcHandshakeCryptoProvider CreateInitiator(RemoteControlPairingMaterial peer, ushort suite)
+    {
+        CheckKnownSigner(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
+        peer.RequireInitiatorKem();
+        var soa = new RemoteControlHandshakeSoa(RemoteControlHandshakeBinding.PeerId(PublicMaterial.DeviceId),
+            RemoteControlHandshakeBinding.PeerId(peer.DeviceId), RandomNumberGenerator.GetBytes(16));
+        if (suite == WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound)
+        {
+            return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
+                _signingPrivateKey, peer.MlKem768PublicKey, ReadOnlyMemory<byte>.Empty, RequirePolicySession(),
+                peer.QPeriaptPublicKey, ReadOnlyMemory<byte>.Empty, soa.EncodeTlv(), suite));
+        }
+        if (peer.HasQPeriaptKey && _qSession is not null)
+            throw new InvalidDataException("The selected handshake does not match the available Q authority.");
+        return new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
+            _signingPrivateKey, peer.MlKem768PublicKey,
+            platformVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
+            initiatorExtensionsRaw: soa.EncodeTlv(), initiatorSuiteWireId: suite));
     }
 
     /// <summary>Must be invoked only for an explicit user import or a verified, locally approved PIB transaction. The returned change is published after durable commit.</summary>

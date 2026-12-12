@@ -10,8 +10,65 @@ internal static class TcpProductControlTransportTests
         ("TCP cancellation while queued never invokes frame admission", QueuedCancellation),
         ("TCP policy cancellation is not misreported as a transport deadline", PolicyCancellation),
         ("TCP callback cancellation retains its cause when the writer deadline also expires", PolicyCancellationAtDeadline),
+        ("TCP cannot admit a late prefix when the timeout callback is starved", IsolatedDeadline),
         ("TCP admitted frames still enforce nonempty and maximum lengths", PreparedFrameBounds)
     ];
+
+    private static async Task IsolatedDeadline()
+    {
+        // Thread-pool size is a process-wide setting. Only change it inside
+        // this one child, never in the application or the parent test suite.
+        using var child = new System.Diagnostics.Process();
+        var start = child.StartInfo;
+        start.FileName = Environment.ProcessPath ?? throw new InvalidOperationException("Missing .NET process path.");
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(TcpProductControlTransportTests).Assembly.Location);
+        start.ArgumentList.Add("--tcp-single-worker");
+        start.RedirectStandardOutput = start.RedirectStandardError = true;
+        Require(child.Start(), "Cannot start the isolated sender.");
+        var output = child.StandardOutput.ReadToEndAsync();
+        var error = child.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        try
+        {
+            await child.WaitForExitAsync(timeout.Token);
+            var text = await output;
+            var diagnostic = await error;
+            Require(child.ExitCode == 0 && text.Trim() == "Only marker 52 received." && diagnostic.Length == 0,
+                "Late frame regression: " + diagnostic);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill();
+                await child.WaitForExitAsync();
+            }
+        }
+    }
+
+    internal static async Task SingleWorkerDeadline()
+    {
+        ThreadPool.GetMinThreads(out _, out var minIo);
+        ThreadPool.GetMaxThreads(out _, out var maxIo);
+        Require(ThreadPool.SetMinThreads(1, minIo) && ThreadPool.SetMaxThreads(1, maxIo),
+            "The test requires an isolated single worker.");
+        await using var fixture = await Fixture.Connect(TimeSpan.FromMilliseconds(35));
+        await Task.Run(async () =>
+        {
+            await Throws<TimeoutException>(() => fixture.Transport.SendAdmittedAsync(() =>
+            {
+                Thread.Sleep(150);
+                return new byte[] { 99 };
+            }, fixture.Token));
+        });
+        await fixture.Transport.SendAsync(new byte[] { 52 }, fixture.Token);
+        Require((await fixture.Remote.ReadAsync(fixture.Token)).Span.SequenceEqual(new byte[] { 52 }),
+            "Unexpected bytes before the next valid frame.");
+        Console.WriteLine("Only marker 52 received.");
+    }
 
     private static async Task QueuedAdmission()
     {

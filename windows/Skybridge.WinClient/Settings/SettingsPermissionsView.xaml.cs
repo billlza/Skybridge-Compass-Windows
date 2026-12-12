@@ -18,6 +18,8 @@ namespace Skybridge.WinClient.Settings;
 // never a fabricated "granted". DataContext is the SessionViewModel inherited from SettingsView.
 public sealed partial class SettingsPermissionsView : UserControl
 {
+    private readonly SettingsStatusText _status = new();
+
     public SettingsPermissionsView()
     {
         InitializeComponent();
@@ -38,15 +40,15 @@ public sealed partial class SettingsPermissionsView : UserControl
             var status = await Geolocator.RequestAccessAsync();
             LocationAccessValue.Text = status switch
             {
-                GeolocationAccessStatus.Allowed => "已授权",
-                GeolocationAccessStatus.Denied => "已拒绝 · 见 Windows 隐私设置",
-                GeolocationAccessStatus.Unspecified => "未设置 · Windows 隐私设置管理",
-                _ => "未知"
+                GeolocationAccessStatus.Allowed => _status["SettingsGeoAllowed"],
+                GeolocationAccessStatus.Denied => _status["SettingsGeoDenied"],
+                GeolocationAccessStatus.Unspecified => _status["SettingsGeoUnspecified"],
+                _ => _status["SettingsStatusUnknown"]
             };
         }
-        catch (Exception)
+        catch (Exception error) when (error is UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            LocationAccessValue.Text = "读取失败";
+            LocationAccessValue.Text = _status["SettingsStatusReadError"];
         }
     }
 }

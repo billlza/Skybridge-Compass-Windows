@@ -74,6 +74,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock
+                            x:Name="LanguageRowLabel"
                             x:Uid="SettingsGeneralLanguageRowLabel"
                             Grid.Column="0"
                             Text="界面语言"
@@ -82,6 +83,8 @@
                         <!-- Settings.Language : string ("system" / "zh-Hans" / "ja" / "en-US") -->
                         <ComboBox
                             x:Name="LanguageComboBox"
+                            AutomationProperties.AutomationId="Skybridge.Settings.Language"
+                            AutomationProperties.LabeledBy="{Binding ElementName=LanguageRowLabel}"
                             Grid.Column="1"
                             MinWidth="180"
                             HorizontalAlignment="Right"
