@@ -69,18 +69,28 @@ internal static class ClassicFileTransferReceiver
                      (owner?.CanSuspend == true && (interruption is OperationCanceledException or ClassicStreamInterruptedException ||
                          ClassicFileTransferOperation.LostStream(interruption)))))
                 {
-                    var suspension = owner is { CanSuspend: true } ? owner : null;
-                    if (suspension != null) suspension.RequireOwner?.Invoke();
-                    else requireCurrent?.Invoke();
+                    // MAIN may go away during the disk copy. Keep the receiving
+                    // service as owner and recheck authorization at the atomic move.
+                    void RequireSuspensionAuthority()
+                    {
+                        if (owner is { CanSuspend: true })
+                        {
+                            owner.RequireOwner?.Invoke();
+                            return;
+                        }
+                        cancellationToken.ThrowIfCancellationRequested();
+                        requireCurrent?.Invoke();
+                    }
+                    RequireSuspensionAuthority();
                     try
                     {
-                        using var saving = CancellationTokenSource.CreateLinkedTokenSource(suspension?.Lifetime ?? cancellationToken);
+                        using var saving = CancellationTokenSource.CreateLinkedTokenSource(owner?.Lifetime ?? cancellationToken);
                         saving.CancelAfter(TimeSpan.FromMinutes(2));
                         await output.FlushAsync(saving.Token).ConfigureAwait(false);
                         // A cancelled local write may leave the start of the next chunk.
                         // Only whole authenticated writes count towards the resumable prefix.
-                        if (suspension != null && output.Length > received) output.SetLength(received);
-                        await checkpoint.SaveAsync(metadata, output, received, saving.Token).ConfigureAwait(false);
+                        if (owner is { CanSuspend: true } && output.Length > received) output.SetLength(received);
+                        await checkpoint.SaveAsync(metadata, output, received, saving.Token, RequireSuspensionAuthority).ConfigureAwait(false);
                         suspended = true;
                     }
                     catch (Exception persistence) { throw new AggregateException("Could not retain the verified file prefix.", interruption, persistence); }

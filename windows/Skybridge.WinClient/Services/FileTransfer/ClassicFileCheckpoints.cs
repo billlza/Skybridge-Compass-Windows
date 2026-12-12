@@ -89,7 +89,7 @@ internal sealed class ClassicFileCheckpoints(string directory, ISessionProtector
             FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 
-    private void Install(string temporary, string destination, long bytes)
+    private void Install(string temporary, string destination, long bytes, Action requireCurrent)
     {
         var root = Root();
         var gate = Path.Combine(root, "installation.lock");
@@ -117,6 +117,7 @@ internal sealed class ClassicFileCheckpoints(string directory, ISessionProtector
         if (count > MaximumRecords || bytes > ClassicFileTransferWire.MaximumFileBytes)
             throw new IOException("Retained transfer checkpoints exceed the 32 file or 2 GiB limit.");
         RequirePlainPath(destination);
+        requireCurrent();
         File.Move(temporary, destination, overwrite: true);
     }
 
@@ -136,7 +137,8 @@ internal sealed class ClassicFileCheckpoints(string directory, ISessionProtector
             return null;
         }
 
-        internal async Task SaveAsync(ClassicFileMetadata metadata, FileStream stage, long bytes, CancellationToken token)
+        internal async Task SaveAsync(ClassicFileMetadata metadata, FileStream stage, long bytes, CancellationToken token,
+            Action? requireCurrent = null)
         {
             ObjectDisposedException.ThrowIf(!guard.CanWrite, this);
             ClassicFileTransferWire.ValidateOffset(bytes, metadata);
@@ -163,8 +165,11 @@ internal sealed class ClassicFileCheckpoints(string directory, ISessionProtector
                     if (output.Position != bytes + encoded.Length + 4) throw new IOException("Incomplete checkpoint write.");
                     output.Flush(true);
                 }
-                token.ThrowIfCancellationRequested();
-                store.Install(temporary, path, bytes);
+                store.Install(temporary, path, bytes, () =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    requireCurrent?.Invoke();
+                });
                 created = false;
             }
             finally { if (created) File.Delete(temporary); }

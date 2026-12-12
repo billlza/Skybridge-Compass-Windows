@@ -8,10 +8,14 @@ internal sealed record ClassicFileFrame(ClassicFileFrameType Type, byte[] Payloa
 /// <summary>Framing for one ordered classic file-transfer connection; its transaction owns the stream and cancellation.</summary>
 internal static class ClassicFileTransferFrames
 {
-    internal static async Task<ClassicFileFrame> ReadAsync(Stream stream, CancellationToken cancellationToken)
+    internal static async Task<ClassicFileFrame> ReadAsync(Stream stream, CancellationToken cancellationToken,
+        Action? frameStarted = null)
     {
         var header = new byte[8];
-        await stream.ReadExactlyAsync(header, cancellationToken).ConfigureAwait(false);
+        var count = await stream.ReadAtLeastAsync(header, 1, cancellationToken: cancellationToken).ConfigureAwait(false);
+        frameStarted?.Invoke();
+        if (count < header.Length)
+            await stream.ReadExactlyAsync(header.AsMemory(count), cancellationToken).ConfigureAwait(false);
         var type = (ClassicFileFrameType)BinaryPrimitives.ReadUInt32BigEndian(header);
         var length = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4));
         ValidateHeader(type, length);

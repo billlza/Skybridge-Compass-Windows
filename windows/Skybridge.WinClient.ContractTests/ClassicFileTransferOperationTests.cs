@@ -15,6 +15,8 @@ internal static class ClassicFileTransferOperationTests
         ("USB discovery cannot replace a saved device ID, fingerprint or cable type", UsbBinding),
         ("classic user pause resumes the retained on-disk prefix after reopening, with new session keys and a verified receipt", ResumeAfterPause),
         ("MAIN loss before file EOF retains only verified bytes and user cancellation drops the partial", ControlLoss),
+        ("manual pause cannot hide an authenticated refusal or accept a premature success response", ReplyDuringPause),
+        ("transport loss during checkpoint protection retains only a current receiving grant", LossDuringCheckpoint),
         ("changed sources, wrong owners and altered retained bytes cannot resume or publish", ChangedCheckpoint),
         ("a lost final receipt requires checking the recipient and a verified rejection does not", MissingReceipt),
         ("classic scan refusal discards staged bytes and produces a verified negative receipt", () => ScanAtCommit(null)),
@@ -159,6 +161,72 @@ internal static class ClassicFileTransferOperationTests
         public void Report(ClassicFileTransferProgress value)
         {
             if (value.Bytes == 65536) control.Cancel();
+        }
+    }
+
+    private sealed class RetireAfterProtection(ISessionProtector protector, Action retire) : ISessionProtector
+    {
+        public byte[] Protect(byte[] data)
+        {
+            var protectedBytes = protector.Protect(data);
+            retire();
+            return protectedBytes;
+        }
+
+        public byte[] Unprotect(byte[] data) => protector.Unprotect(data);
+    }
+
+    private static async Task LossDuringCheckpoint()
+    {
+        foreach (var transportLost in new[] { true, false })
+        {
+            await using var pair = await Fixture.Connect();
+            var owner = new ClassicCheckpointOwner("local", "local-sign", Identity.DeviceId, "peer-sign", pair.Destination);
+            using var control = CancellationTokenSource.CreateLinkedTokenSource(pair.Token);
+            ISessionProtector protector = OperatingSystem.IsWindows() ? new DpapiSessionProtector() : new IsolatedProtector();
+            var id = Guid.NewGuid().ToString("D");
+            var store = new ClassicFileCheckpoints(Path.Combine(pair.Root, "prefixes"), new RetireAfterProtection(protector, control.Cancel));
+            using var checkpoint = store.Acquire(owner, id);
+            var source = RandomNumberGenerator.GetBytes(65537);
+            var offer = ClassicFileTransferWire.Authenticate(new ClassicFileMetadata(id, "progress.bin", source.Length,
+                Convert.ToHexStringLower(SHA256.HashData(source)), 65536, 2, SenderDeviceId: Identity.DeviceId), Key);
+            var receiving = ClassicFileTransferReceiver.ReceiveAsync(pair.Receive, offer, Key, pair.Destination, null,
+                control.Token, control.Token.ThrowIfCancellationRequested, checkpoint: checkpoint,
+                owner: new(pair.Token, () => transportLost && control.IsCancellationRequested, pair.Token.ThrowIfCancellationRequested));
+            var frame = ClassicFileTransferWire.SealChunk(0, source.AsSpan(0, 65536), Key);
+            await ClassicFileTransferFrames.WriteAsync(pair.Send, ClassicFileFrameType.Chunk, ClassicFileTransferWire.Encode(frame), pair.Token);
+            pair.Send.Close();
+            try { await receiving; throw new Exception("A broken stream published its prefix."); }
+            catch (ClassicFilePausedException) when (transportLost) { }
+            catch (AggregateException failure) when (!transportLost && failure.Flatten().InnerExceptions.Any(e => e is OperationCanceledException)) { }
+            Require(control.IsCancellationRequested && !pair.Token.IsCancellationRequested, "The control lifetime did not end during protection.");
+            Require(transportLost ? checkpoint.Load()?.Bytes == 65536 : checkpoint.Load() == null, "Wrong checkpoint ownership after reauthorization.");
+            Require(!Directory.EnumerateFileSystemEntries(pair.Destination).Any(), "Interrupted content leaked to the receive folder.");
+        }
+    }
+
+    private static async Task ReplyDuringPause()
+    {
+        foreach (var prematureSuccess in new[] { false, true })
+        {
+            await using var pair = await Fixture.Connect();
+            var path = Path.Combine(pair.Root, "pause.bin");
+            await File.WriteAllBytesAsync(path, RandomNumberGenerator.GetBytes(65537), pair.Token);
+            var attempt = new ClassicSendAttempt();
+            await using var prepared = await ClassicFileTransferSender.PrepareAsync(path, attempt.Id, Identity, Key, pair.Token,
+                new FileSendSettings(65536, 0, false), true, attempt);
+            var send = ClassicFileTransferSender.SendAsync(pair.Send, prepared, Key, new PauseFirst(attempt), pair.Token);
+            var file = await pair.Metadata();
+            await ClassicFileTransferReceiver.SendApprovalAsync(pair.Receive, file, null, Key, pair.Token);
+            var chunk = await ClassicFileTransferFrames.ReadAsync(pair.Receive, pair.Token);
+            Require(chunk.Type == ClassicFileFrameType.Chunk, "Missing first chunk.");
+            var reply = prematureSuccess
+                ? new ClassicFileReceipt(attempt.Id, true, file.FileSize, 2, file.FileHash)
+                : new ClassicFileReceipt(attempt.Id, false, 0, 2, Error: "recipient stopped saving");
+            await ClassicFileTransferOperation.SendReceiptAsync(pair.Receive, reply, Key, pair.Token);
+            try { await send; throw new InvalidOperationException("Accepted a receipt before completion."); }
+            catch (ClassicFileTransferRejectedException failure) when (!prematureSuccess && failure.Message == reply.Error) { }
+            catch (InvalidDataException failure) when (prematureSuccess && failure.Message.Contains("before completion", StringComparison.Ordinal)) { }
         }
     }
 
