@@ -11,6 +11,7 @@ internal static class ClassicFileTransferOperationTests
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
         ("classic file workers commit exact disk bytes and authenticated receipts including empty files", RoundTrip),
+        ("file channels preserve IPv6 and use an IPv4 socket for dual-mode mapped IPv4 peers", FileAddressFamily),
         ("USB discovery cannot replace a saved device ID, fingerprint or cable type", UsbBinding),
         ("classic user pause resumes the retained on-disk prefix after reopening, with new session keys and a verified receipt", ResumeAfterPause),
         ("changed sources, wrong owners and altered retained bytes cannot resume or publish", ChangedCheckpoint),
@@ -30,6 +31,27 @@ internal static class ClassicFileTransferOperationTests
     private static readonly LanProductIdentity Identity = new("id:fixture-device", [new(0x0101, new byte[1184])], 1,
         DeviceName: "Fixture", Platform: "Windows");
     private static void Require(bool value, string reason) { if (!value) throw new InvalidOperationException(reason); }
+
+    private static async Task FileAddressFamily()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        foreach (var endpoint in new[] { IPAddress.Loopback.MapToIPv6(), IPAddress.Loopback, IPAddress.IPv6Loopback })
+        {
+            var native = endpoint.IsIPv4MappedToIPv6 ? endpoint.MapToIPv4() : endpoint;
+            using var listener = new TcpListener(native, 0);
+            listener.Start();
+            var port = checked((ushort)((IPEndPoint)listener.LocalEndpoint).Port);
+            await using var stream = await LanProductControlSession.DialFileChannelAsync(endpoint, port, timeout.Token);
+            using var receiver = await listener.AcceptTcpClientAsync(timeout.Token);
+            Require(stream.Socket.AddressFamily == native.AddressFamily &&
+                stream.Socket.RemoteEndPoint is IPEndPoint ip && ip.Address.Equals(native) && ip.Port == port,
+                "A mapped or IPv6 peer did not retain the exact native endpoint.");
+            await stream.WriteAsync(new byte[] { 42 }, timeout.Token);
+            byte[] read = new byte[1];
+            await receiver.GetStream().ReadExactlyAsync(read, timeout.Token);
+            Require(read[0] == 42, "File channel lost its first byte.");
+        }
+    }
 
     private static async Task UsbBinding()
     {

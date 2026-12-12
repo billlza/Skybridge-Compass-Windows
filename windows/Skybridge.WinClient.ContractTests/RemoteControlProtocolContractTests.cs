@@ -104,14 +104,16 @@ public static class RemoteControlProtocolContractTests
         checks.Equal(composed, Convert.FromHexString("bca61c96c84d5c8db3180d65bb09427b26504f0f843635e0926724166239f06a"),
             "v2 static and ephemeral HKDF matches independent protocol vector");
 
-        if (!MLDsa.IsSupported || !MLKem.IsSupported)
-        {
-            if (requireNativePqc) { throw new PlatformNotSupportedException("Native ML-DSA/ML-KEM is required for this verification run."); }
-            var options = new WebRtcProductPqcHandshakeCryptoProviderOptions(new byte[32], new byte[1184]);
-            checks.Throws<PlatformNotSupportedException>(() => new WebRtcProductPqcHandshakeCryptoProvider(options), "unsupported native provider fails closed");
-            checks.That(IsZero(options.LocalMlDsa65PrivateKey.Span), "unsupported provider clears consumed options");
-        }
-        else { await VerifyNativeHandshakeAsync(checks).ConfigureAwait(false); }
+        if (requireNativePqc && (!MLDsa.IsSupported || !MLKem.IsSupported))
+            throw new PlatformNotSupportedException("Native ML-DSA/ML-KEM is required for this verification run.");
+        // Older desktop systems have a supported portable provider. Exercise the
+        // entire wire contract there too, including failure and key consumption.
+        var invalid = new WebRtcProductPqcHandshakeCryptoProviderOptions(
+            Enumerable.Repeat((byte)0x5a, 31).ToArray(), new byte[1184]);
+        checks.Throws<InvalidOperationException>(() => new WebRtcProductPqcHandshakeCryptoProvider(invalid),
+            "malformed private key fails closed");
+        checks.That(IsZero(invalid.LocalMlDsa65PrivateKey.Span), "rejected provider clears consumed options");
+        await VerifyDesktopHandshakeAsync(checks).ConfigureAwait(false);
         return checks.Count;
     }
 
@@ -141,11 +143,11 @@ public static class RemoteControlProtocolContractTests
         checks.Throws<InvalidDataException>(() => RemoteControlHandshakeBinding.PeerId("192.168.0.103"), "route is not identity");
     }
 
-    private static async Task VerifyNativeHandshakeAsync(Checks checks)
+    private static async Task VerifyDesktopHandshakeAsync(Checks checks)
     {
-        using var initiatorSigner = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
-        using var responderSigner = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
-        using var kem = MLKem.GenerateKey(MLKemAlgorithm.MLKem768);
+        using var initiatorSigner = DesktopSigningKey.Generate();
+        using var responderSigner = DesktopSigningKey.Generate();
+        using var kem = DesktopKemKey.Generate();
         var initiatorPrivate = initiatorSigner.ExportMLDsaPrivateKey();
         var responderPrivate = responderSigner.ExportMLDsaPrivateKey();
         var decapsulation = kem.ExportDecapsulationKey();
@@ -176,14 +178,14 @@ public static class RemoteControlProtocolContractTests
             var nextFrame = Encoding.UTF8.GetBytes("next ordered application frame");
             await left.SendAsync(nextFrame, deadline.Token).ConfigureAwait(false);
             using var responder = await accept.ConfigureAwait(false);
-            checks.Equal(initiator.Keys.SendKey.Span, responder.Keys.ReceiveKey.Span, "real .NET PQC handshake key symmetry");
-            checks.That(initiator.Keys.SessionId == responder.Keys.SessionId, "real .NET PQC shared session ID");
+            checks.Equal(initiator.Keys.SendKey.Span, responder.Keys.ReceiveKey.Span, "real desktop PQC handshake key symmetry");
+            checks.That(initiator.Keys.SessionId == responder.Keys.SessionId, "real desktop PQC shared session ID");
             checks.Equal((await right.ReadAsync(deadline.Token).ConfigureAwait(false)).Span, nextFrame, "FIN1 and first application frame handoff preserves bytes");
             var (badLeft, badRight) = TestTransport.Pair(tamperFinished: true);
             var badStart = new ProductHandshakeCore(initiatorCrypto).StartInitiatorAsync(badLeft, new ProductHandshakePeerContext(responderId, responderPin), deadline.Token);
             var badAccept = new ProductHandshakeCore(responderCrypto).AcceptResponderAsync(badRight, new ProductHandshakePeerContext(initiatorId, initiatorPin), cancellationToken: deadline.Token);
             using var badInitiator = await badStart.ConfigureAwait(false);
-            await checks.ThrowsAsync<ProductHandshakeException>(async () => { using var result = await badAccept.ConfigureAwait(false); }, "real .NET tampered FIN1 rejects establishment").ConfigureAwait(false);
+            await checks.ThrowsAsync<ProductHandshakeException>(async () => { using var result = await badAccept.ConfigureAwait(false); }, "real desktop tampered FIN1 rejects establishment").ConfigureAwait(false);
         }
         finally
         {
@@ -194,7 +196,7 @@ public static class RemoteControlProtocolContractTests
     }
 
     private static async Task VerifyForwardSecureInitiatorAsync(Checks checks, byte[] initiatorPrivate,
-        WebRtcProductPqcHandshakeCryptoProvider responderCrypto, MLDsa responderSigner, MLKem kem,
+        WebRtcProductPqcHandshakeCryptoProvider responderCrypto, DesktopSigningKey responderSigner, DesktopKemKey kem,
         string initiatorPin, string responderPin, RemoteControlHandshakeSoa soa)
     {
         using var crypto = new WebRtcProductPqcHandshakeCryptoProvider(new WebRtcProductPqcHandshakeCryptoProviderOptions(
@@ -238,7 +240,7 @@ public static class RemoteControlProtocolContractTests
 
     private static async Task VerifyForwardSecureResponderAsync(Checks checks,
         WebRtcProductPqcHandshakeCryptoProvider initiatorCrypto, WebRtcProductPqcHandshakeCryptoProvider responderCrypto,
-        MLDsa initiatorSigner, MLDsa responderSigner, MLKem kem, string initiatorPin, string responderPin)
+        DesktopSigningKey initiatorSigner, DesktopSigningKey responderSigner, DesktopKemKey kem, string initiatorPin, string responderPin)
     {
         var template = await initiatorCrypto.CreateInitiatorMessageAAsync(new ProductHandshakePeerContext("responder", responderPin));
         var templateHash = SHA256.HashData(template.EncodeWithoutSignature());
@@ -275,7 +277,7 @@ public static class RemoteControlProtocolContractTests
                     "v2 responder Finished binds both contributions");
                 await left.SendAsync(ProductHandshakeKeyDerivation.CreateFinished(initiatorKeys).Encode(), deadline.Token);
                 using var established = await accept;
-                checks.Equal(established.Keys.ReceiveKey.Span, initiatorKeys.SendKey.Span, "v2 real native handshake establishes symmetric keys");
+                checks.Equal(established.Keys.ReceiveKey.Span, initiatorKeys.SendKey.Span, "v2 real desktop handshake establishes symmetric keys");
             }
             finally
             {

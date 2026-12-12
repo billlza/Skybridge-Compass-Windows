@@ -93,10 +93,18 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         RequireFileRecipient(recipient);
         if (_cable is not null) return await _cable.OpenAsync(recipient.Port, token).ConfigureAwait(false);
         var address = RemoteAddress ?? throw new InvalidDataException("Missing admitted file route.");
+        return await DialFileChannelAsync(address, recipient.Port, token).ConfigureAwait(false);
+    }
+
+    internal static async Task<NetworkStream> DialFileChannelAsync(IPAddress address, ushort port, CancellationToken token)
+    {
+        // TcpClient may expose an IPv4 connection as ::ffff:x.y.z.w. The new
+        // file socket is single-stack. Preserve the peer and native IPv6 scope.
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
         var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
         try
         {
-            await socket.ConnectAsync(address, recipient.Port, token).ConfigureAwait(false);
+            await socket.ConnectAsync(address, port, token).ConfigureAwait(false);
             return new NetworkStream(socket, ownsSocket: true);
         }
         catch { socket.Dispose(); throw; }
