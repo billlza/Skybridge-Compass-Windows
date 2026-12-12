@@ -101,6 +101,10 @@
                                 VerticalAlignment="Center" />
                         </Border>
                     </Grid>
+                    <TextBlock x:Name="FolderStatusText" Visibility="Collapsed"
+                               AutomationProperties.LiveSetting="Polite"
+                               TextWrapping="Wrap"
+                               Foreground="{StaticResource SkyBridgeWarningBrush}" />
                     <TextBlock
                         x:Uid="SettingsFileTransferDefaultPathCaption"
                         Text="接收的文件将保存到此位置"

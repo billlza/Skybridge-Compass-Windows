@@ -2304,4 +2304,55 @@
   <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>Weather is currently unavailable. Check your network connection and retry.</value></data>
   <data name="AudioReceiveUnsupportedSource" xml:space="preserve"><value>This receiver cannot decode this audio source. Select a supported source.</value></data>
   <data name="AudioReceiveSourceFailed" xml:space="preserve"><value>The audio source could not be prepared or read. Playback stopped. Select the source again and retry.</value></data>
+  <data name="SettingsBleScanning" xml:space="preserve">
+    <value>Scanning</value>
+  </data>
+  <data name="SettingsBleUnavailable" xml:space="preserve">
+    <value>Bluetooth is unavailable</value>
+  </data>
+  <data name="SettingsBleStopped" xml:space="preserve">
+    <value>Scan stopped</value>
+  </data>
+  <data name="SettingsBleCount" xml:space="preserve">
+    <value>Devices found · {0}</value>
+  </data>
+  <data name="SettingsTransferEstimate" xml:space="preserve">
+    <value>≈ {0:0} MB/s ({1} concurrent, {2} KB chunks)</value>
+  </data>
+  <data name="SettingsTransferCount" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="SettingsTransferUnlimited" xml:space="preserve">
+    <value>Unlimited</value>
+  </data>
+  <data name="SettingsTransferFolderError" xml:space="preserve">
+    <value>Could not select the destination folder. The path is unchanged.</value>
+  </data>
+  <data name="SettingsRemoteHardware" xml:space="preserve">
+    <value>Hardware acceleration</value>
+  </data>
+  <data name="SettingsRemoteLoadHigh" xml:space="preserve">
+    <value>High load</value>
+  </data>
+  <data name="SettingsRemoteLoadMedium" xml:space="preserve">
+    <value>Medium load</value>
+  </data>
+  <data name="SettingsRemoteReview" xml:space="preserve">
+    <value>Review settings</value>
+  </data>
+  <data name="SettingsMonitorExportDone" xml:space="preserve">
+    <value>Saved {0} metrics, {1} indicators and the alert thresholds to {2}.</value>
+  </data>
+  <data name="SettingsMonitorExportFailed" xml:space="preserve">
+    <value>Could not confirm the export. Check the destination and try again.</value>
+  </data>
+  <data name="SettingsMonitorClearDone" xml:space="preserve">
+    <value>Cleared the old readings and collected a new sample.</value>
+  </data>
+  <data name="SettingsMonitorClearFailed" xml:space="preserve">
+    <value>Could not refresh the readings. Check the monitor status and try again.</value>
+  </data>
+  <data name="SettingsActionDismiss" xml:space="preserve">
+    <value>OK</value>
+  </data>
 </root>

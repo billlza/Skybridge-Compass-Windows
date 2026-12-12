@@ -37,6 +37,7 @@ namespace Skybridge.WinClient.Settings;
 // =====================================================================================
 public sealed partial class SettingsRemoteDesktopView : UserControl
 {
+    private readonly SettingsStatusText _status = new();
     private SettingsCoordinator? _coordinator;
     private bool _applyingPreset;
 
@@ -274,12 +275,12 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
         var summary = $"{ResolutionDisplayName(res)} · {FrameRateDisplayName(fps)} · {CompressionDisplayName(comp)}";
         if (hwOn)
         {
-            summary += " · 硬件加速";
+            summary += " · " + _status["SettingsRemoteHardware"];
         }
 
         if (adaptive)
         {
-            summary += " · 自适应比特率";
+            summary += " · " + _status["SettingsRemoteDesktopAdaptiveBitrateLabel/Text"];
         }
 
         ConfigSummaryText.Text = summary;
@@ -295,17 +296,17 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
         Brush loadBrush;
         if (rateMbps > 10.0)
         {
-            loadLabel = "负载 高";
+            loadLabel = _status["SettingsRemoteLoadHigh"];
             loadBrush = WarningBrush;
         }
         else if (rateMbps > 5.0)
         {
-            loadLabel = "负载 中";
+            loadLabel = _status["SettingsRemoteLoadMedium"];
             loadBrush = AccentBrush;
         }
         else
         {
-            loadLabel = "负载 低";
+            loadLabel = _status["SettingsRemoteDesktopLoadTierLow/Text"];
             loadBrush = SuccessBrush;
         }
 
@@ -337,13 +338,13 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
 
         if (isOptimal)
         {
-            StatusBadgeText.Text = "已优化";
+            StatusBadgeText.Text = _status["SettingsRemoteDesktopStatusBadgeOptimized/Text"];
             StatusBadgeText.Foreground = SuccessBrush;
             StatusBadge.BorderBrush = SuccessBrush;
         }
         else
         {
-            StatusBadgeText.Text = "需调整";
+            StatusBadgeText.Text = _status["SettingsRemoteReview"];
             StatusBadgeText.Foreground = WarningBrush;
             StatusBadge.BorderBrush = WarningBrush;
         }
@@ -387,13 +388,13 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
         _ => 1d,
     };
 
-    private static string CompressionDisplayName(string tag) => tag switch
+    private string CompressionDisplayName(string tag) => tag switch
     {
-        "none" => "无压缩",
-        "fast" => "快速压缩",
-        "balanced" => "平衡压缩",
-        "maximum" => "最大压缩",
-        _ => "平衡压缩",
+        "none" => _status["SettingsRemoteDesktopCompressionNone/Content"],
+        "fast" => _status["SettingsRemoteDesktopCompressionFast/Content"],
+        "balanced" => _status["SettingsRemoteDesktopCompressionBalanced/Content"],
+        "maximum" => _status["SettingsRemoteDesktopCompressionMaximum/Content"],
+        _ => _status["SettingsRemoteDesktopCompressionBalanced/Content"],
     };
 
     // VideoCompressionQuality.compressionRatio (1.0 = no compression).

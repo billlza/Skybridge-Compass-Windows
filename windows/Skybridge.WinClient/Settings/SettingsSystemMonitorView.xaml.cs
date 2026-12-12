@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Skybridge.WinClient.ViewModels;
+using Skybridge.WinClient.Services;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Provider;
@@ -35,16 +36,17 @@ namespace Skybridge.WinClient.Settings;
 //  DriveInfo / NetworkInterface reads, plus the persisted alert thresholds and monitor config
 //  read off the SettingsCoordinator. Every value comes from real state.
 //
-//  清除监控历史 — clears the real in-memory monitor history buffer (the three projected metric
-//  collections on the SessionViewModel — the live "history" surface the System-Monitor page
-//  renders) and re-issues the EXISTING RefreshSystemMonitorCommand so a fresh sample repopulates
-//  them immediately. Uses the gated existing command; creates none.
+//  A one-shot read replaces the displayed rows. A failed or interrupted refresh
+//  keeps the last readings and reports failure through the monitor error path.
 //
 //  (重置监控数据 already maps to the Maintenance ResetMonitorData push-button in SettingsView and
 //  is intentionally left there — not duplicated on this tab.)
 // =====================================================================================
 public sealed partial class SettingsSystemMonitorView : UserControl
 {
+    private readonly SettingsStatusText _status = new();
+    private bool _monitorActionPending;
+
     public SettingsSystemMonitorView()
     {
         InitializeComponent();
@@ -53,20 +55,12 @@ public sealed partial class SettingsSystemMonitorView : UserControl
     // The SessionViewModel inherited from SettingsView (RootShell DataContext).
     private SessionViewModel? ViewModel => DataContext as SessionViewModel;
 
-    // The Settings persistence + bindable surface (for the persisted thresholds / config in export).
-    private SettingsCoordinator? Settings => (DataContext as SessionViewModel)?.Settings;
-
-    // 导出监控数据 — write the current live monitor metrics + thresholds to a user-chosen file.
-    // JSON or CSV, selected via the picker's file-type choice. Fully defensive: any failure
-    // (no XamlRoot, user cancel, picker/IO throw) leaves the system untouched and shows nothing.
+    // Export the measured values together with the same window's saved thresholds.
     private async void OnExportMonitorDataTapped(object sender, TappedRoutedEventArgs e)
     {
         var vm = ViewModel;
-        if (vm is null)
-        {
-            return;
-        }
-
+        if (vm is null || _monitorActionPending) return;
+        _monitorActionPending = true;
         try
         {
             var picker = new FileSavePicker
@@ -81,9 +75,7 @@ public sealed partial class SettingsSystemMonitorView : UserControl
             // WinUI 3 (unpackaged) requires the picker be associated with the owning HWND.
             var hwnd = ResolveWindowHandle();
             if (hwnd == IntPtr.Zero)
-            {
-                return;
-            }
+                throw new InvalidOperationException("The monitor export picker has no owner window.");
 
             InitializeWithWindow.Initialize(picker, hwnd);
 
@@ -103,57 +95,48 @@ public sealed partial class SettingsSystemMonitorView : UserControl
             var indicators = vm.SystemMonitorIndicators
                 .Select(i => new MonitorIndicatorExport(i.Label, i.State, i.Detail))
                 .ToList();
-            var thresholds = BuildThresholdSnapshot(Settings);
+            var thresholds = BuildThresholdSnapshot(vm.Settings);
 
             var isCsv = string.Equals(file.FileType, ".csv", StringComparison.OrdinalIgnoreCase);
             var contents = isCsv
                 ? BuildCsv(overview, details, indicators, thresholds)
                 : BuildJson(overview, details, indicators, thresholds);
 
-            // CachedFileManager defer → atomic write (the recommended FileSavePicker idiom).
             CachedFileManager.DeferUpdates(file);
-            await FileIO.WriteTextAsync(file, contents);
-            await CachedFileManager.CompleteUpdatesAsync(file);
-
-            await ShowResultAsync(
-                "导出监控数据",
-                $"已导出 {overview.Count + details.Count} 项指标、{indicators.Count} 项状态及警报阈值到：\n{file.Path}");
+            await MonitorExport.WriteAsync(
+                async () => await FileIO.WriteTextAsync(file, contents),
+                async () =>
+                {
+                    var status = await CachedFileManager.CompleteUpdatesAsync(file);
+                    return status is FileUpdateStatus.Complete or FileUpdateStatus.CompleteAndRenamed;
+                });
+            var message = string.Format(CultureInfo.CurrentCulture, _status["SettingsMonitorExportDone"],
+                overview.Count + details.Count, indicators.Count, file.Path);
+            await ShowResultAsync(_status["SettingsSystemMonitorExportTitle/Text"], message);
         }
-        catch (Exception)
+        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or
+            InvalidOperationException or NotSupportedException or System.Runtime.InteropServices.COMException or
+            ArgumentException or OperationCanceledException or AggregateException)
         {
-            // Best-effort: never crash the Settings surface on a picker / IO failure.
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", $"Monitor export failed ({error.HResult:X8}).");
+            await ShowResultAsync(_status["SettingsSystemMonitorExportTitle/Text"], _status["SettingsMonitorExportFailed"]);
         }
+        finally { _monitorActionPending = false; }
     }
 
-    // 清除监控历史 — clear the live in-memory monitor history buffer (the three projected metric
-    // collections) and re-issue the existing RefreshSystemMonitor read so fresh samples repopulate.
     private async void OnClearMonitorHistoryTapped(object sender, TappedRoutedEventArgs e)
     {
         var vm = ViewModel;
-        if (vm is null)
-        {
-            return;
-        }
-
+        if (vm is null || _monitorActionPending) return;
+        _monitorActionPending = true;
         try
         {
-            // Clear the real history surface the System-Monitor page renders.
-            vm.SystemMonitorOverview.Clear();
-            vm.SystemMonitorDetails.Clear();
-            vm.SystemMonitorIndicators.Clear();
-
-            // Re-sample immediately via the EXISTING gated command (no new command created).
-            if (vm.RefreshSystemMonitorCommand is { } refresh && refresh.CanExecute(null))
-            {
-                refresh.Execute(null);
-            }
-
-            await ShowResultAsync("清除监控历史", "已清空监控历史并重新采样。");
+            bool refreshed = await vm.RefreshMonitorHistoryFromSettingsAsync();
+            if (ReferenceEquals(ViewModel, vm) && vm.IsSettingsSelected)
+                await ShowResultAsync(_status["SettingsSystemMonitorClearHistoryTitle/Text"],
+                    _status[refreshed ? "SettingsMonitorClearDone" : "SettingsMonitorClearFailed"]);
         }
-        catch (Exception)
-        {
-            // Best-effort: never crash the Settings surface.
-        }
+        finally { _monitorActionPending = false; }
     }
 
     // Obtain the owning window HWND from the XamlRoot's content-island environment (same idiom as
@@ -169,9 +152,10 @@ public sealed partial class SettingsSystemMonitorView : UserControl
         return Microsoft.UI.Win32Interop.GetWindowFromWindowId(environment.AppWindowId);
     }
 
-    // Show a lightweight result notice (best-effort; needs a live XamlRoot). Never throws.
+    // Deliver the result only while this settings surface owns the dialog.
     private async System.Threading.Tasks.Task ShowResultAsync(string title, string message)
     {
+        MonitorActionStatus.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
         var root = XamlRoot;
         if (root is null)
         {
@@ -184,26 +168,21 @@ public sealed partial class SettingsSystemMonitorView : UserControl
             {
                 Title = title,
                 Content = message,
-                CloseButtonText = "好",
+                CloseButtonText = _status["SettingsActionDismiss"],
                 XamlRoot = root,
             };
             await dialog.ShowAsync();
         }
-        catch (Exception)
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            // A second concurrent dialog (or no realized root) — silently ignore.
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", $"Monitor result dialog unavailable ({error.HResult:X8}).");
+            MonitorActionStatus.Text = message;
+            MonitorActionStatus.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
         }
     }
 
-    // Read the persisted alert thresholds + monitor config off the coordinator (real persisted
-    // values). Null coordinator (test host) → an empty snapshot, never fabricated numbers.
-    private static MonitorThresholdsExport BuildThresholdSnapshot(SettingsCoordinator? s)
+    private static MonitorThresholdsExport BuildThresholdSnapshot(SettingsCoordinator s)
     {
-        if (s is null)
-        {
-            return new MonitorThresholdsExport(0, 0, 0, 0, 0, false, false, 0, 0, false, false, false, false, false);
-        }
-
         return new MonitorThresholdsExport(
             s.CpuThreshold,
             s.MemoryThreshold,

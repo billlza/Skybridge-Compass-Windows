@@ -51,6 +51,8 @@ foreach ($signal in @(
     'msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e',
     'dotnet $contractAssembly --audio-alac-product',
     '--audio-alac-package $state',
+    'Release FLAC library mismatch before the first test',
+    'Scripts/desktop-layout/settings_languages.py --compiled',
     'Verify localized language picker focus and persisted keyboard changes across five launches',
     'dotnet $contractAssembly --audio-flac-product',
     'Release ALAC package differs from its verified native build',

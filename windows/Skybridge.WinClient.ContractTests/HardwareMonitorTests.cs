@@ -69,6 +69,52 @@ internal static class HardwareMonitorTests
     }
 
 
+    internal static async Task ExportCompletionAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("monitor-export-");
+        try { await CheckExport(Path.Combine(directory.FullName, "sample.csv")); }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task CheckExport(string path)
+    {
+        const string sample = "Metric,Value\nMonitor,Paused\n";
+        int completions = 0;
+        async Task Commit(bool accepted)
+        {
+            await MonitorExport.WriteAsync(() => File.WriteAllTextAsync(path, sample), async () =>
+            {
+                completions++;
+                Require(await File.ReadAllTextAsync(path) == sample, "Completed before writing the sample");
+                return accepted;
+            });
+        }
+        await Commit(true);
+        Require(completions == 1, "Missing or duplicate export completion");
+        try { await Commit(false); throw new InvalidOperationException("Provider refusal reported as saved"); }
+        catch (IOException failure) { Require(failure.Message.Contains("storage provider"), "Lost provider refusal"); }
+        Require(completions == 2, "Retried a refused update");
+        foreach (bool accepted in new[] { true, false })
+        {
+            int count = 0;
+            try
+            {
+                await MonitorExport.WriteAsync(() => File.WriteAllTextAsync(Path.Combine(path, "invalid.csv"), sample),
+                    () => { count++; return Task.FromResult(accepted); });
+                throw new InvalidOperationException("A failed write reported success");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or AggregateException)
+            {
+                if (accepted) Require(error is IOException or UnauthorizedAccessException, "Missing write failure");
+                else Require(error is AggregateException aggregate && aggregate.InnerExceptions.Count == 2 &&
+                    aggregate.InnerExceptions[0] is IOException or UnauthorizedAccessException &&
+                    aggregate.InnerExceptions[1] is IOException completion && completion.Message.Contains("storage provider"),
+                    "The provider failure hid the original write failure");
+            }
+            Require(count == 1, "Failed write left a pending or duplicate update");
+        }
+    }
+
     internal static async Task ControlSnapshotAsync(bool native = false)
     {
         using var client = new SystemMonitorWorkspaceClient();

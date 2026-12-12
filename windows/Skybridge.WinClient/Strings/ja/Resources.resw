@@ -2260,4 +2260,55 @@
   <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>天気を取得できません。ネットワークを確認して再試行してください。</value></data>
   <data name="AudioReceiveUnsupportedSource" xml:space="preserve"><value>受信側でこの音源をデコードできません。対応する音源を選んでください。</value></data>
   <data name="AudioReceiveSourceFailed" xml:space="preserve"><value>音源を準備または読み取れなかったため、再生を停止しました。音源を選び直して再試行してください。</value></data>
+  <data name="SettingsBleScanning" xml:space="preserve">
+    <value>スキャン中</value>
+  </data>
+  <data name="SettingsBleUnavailable" xml:space="preserve">
+    <value>Bluetooth を利用できません</value>
+  </data>
+  <data name="SettingsBleStopped" xml:space="preserve">
+    <value>スキャンを停止しました</value>
+  </data>
+  <data name="SettingsBleCount" xml:space="preserve">
+    <value>検出したデバイス数 {0}</value>
+  </data>
+  <data name="SettingsTransferEstimate" xml:space="preserve">
+    <value>約 {0:0} MB/s（同時転送数 {1}、チャンク {2} KB）</value>
+  </data>
+  <data name="SettingsTransferCount" xml:space="preserve">
+    <value>{0} 件</value>
+  </data>
+  <data name="SettingsTransferUnlimited" xml:space="preserve">
+    <value>無制限</value>
+  </data>
+  <data name="SettingsTransferFolderError" xml:space="preserve">
+    <value>保存先フォルダーを選択できませんでした。元のパスを保持します。</value>
+  </data>
+  <data name="SettingsRemoteHardware" xml:space="preserve">
+    <value>ハードウェア アクセラレーション</value>
+  </data>
+  <data name="SettingsRemoteLoadHigh" xml:space="preserve">
+    <value>高負荷</value>
+  </data>
+  <data name="SettingsRemoteLoadMedium" xml:space="preserve">
+    <value>中負荷</value>
+  </data>
+  <data name="SettingsRemoteReview" xml:space="preserve">
+    <value>設定を確認してください</value>
+  </data>
+  <data name="SettingsMonitorExportDone" xml:space="preserve">
+    <value>メトリクス {0} 件、状態 {1} 件、アラートのしきい値を {2} に保存しました。</value>
+  </data>
+  <data name="SettingsMonitorExportFailed" xml:space="preserve">
+    <value>エクスポートの完了を確認できません。保存先を確認して再度お試しください。</value>
+  </data>
+  <data name="SettingsMonitorClearDone" xml:space="preserve">
+    <value>以前の測定値を消去して、新しいサンプルを取得しました。</value>
+  </data>
+  <data name="SettingsMonitorClearFailed" xml:space="preserve">
+    <value>測定値を更新できません。モニターの状態を確認して再度お試しください。</value>
+  </data>
+  <data name="SettingsActionDismiss" xml:space="preserve">
+    <value>OK</value>
+  </data>
 </root>

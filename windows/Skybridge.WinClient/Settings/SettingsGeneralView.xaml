@@ -442,6 +442,7 @@
                                  pending state until the first async size computation completes. -->
                             <TextBlock
                                 x:Name="CacheSizeStatus"
+                                AutomationProperties.AutomationId="Skybridge.Settings.CacheSize"
                                 x:Uid="SettingsGeneralCacheSizeStatus"
                                 Text="当前缓存：计算中…"
                                 TextWrapping="Wrap"

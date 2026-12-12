@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Skybridge.WinClient.ViewModels;
+using Skybridge.WinClient.Services;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -32,6 +33,7 @@ namespace Skybridge.WinClient.Settings;
 // =====================================================================================
 public sealed partial class SettingsFileTransferView : UserControl
 {
+    private readonly SettingsStatusText _status = new();
     // The coordinator we are currently subscribed to (for the computed 预计吞吐 row). Tracked so
     // we can detach on DataContext swap / unload and never leak the handler.
     private SettingsCoordinator? _subscribedCoordinator;
@@ -113,7 +115,7 @@ public sealed partial class SettingsFileTransferView : UserControl
         var rateLimitMBps = coordinator.TransferSpeedLimitMBps;
         if (rateLimitMBps <= 0)
         {
-            label.Text = "受网络与磁盘限制";
+            label.Text = _status["SettingsFileTransferEstimatedRateValue/Text"];
             return;
         }
 
@@ -122,8 +124,8 @@ public sealed partial class SettingsFileTransferView : UserControl
         var chunkKB = Math.Max(1, coordinator.TransferBufferSize / 1024);
 
         label.Text = string.Format(
-            CultureInfo.InvariantCulture,
-            "≈ {0:0} MB/s（{1} 路并发 · {2} KB 分片）",
+            CultureInfo.CurrentCulture,
+            _status["SettingsTransferEstimate"],
             aggregateMBps,
             concurrency,
             chunkKB);
@@ -152,21 +154,24 @@ public sealed partial class SettingsFileTransferView : UserControl
             // this control's XamlRoot (no Window/App reference needed).
             var hwnd = ResolveWindowHandle();
             if (hwnd == IntPtr.Zero)
-            {
-                return;
-            }
+                throw new InvalidOperationException("The transfer folder picker has no owner window.");
 
             InitializeWithWindow.Initialize(picker, hwnd);
 
             StorageFolder? folder = await picker.PickSingleFolderAsync();
-            if (folder is not null && !string.IsNullOrWhiteSpace(folder.Path))
-            {
-                coordinator.DefaultTransferPath = folder.Path;
-            }
+            if (folder is null) return;
+            if (string.IsNullOrWhiteSpace(folder.Path))
+                throw new NotSupportedException("The folder provider did not expose a local path.");
+            coordinator.DefaultTransferPath = folder.Path;
+            FolderStatusText.Visibility = Visibility.Collapsed;
+            FolderStatusText.Text = string.Empty;
         }
-        catch (Exception)
+        catch (Exception error) when (error is InvalidOperationException or System.IO.IOException or
+            NotSupportedException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            // Best-effort: never crash the Settings surface on a picker failure.
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", $"Folder selection failed ({error.HResult:X8}).");
+            FolderStatusText.Text = _status["SettingsTransferFolderError"];
+            FolderStatusText.Visibility = Visibility.Visible;
         }
     }
 
@@ -200,6 +205,7 @@ public sealed partial class SettingsFileTransferView : UserControl
 /// <summary>最大并发传输数 — formats the concurrent-transfer count as "N 个".</summary>
 public sealed class CountLabelConverter : IValueConverter
 {
+    private readonly SettingsStatusText _status = new();
     public object Convert(object value, Type targetType, object parameter, string language)
     {
         var count = value switch
@@ -208,7 +214,7 @@ public sealed class CountLabelConverter : IValueConverter
             double d => (int)Math.Round(d),
             _ => 0,
         };
-        return $"{count} 个";
+        return string.Format(CultureInfo.CurrentCulture, _status["SettingsTransferCount"], count);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, string language)
@@ -218,6 +224,7 @@ public sealed class CountLabelConverter : IValueConverter
 /// <summary>传输速率限制 — 0 (or less) shows as 不限速, otherwise "N MB/s".</summary>
 public sealed class RateLimitLabelConverter : IValueConverter
 {
+    private readonly SettingsStatusText _status = new();
     public object Convert(object value, Type targetType, object parameter, string language)
     {
         var mbps = value switch
@@ -227,7 +234,7 @@ public sealed class RateLimitLabelConverter : IValueConverter
             _ => 0d,
         };
         return mbps <= 0
-            ? "不限速"
+            ? _status["SettingsTransferUnlimited"]
             : $"{mbps.ToString("0", CultureInfo.InvariantCulture)} MB/s";
     }
 

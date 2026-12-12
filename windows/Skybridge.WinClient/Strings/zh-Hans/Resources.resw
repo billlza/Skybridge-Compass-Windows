@@ -2260,4 +2260,55 @@
   <data name="DesktopLabelWeatheriscurrentlyunavailableCheckyournetworkconnectionandretry" xml:space="preserve"><value>天气暂不可用，请检查网络后重试。</value></data>
   <data name="AudioReceiveUnsupportedSource" xml:space="preserve"><value>接收端暂时无法解码此音源，请更换受支持的音源。</value></data>
   <data name="AudioReceiveSourceFailed" xml:space="preserve"><value>音源准备或读取失败，播放已停止。请重新选择音源后重试。</value></data>
+  <data name="SettingsBleScanning" xml:space="preserve">
+    <value>正在扫描</value>
+  </data>
+  <data name="SettingsBleUnavailable" xml:space="preserve">
+    <value>蓝牙不可用</value>
+  </data>
+  <data name="SettingsBleStopped" xml:space="preserve">
+    <value>扫描已停止</value>
+  </data>
+  <data name="SettingsBleCount" xml:space="preserve">
+    <value>已发现 {0} 台设备</value>
+  </data>
+  <data name="SettingsTransferEstimate" xml:space="preserve">
+    <value>≈ {0:0} MB/s（{1} 路并发，{2} KB 分片）</value>
+  </data>
+  <data name="SettingsTransferCount" xml:space="preserve">
+    <value>{0} 个</value>
+  </data>
+  <data name="SettingsTransferUnlimited" xml:space="preserve">
+    <value>不限速</value>
+  </data>
+  <data name="SettingsTransferFolderError" xml:space="preserve">
+    <value>无法选择接收文件夹，原路径已保留。</value>
+  </data>
+  <data name="SettingsRemoteHardware" xml:space="preserve">
+    <value>硬件加速</value>
+  </data>
+  <data name="SettingsRemoteLoadHigh" xml:space="preserve">
+    <value>负载高</value>
+  </data>
+  <data name="SettingsRemoteLoadMedium" xml:space="preserve">
+    <value>负载中等</value>
+  </data>
+  <data name="SettingsRemoteReview" xml:space="preserve">
+    <value>需调整</value>
+  </data>
+  <data name="SettingsMonitorExportDone" xml:space="preserve">
+    <value>已将 {0} 项指标、{1} 项状态和警报阈值导出到 {2}。</value>
+  </data>
+  <data name="SettingsMonitorExportFailed" xml:space="preserve">
+    <value>无法确认导出完成，请检查目标位置后重试。</value>
+  </data>
+  <data name="SettingsMonitorClearDone" xml:space="preserve">
+    <value>已清除原有读数并重新采样。</value>
+  </data>
+  <data name="SettingsMonitorClearFailed" xml:space="preserve">
+    <value>无法完成重新采样，请检查监控状态后重试。</value>
+  </data>
+  <data name="SettingsActionDismiss" xml:space="preserve">
+    <value>好</value>
+  </data>
 </root>

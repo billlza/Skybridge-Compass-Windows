@@ -528,9 +528,7 @@
                          Indicators snapshot the workspace client produced from actual process /
                          memory / disk / network reads) plus the persisted alert thresholds — no
                          fabricated numbers.
-                       • 清除监控历史 → clears the real in-memory monitor history buffer (the three
-                         projected metric collections on the SessionViewModel) and re-issues the
-                         existing RefreshSystemMonitor read so a fresh sample repopulates them.
+                       • 清除监控历史 → replace the displayed readings with a one-shot sample.
                      (重置监控数据 already maps to the Maintenance ResetMonitorData push-button —
                      left alone, not duplicated here.) -->
                 <Border Height="1" Background="{StaticResource SkyBridgeHairlineBrush}" Margin="0,2,0,0" />
@@ -616,6 +614,8 @@
                             Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                     </Grid>
                 </Border>
+                <TextBlock x:Name="MonitorActionStatus" Visibility="Collapsed"
+                           AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
 

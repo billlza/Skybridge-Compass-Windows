@@ -187,11 +187,21 @@ function Test-AccessibleLanguage($Window, $ClientProcess, $Language) {
     Assert-True ($state.ProcessId -eq $ClientProcess.Id -and $state.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox) 'Incorrect language picker.'
     Assert-True ($state.IsEnabled -and !$state.IsOffscreen -and $state.IsKeyboardFocusable) 'The language picker is inaccessible.'
     Assert-True ($state.Name -ceq $expected[$locale]) "Wrong language picker name in $Language. Read '$($state.Name)'."
+    $label = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Settings.CacheSize' -TimeoutSeconds 8
+    $template = @{'zh-Hans'='当前缓存占用 {0}';'ja'='キャッシュ使用量は {0} です';'en-US'='Current cache size is {0}'}
+    $pattern = '^' + [regex]::Escape($template[$locale]).Replace('\{0}', '[0-9]+(?:\.[0-9]+)? (?:B|KB|MB|GB|TB)') + '$'
+    $limit = [DateTime]::UtcNow.AddSeconds(8)
+    do {
+        $cache = $label.Current.Name
+        if ($cache -cmatch $pattern) { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $limit)
+    Assert-True ($cache -cmatch $pattern) "The cache measurement did not appear in $locale. Read '$cache'."
     $box.SetFocus()
     $limit = [DateTime]::UtcNow.AddSeconds(4)
     while (!$box.Current.HasKeyboardFocus -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 60 }
     Assert-True $box.Current.HasKeyboardFocus "The language picker did not receive keyboard focus in $Language."
-    return [ordered]@{language=$Language;display=$locale;name=$state.Name;focus=$box.Current.HasKeyboardFocus}
+    return [ordered]@{language=$Language;display=$locale;name=$state.Name;focus=$box.Current.HasKeyboardFocus;cache=$cache}
 }
 
 function Test-MonitorTransitions($Window) {

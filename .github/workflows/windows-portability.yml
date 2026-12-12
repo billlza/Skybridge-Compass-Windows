@@ -265,6 +265,27 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $contractAssembly -PathType Leaf)) {
             throw 'Could not resolve the built Release contract runner'
           }
+          # Each project builds FLAC into its own obj tree. Verify both outputs
+          # before binding the Release harness to the DLL that actually ships.
+          $runnerRoot = Split-Path -Parent $contractAssembly
+          $flacHashes = [ordered]@{}
+          foreach ($build in @(
+              @{name='client';project=$project;output=$bundle},
+              @{name='contracts';project=$contracts;output=$runnerRoot})) {
+            $compiled = Join-Path (Split-Path -Parent $build.project) 'obj/skybridge-flac/x64/Release/skybridge_flac.dll'
+            $shipped = Join-Path $build.output 'skybridge_flac.dll'
+            $hash = (Get-FileHash -LiteralPath $compiled).Hash
+            if (!$hash -or $hash -cne (Get-FileHash -LiteralPath $shipped).Hash) {
+              throw "Unverified FLAC output in $($build.name)"
+            }
+            $flacHashes[$build.name] = $hash.ToLowerInvariant()
+          }
+          Copy-Item -LiteralPath (Join-Path $bundle 'skybridge_flac.dll') -Destination $runnerRoot -Force -ErrorAction Stop
+          $flacHashes['tested'] = (Get-FileHash -LiteralPath (Join-Path $runnerRoot 'skybridge_flac.dll')).Hash.ToLowerInvariant()
+          if ($flacHashes.client -cne $flacHashes.tested) { throw 'Release FLAC library mismatch before the first test' }
+          New-Item -ItemType Directory -Force artifacts/desktop-layout | Out-Null
+          @{commit=$env:GITHUB_SHA;flac=$flacHashes} | ConvertTo-Json | Set-Content artifacts/desktop-layout/codec-binding.json
+          Write-Output "Packaged native FLAC SHA256: $($flacHashes.tested)"
           $decoderPackage = 'artifacts/native-alac/x64/package'
           foreach ($asset in @('skybridge_alac.dll', 'Licenses/ALAC-COPYING.LGPLv2.1', 'Licenses/ALAC-LICENSE.md',
                                'Licenses/ALAC-LICENSE.SkyBridge', 'Licenses/ALAC-source-lock.json',
@@ -433,6 +454,19 @@ jobs:
         run: |
           python Scripts/desktop-layout/verify.py "$env:RUNNER_TEMP/desktop-layout/positive" --negative "$env:RUNNER_TEMP/desktop-layout/negative" --report artifacts/desktop-layout/comparison.json
           if ($LASTEXITCODE) { throw 'Native desktop layout failed; see the per-scene report.' }
+      - name: Check all settings translations against the compiled language resources
+        if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $pri = 'windows/Skybridge.WinClient/bin/Release/net10.0-windows10.0.22621.0/win-x64/Skybridge.WinClient.pri'
+          $sdk = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits/10/bin'
+          $tool = Get-ChildItem -Path "$sdk/*/x64/makepri.exe" -File | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$tool) { throw 'The native Release check requires the Windows SDK PRI reader.' }
+          $dump = Join-Path $env:RUNNER_TEMP 'settings-index.xml'
+          & $tool.FullName dump /if $pri /dt detailed /of $dump
+          if ($LASTEXITCODE) { throw 'Unable to inspect the compiled resources.' }
+          python -B Scripts/desktop-layout/settings_languages.py --compiled $pri $dump $env:GITHUB_SHA artifacts/desktop-layout/settings-translations.json
+          if ($LASTEXITCODE) { throw 'Incorrect settings translation in the shipped resources.' }
       - name: Collect measured bounds and seal optional desktop photos
         if: ${{ !cancelled() }}
         shell: pwsh

@@ -4,6 +4,7 @@ using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Devices.Bluetooth.Advertisement;
+using Skybridge.WinClient.Services;
 
 namespace Skybridge.WinClient.Settings;
 
@@ -22,6 +23,7 @@ namespace Skybridge.WinClient.Settings;
 // =====================================================================================
 public sealed partial class SettingsDevicesView : UserControl
 {
+    private readonly SettingsStatusText _status = new();
     private BluetoothLEAdvertisementWatcher? _watcher;
     private readonly HashSet<ulong> _seenAddresses = new();
 
@@ -31,7 +33,11 @@ public sealed partial class SettingsDevicesView : UserControl
         Unloaded += OnUnloaded;
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) => StopScan();
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        StopScan();
+        BluetoothScanToggle.IsOn = false;
+    }
 
     // 扫描蓝牙设备 ToggleSwitch — start (on) or stop (off) the real BLE advertisement watcher.
     private void OnBluetoothScanToggled(object sender, RoutedEventArgs e)
@@ -60,7 +66,7 @@ public sealed partial class SettingsDevicesView : UserControl
 
         try
         {
-            _seenAddresses.Clear();
+            lock (_seenAddresses) _seenAddresses.Clear();
             SetDiscoveredCount(0);
 
             _watcher = new BluetoothLEAdvertisementWatcher
@@ -70,13 +76,13 @@ public sealed partial class SettingsDevicesView : UserControl
             _watcher.Received += OnAdvertisementReceived;
             _watcher.Stopped += OnWatcherStopped;
             _watcher.Start();
-            SetStatus("扫描中", isWarning: false);
+            SetStatus(_status["SettingsBleScanning"], isWarning: false);
         }
-        catch (Exception)
+        catch (Exception error) when (IsRadioError(error))
         {
-            // No BLE radio / stack unavailable — honest status, revert the toggle, no fake scan.
-            _watcher = null;
-            SetStatus("蓝牙不可用", isWarning: true);
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", $"Bluetooth scan failed ({error.HResult:X8}).");
+            StopScan();
+            SetStatus(_status["SettingsBleUnavailable"], isWarning: true);
             if (BluetoothScanToggle is { IsOn: true } toggle)
             {
                 toggle.IsOn = false;
@@ -84,10 +90,14 @@ public sealed partial class SettingsDevicesView : UserControl
         }
     }
 
+    private static bool IsRadioError(Exception error) =>
+        error is InvalidOperationException or UnauthorizedAccessException or NotSupportedException
+            or System.Runtime.InteropServices.COMException;
+
     private void StopScan()
     {
         var watcher = _watcher;
-        _watcher = null;
+        lock (_seenAddresses) _watcher = null;
         if (watcher is null)
         {
             return;
@@ -97,49 +107,46 @@ public sealed partial class SettingsDevicesView : UserControl
         {
             watcher.Received -= OnAdvertisementReceived;
             watcher.Stopped -= OnWatcherStopped;
-            watcher.Stop();
+            if (watcher.Status == BluetoothLEAdvertisementWatcherStatus.Started) watcher.Stop();
+            SetStatus(_status["SettingsDevicesBluetoothStatusValue/Text"], isWarning: true);
         }
-        catch (Exception)
+        catch (Exception error) when (IsRadioError(error))
         {
-            // Best-effort teardown.
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", $"Bluetooth scan shutdown failed ({error.HResult:X8}).");
+            SetStatus(_status["SettingsBleUnavailable"], isWarning: true);
         }
-
-        SetStatus("未扫描", isWarning: true);
     }
 
     private void OnAdvertisementReceived(
         BluetoothLEAdvertisementWatcher sender,
         BluetoothLEAdvertisementReceivedEventArgs args)
     {
-        // Marshal onto the UI thread; count distinct advertiser addresses seen this scan.
-        bool isNew;
         lock (_seenAddresses)
         {
-            isNew = _seenAddresses.Add(args.BluetoothAddress);
+            if (!ReferenceEquals(_watcher, sender) || !_seenAddresses.Add(args.BluetoothAddress)) return;
         }
-
-        if (!isNew)
+        if (DispatcherQueue?.TryEnqueue(() =>
         {
-            return;
-        }
-
-        var count = _seenAddresses.Count;
-        DispatcherQueue?.TryEnqueue(() => SetDiscoveredCount(count));
+            if (!ReferenceEquals(_watcher, sender)) return;
+            int count;
+            lock (_seenAddresses) count = _seenAddresses.Count;
+            SetDiscoveredCount(count);
+        }) != true) WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", "Bluetooth count update declined during shutdown.");
     }
 
     private void OnWatcherStopped(
         BluetoothLEAdvertisementWatcher sender,
         BluetoothLEAdvertisementWatcherStoppedEventArgs args)
     {
-        // The OS can stop the watcher (radio off / error). Reflect it honestly + revert the toggle.
-        DispatcherQueue?.TryEnqueue(() =>
+        var result = args.Error;
+        if (DispatcherQueue?.TryEnqueue(() =>
         {
-            SetStatus("已停止", isWarning: true);
-            if (BluetoothScanToggle is { IsOn: true } toggle)
-            {
-                toggle.IsOn = false;
-            }
-        });
+            if (!ReferenceEquals(_watcher, sender)) return;
+            StopScan();
+            SetStatus(_status[result == Windows.Devices.Bluetooth.BluetoothError.Success
+                ? "SettingsBleStopped" : "SettingsBleUnavailable"], isWarning: true);
+            BluetoothScanToggle.IsOn = false;
+        }) != true) WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", "Bluetooth shutdown update declined.");
     }
 
     private void SetStatus(string text, bool isWarning)
@@ -162,7 +169,7 @@ public sealed partial class SettingsDevicesView : UserControl
             // Mac-faithful format: settings.devices.bluetooth.discoveredCount = "已发现: %d 设备".
             BluetoothDiscoveredCount.Text = string.Format(
                 CultureInfo.CurrentCulture,
-                "已发现: {0} 设备",
+                _status["SettingsBleCount"],
                 count);
         }
     }

@@ -117,6 +117,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\Audio\WindowsPcmDevice.cs" Link="Services\Audio\WindowsPcmDevice.cs" />
     <Compile Include="WindowLifetimeTests.cs" />
     <Compile Include="HardwareMonitorTests.cs" />
+    <Compile Include="../Skybridge.WinClient/Services/MonitorExport.cs" Link="Services/MonitorExport.cs" />
     <Compile Include="../Skybridge.WinClient/ViewModels/MonitorSnapshotRows.cs" Link="ViewModels/MonitorSnapshotRows.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SystemMonitorWorkspaceClient.cs" Link="Services\SystemMonitorWorkspaceClient.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\Monitoring\*.cs" Link="Services\Monitoring\%(Filename)%(Extension)" />

@@ -443,6 +443,7 @@ if (args.SequenceEqual(["--monitor-contracts"]))
     await HardwareMonitorTests.Calculations();
     await HardwareMonitorTests.SessionBoundaries();
     await HardwareMonitorTests.ControlSnapshotAsync();
+    await HardwareMonitorTests.ExportCompletionAsync();
     await VerifyMonitorDiscoveryOverlapAsync();
     Console.WriteLine("Monitor calculation and lifecycle contracts passed");
     return;
@@ -472,6 +473,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("First file or folder selection survives background discovery and retains its foreground owner", VerifyFilePickerDuringDiscoveryAsync),
     ("First invitation action remains available throughout scheduled discovery and owns its failure status", VerifyCodeDuringDiscoveryAsync),
     ("Windows hardware monitor counters and sensor identity", HardwareMonitorTests.Calculations),
+    ("Windows monitor export checks write and storage completion independently", HardwareMonitorTests.ExportCompletionAsync),
     ("Windows monitor immediately reflects read-only and sampling transitions", () => HardwareMonitorTests.ControlSnapshotAsync()),
     ("Windows monitor drains an in-flight read and resumes with a fresh session", HardwareMonitorTests.SessionBoundaries),
     ("network telemetry HTTP and response boundaries", NetworkTelemetryTests.ProbeBoundariesAsync),

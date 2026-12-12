@@ -9,6 +9,7 @@ public sealed partial class SessionViewModel
     private bool _monitorVisible;
     private bool? _manualMonitor;
     private long _monitorSampleNumber;
+    private long _monitorReplacementRevision;
 
     public string MonitorModeText => _monitorPoll.IsSampling ? "Monitoring active" : "Paused";
     public string MonitorCadence => "Sampling interval " + MonitorInterval.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture) + " ms";
@@ -66,12 +67,31 @@ public sealed partial class SessionViewModel
                                  : SystemMonitorWorkspaceClient.BuildDefaultStopMonitoringActionResult());
     }
 
+    // Settings owns this explicit one-shot request. The ordinary refresh command is
+    // available only on the monitor page. Replace the readings only after success.
+    internal async Task<bool> RefreshMonitorHistoryFromSettingsAsync()
+    {
+        if (_disposed || !IsSettingsSelected || _monitorPoll.IsSampling || MonitorIsBusy) return false;
+        bool replaced = false;
+        await _workspaceBusyCoordinator.RunAsync(WorkspaceErrorScope.SystemMonitor, async () =>
+        {
+            var snapshot = await _systemMonitorClient.BuildReadOnlySnapshotAsync();
+            if (_disposed || !IsSettingsSelected || _monitorPoll.IsSampling) return;
+            _monitorReplacementRevision++;
+            _readOnlyWorkspaceSnapshotHandlers.ApplySystemMonitor(snapshot);
+            SystemMonitorStatus = _systemMonitorClient.BuildCompletedStatus(snapshot);
+            replaced = true;
+        });
+        return replaced;
+    }
+
     private async void PrimeDashboardMonitor()
     {
+        long revision = _monitorReplacementRevision;
         try
         {
             var snapshot = await _systemMonitorClient.BuildDashboardSnapshotAsync();
-            if (!_disposed && !_monitorPoll.IsSampling && _monitorSampleNumber == 0)
+            if (!_disposed && !_monitorPoll.IsSampling && _monitorSampleNumber == 0 && revision == _monitorReplacementRevision)
                 _readOnlyWorkspaceSnapshotHandlers.ApplySystemMonitor(snapshot);
         }
         catch (Exception error) { ReportMonitorFailure(error); }
