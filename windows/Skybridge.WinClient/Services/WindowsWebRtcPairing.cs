@@ -66,6 +66,10 @@ internal sealed class WindowsWebRtcPairing(RemoteControlPairingMaterial candidat
     private volatile bool _acceptedLocally;
     private long _approvedAt;
     private bool _remembered;
+    // A saved signer can appear in the screen picker. Neither the comparison
+    // nor permission to exchange files grants access to the desktop.
+    internal bool HasApprovedDesktopIdentity => _approved.Task.IsCompletedSuccessfully
+        && (_remembered || policy.LegacyTrusted);
     internal bool CanReadMacDirectory => _approved.Task.IsCompletedSuccessfully && _remembered
         && _identity.Task.Result.SharesDirectory;
     internal Task<RemoteControlPairingMaterial> Approved => _approved.Task;

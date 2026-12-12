@@ -1722,12 +1722,30 @@
   <data name="NetworkProxy" xml:space="preserve"><value>代理</value></data>
   <data name="NetworkDirect" xml:space="preserve"><value>直连</value></data>
   <data name="DiscoveryDiagnostics.Header" xml:space="preserve"><value>发现诊断</value></data>
-  <data name="RemoteViewerTitle" xml:space="preserve"><value>近距远程控制</value></data>
-  <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>附近的远程桌面</value></data>
+  <data name="DesktopActionCodeDesktop" xml:space="preserve"><value>远程桌面</value></data>
+  <data name="WebRtcScreenHint.Text" xml:space="preserve"><value>点击“连接”请求查看对方屏幕。要共享本机屏幕，请先发出邀请，再让对方请求查看。</value></data>
+  <data name="WebRtcShareScreen" xml:space="preserve"><value>邀请对方查看本机</value></data>
+  <data name="WebRtcStopSharing" xml:space="preserve"><value>停止共享或取消邀请</value></data>
+  <data name="WebRtcScreenWaiting" xml:space="preserve"><value>正在等待已选设备请求查看。邀请将在 90 秒后失效。</value></data>
+  <data name="WebRtcSharingEnded" xml:space="preserve"><value>已停止共享屏幕。</value></data>
+  <data name="WebRtcNotShared" xml:space="preserve"><value>本次未共享屏幕。</value></data>
+  <data name="WebRtcReleaseAgain" xml:space="preserve"><value>重试停止共享</value></data>
+  <data name="WebRtcPeerChanged" xml:space="preserve"><value>当前连接已变化，请重新选择设备。</value></data>
+  <data name="WebRtcScreenNotice" xml:space="preserve"><value>共享后，对方可以看到主屏幕上的其他应用和通知。关闭此窗口可停止共享。</value></data>
+  <data name="WebRtcClipboardNotice" xml:space="preserve"><value>允许控制后，双方新复制的文字和图片也会同步。</value></data>
+  <data name="WebRtcAllowScreen" xml:space="preserve"><value>允许对方查看本机屏幕？</value></data>
+  <data name="WebRtcViewOnly" xml:space="preserve"><value>仅查看</value></data>
+  <data name="WebRtcAllowWithClipboard" xml:space="preserve"><value>控制并同步剪贴板</value></data>
+  <data name="WebRtcAllowInput" xml:space="preserve"><value>允许键鼠控制</value></data>
+  <data name="WebRtcSharingView" xml:space="preserve"><value>正在共享主屏幕 · 仅查看</value></data>
+  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>正在共享主屏幕 · 允许控制和剪贴板同步</value></data>
+  <data name="WebRtcSharingControl" xml:space="preserve"><value>正在共享主屏幕 · 允许控制</value></data>
+  <data name="RemoteViewerTitle" xml:space="preserve"><value>远程桌面</value></data>
+  <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>可用桌面</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>刷新</value></data>
   <data name="RemoteViewerConnect.Content" xml:space="preserve"><value>连接</value></data>
   <data name="RemoteViewerDisconnect.Content" xml:space="preserve"><value>断开</value></data>
-  <data name="RemoteViewerChoose" xml:space="preserve"><value>选择附近已配对的设备。此次连接需要对方批准。</value></data>
+  <data name="RemoteViewerChoose" xml:space="preserve"><value>选择已配对的设备。查看屏幕需要对方同意。</value></data>
   <data name="RemoteViewerScanning" xml:space="preserve"><value>正在搜索附近设备…</value></data>
   <data name="RemoteViewerNoPeers" xml:space="preserve"><value>未在当前网络发现远程桌面。</value></data>
   <data name="RemoteViewerAuthenticating" xml:space="preserve"><value>正在验证已配对设备…</value></data>

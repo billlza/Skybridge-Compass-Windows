@@ -46,9 +46,34 @@ internal sealed class RemoteClipboardHub(IRemoteClipboardPort port, bool enabled
 }
 
 /// <summary>Clipboard authority follows the same acknowledged lease as desktop input.</summary>
-internal sealed class RemoteClipboardSession(IProductHandshakeTransport transport, RemoteControlSecureSession secure,
+internal sealed class RemoteClipboardSession(
+    Func<RemoteClipboardPayload, Guid, Action, CancellationToken, Task> publish,
     Func<Guid, Action?, bool> withAuthority)
 {
+    internal RemoteClipboardSession(IProductHandshakeTransport transport, RemoteControlSecureSession secure,
+        Func<Guid, Action?, bool> authority) : this(async (data, lease, requireCurrent, token) =>
+    {
+        var plaintext = RemoteControlWire.EncodeMessage("clipboard", data, lease);
+        try
+        {
+            ReadOnlyMemory<byte> Prepare()
+            {
+                requireCurrent();
+                var packet = secure.Seal(plaintext, RemoteControlSecurePacketType.Control);
+                requireCurrent();
+                return packet;
+            }
+            if (transport is TcpProductControlTransport tcp)
+                await tcp.SendAdmittedAsync(Prepare, token).ConfigureAwait(false);
+            else
+                await transport.SendAsync(Prepare(), token).ConfigureAwait(false);
+        }
+        finally { CryptographicOperations.ZeroMemory(plaintext); }
+    }, authority) { }
+
+    internal RemoteClipboardSession(WebRtcDesktopLink link, Func<Guid, Action?, bool> authority)
+        : this((data, _, requireCurrent, token) => link.SendControlAsync("clipboard", data, token, requireCurrent), authority) { }
+
     private sealed class Grant(Guid lease, uint sequence)
     {
         internal readonly Guid Lease = lease;
@@ -204,20 +229,12 @@ internal sealed class RemoteClipboardSession(IProductHandshakeTransport transpor
         data.Validate();
         var digest = data.Digest();
         if (grant.LastDigest is { } last && last.AsSpan().SequenceEqual(digest)) return;
-        var plaintext = RemoteControlWire.EncodeMessage("clipboard", data, grant.Lease);
         try
         {
-            ReadOnlyMemory<byte> Prepare()
+            await publish(data, grant.Lease, () =>
             {
                 if (!Current(grant) || sequence != port.Sequence) throw new ClipboardGrantChangedException();
-                var packet = secure.Seal(plaintext, RemoteControlSecurePacketType.Control);
-                if (!Current(grant) || sequence != port.Sequence) throw new ClipboardGrantChangedException();
-                return packet;
-            }
-            if (transport is TcpProductControlTransport tcp)
-                await tcp.SendAdmittedAsync(Prepare, token).ConfigureAwait(false);
-            else
-                await transport.SendAsync(Prepare(), token).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
             grant.LastDigest = digest;
         }
         catch (ClipboardGrantChangedException)
@@ -226,7 +243,6 @@ internal sealed class RemoteClipboardSession(IProductHandshakeTransport transpor
             // superseded change. The next owner starts with its own baseline.
             return;
         }
-        finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 
     private sealed class ClipboardGrantChangedException : Exception;

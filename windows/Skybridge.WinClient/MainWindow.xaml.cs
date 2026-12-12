@@ -75,7 +75,7 @@ public sealed partial class MainWindow : Window
         _notifications = new WorkspaceNotificationCenter(ShowNotifications);
         ViewModel = new SessionViewModel(SessionViewModelDependencyFactory.CreateConfigured(_fileTransferWorkspace, _notifications, settings, ShowAppearanceMenu, _liveCodes.StartAsync, CreateDesktopPickers()));
         _liveCodes.Changed += OnCodeSessionChanged;
-        _liveCodes.DirectorySourceChanged += OnDirectorySourceChanged;
+        _liveCodes.PeerChanged += OnRoomPeerChanged;
         _remoteControlWorkspace.RememberedPeersChanged += OnSavedPeersChanged;
         _remoteControlWorkspace.RecentDevices.Changed += OnSavedPeersChanged;
         ViewModel.PropertyChanged += OnRememberedDiscoveryChanged;
@@ -230,7 +230,7 @@ public sealed partial class MainWindow : Window
         ViewModel.DarkModeEffectRequested -= OnDarkModeEffectRequested;
         ViewModel.AccentColorEffectRequested -= OnAccentColorEffectRequested;
         _liveCodes.Changed -= OnCodeSessionChanged;
-        _liveCodes.DirectorySourceChanged -= OnDirectorySourceChanged;
+        _liveCodes.PeerChanged -= OnRoomPeerChanged;
         _remoteControlWorkspace.RememberedPeersChanged -= OnSavedPeersChanged;
         _remoteControlWorkspace.RecentDevices.Changed -= OnSavedPeersChanged;
         ViewModel.PropertyChanged -= OnRememberedDiscoveryChanged;
@@ -300,16 +300,30 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void OnNearFieldRemoteDesktopRequested()
+    private void OnNearFieldRemoteDesktopRequested() => ShowDesktopViewer(null);
+
+    private Task OpenRoomDesktopAsync(WindowsWebRtcFileRecipient peer)
+    {
+        if (!_hostShutdownInProgress && ViewModel.IsSignedIn && _liveCodes.DesktopPeer == peer) ShowDesktopViewer(peer);
+        else UpdateRoomActions();
+        return Task.CompletedTask;
+    }
+
+    private void ShowDesktopViewer(WindowsWebRtcFileRecipient? room)
     {
         try
         {
-            if (_remoteControlViewer is { } existing) { existing.Activate(); return; }
+            if (_remoteControlViewer is { } existing)
+            {
+                if (room is not null) existing.SelectRoom(room);
+                existing.Activate();
+                return;
+            }
             var position = AppWindow.Position;
             var size = AppWindow.Size;
             var viewer = new RemoteControl.RemoteControlViewerWindow(_remoteControlWorkspace, ViewModel.DiscoveredPeers,
                 ViewModel.RefreshRemoteDesktopPeersAsync, RemoteControlText,
-                ReadCurrentDeviceAccount,
+                ReadCurrentDeviceAccount, _liveCodes, room,
                 new RectInt32(position.X, position.Y, size.Width, size.Height));
             _remoteControlViewer = viewer;
             viewer.Closed += (_, _) => { if (ReferenceEquals(_remoteControlViewer, viewer)) _remoteControlViewer = null; };

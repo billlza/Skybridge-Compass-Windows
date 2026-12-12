@@ -64,6 +64,10 @@ internal sealed record RemoteStreamConfiguration
     public bool? InteractionOverlayChannelEnabled { get; init; }
     public string? RefreshStrategy { get; init; }
     public string? ScreenFrameTransport { get; init; }
+    public string? KeyboardCodeNamespace { get; init; }
+    public bool? ScreenDataChannelEnabled { get; init; }
+    public bool? NativeAudioTrackEnabled { get; init; }
+    public bool? NativeVideoTrackReady { get; init; }
     public bool? AudioRedirectionEnabled { get; init; }
     public string? AudioTransport { get; init; }
     public string? AudioMode { get; init; }
@@ -81,9 +85,20 @@ internal sealed record RemoteStreamConfiguration
     [JsonPropertyName("captureDisplayID")] public uint? CaptureDisplayId { get; init; }
     [JsonRequired] public RemoteStreamTransaction StreamConfigurationTransaction { get; init; } = new(Guid.Empty);
     [JsonRequired] public double SentAt { get; init; }
-    public bool IsStop => TargetFrameRate <= 0 || ScreenFrameTransport == "stopped" || RefreshStrategy == "stop";
+    [JsonIgnore] public bool IsStop => TargetFrameRate <= 0 || ScreenFrameTransport == "stopped" || RefreshStrategy == "stop";
 
     public void Validate(IPAddress authenticatedPeer, string authenticatedSessionId, bool clipboardAvailable = false)
+    {
+        ValidateVideo("sbrf-v1");
+        if (IsStop) return;
+        if (KeyboardCodeNamespace is not null)
+            throw new NotSupportedException("The LAN desktop uses Apple physical key positions.");
+        if (ClipboardSyncEnabled && (!clipboardAvailable || RemoteControlAccessVersion != RemoteControlAccess.CurrentVersion))
+            throw new NotSupportedException("Clipboard sharing requires explicit permission and a managed input lease.");
+        ValidateAudio(authenticatedPeer, authenticatedSessionId);
+    }
+
+    internal void ValidateVideo(string transport)
     {
         if (StreamConfigurationTransaction is null || StreamConfigurationTransaction.Id == Guid.Empty ||
             !double.IsFinite(SentAt) || SentAt <= 0)
@@ -102,18 +117,21 @@ internal sealed record RemoteStreamConfiguration
             throw new InvalidDataException("Capture dimensions must be a complete, bounded pair.");
         if (Width.HasValue && (long)Width.Value * Height!.Value > 16_777_216)
             throw new InvalidDataException("Requested capture exceeds the pixel budget.");
-        if (ScreenFrameTransport != "sbrf-v1" || !SupportedVideoFormats.Contains("h264", StringComparer.OrdinalIgnoreCase))
-            throw new NotSupportedException("This host requires SBRF with H.264 in the supported video formats.");
+        if (ScreenFrameTransport != transport || SupportedVideoFormats is null ||
+            !SupportedVideoFormats.Contains("h264", StringComparer.OrdinalIgnoreCase))
+            throw new NotSupportedException($"This host requires {transport} with H.264 in the supported video formats.");
         if (CaptureDisplayId.HasValue)
             throw new NotSupportedException("Apple display identifiers cannot select a Windows display.");
-        if (ClipboardSyncEnabled && (!clipboardAvailable || RemoteControlAccessVersion != RemoteControlAccess.CurrentVersion))
-            throw new NotSupportedException("Clipboard sharing requires explicit permission and a managed input lease.");
         if (SeparateCursorChannelEnabled == true || InteractionOverlayChannelEnabled == true)
             throw new NotSupportedException("This host includes the pointer in video and does not expose separate overlay channels.");
         if (FramePresentationAckVersion is not null and not 1)
             throw new NotSupportedException("Unknown frame presentation acknowledgement version.");
         if (CompatibilityAudioFallbackEnabled == true)
             throw new NotSupportedException("Legacy audio fallback is not supported by this host.");
+    }
+
+    private void ValidateAudio(IPAddress authenticatedPeer, string authenticatedSessionId)
+    {
         if (AudioRedirectionEnabled == true)
         {
             if (AudioTransport != "pqc-media-v1" || MediaSessionId != authenticatedSessionId ||
@@ -139,7 +157,7 @@ internal sealed record RemoteStreamRejection(RemoteStreamTransaction Transaction
 internal sealed record RemoteStreamAcknowledgement(
     double AcceptedAt, RemoteStreamTransaction Transaction, ulong? StreamRefreshToken,
     bool AudioEndpointPresent, string? ScreenFrameTransport, int? FramePresentationAckVersion,
-    RemoteControlAccess? ControlAccess = null, int? SessionTerminationVersion = null);
+    RemoteControlAccess? ControlAccess = null, int? SessionTerminationVersion = null, string? KeyboardCodeNamespace = null);
 
 /// <summary>Only authenticated CONTROL can terminate the exact acknowledged transaction.</summary>
 internal sealed record RemoteStreamTermination(
@@ -210,11 +228,15 @@ internal static class RemoteControlWire
             (ulong)width * height > 16_777_216 || timestamp == 0 || sequence == 0 || length != bytes.Length - headerLength)
             throw new InvalidDataException("The SBRF frame has invalid dimensions, ordering, flags or payload length.");
         var payload = bytes[headerLength..];
+        ValidateSlices(payload, (flags & 1) != 0);
+        return new(payload.ToArray(), (int)width, (int)height, timestamp, sequence, (flags & 1) != 0);
+    }
+
+    internal static void ValidateSlices(ReadOnlySpan<byte> payload, bool keyFrame)
+    {
         var units = WindowsH264AccessUnit.Parse(payload);
-        var keyFrame = units.Any(unit => unit.Type == 5);
-        if (!units.Any(unit => unit.Type is 1 or 5) || keyFrame != ((flags & 1) != 0))
-            throw new InvalidDataException("The SBRF keyframe flag must match the H.264 picture slices.");
-        return new(payload.ToArray(), (int)width, (int)height, timestamp, sequence, keyFrame);
+        if (!units.Any(unit => unit.Type is 1 or 5) || keyFrame != units.Any(unit => unit.Type == 5))
+            throw new InvalidDataException("The keyframe flag must match the H.264 picture slices.");
     }
 
     public static byte[] EncodeH264Frame(

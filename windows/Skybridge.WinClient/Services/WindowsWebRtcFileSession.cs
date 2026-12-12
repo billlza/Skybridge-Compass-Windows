@@ -20,6 +20,26 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     private readonly object _gate = new();
     private readonly CancellationToken _token;
     private Pending? _waiting;
+    private WebRtcDesktopLink? _desktop;
+    internal bool HasDesktopPeer => !_token.IsCancellationRequested && _plane.IsConnected && _pairing.HasApprovedDesktopIdentity;
+
+    internal WebRtcDesktopLink OpenDesktop(WindowsWebRtcFileRecipient selected, Action requireCurrent)
+    {
+        requireCurrent();
+        lock (_gate)
+        {
+            if (!HasDesktopPeer || selected != Recipient || _desktop is not null)
+                throw new InvalidOperationException("Select an idle, verified WebRTC desktop in the current room.");
+            _desktop = new(selected, _local, _token, requireCurrent, ReleaseDesktop, SendAsync);
+            return _desktop;
+        }
+    }
+
+    private void ReleaseDesktop(WebRtcDesktopLink link)
+    {
+        lock (_gate) { if (ReferenceEquals(_desktop, link)) _desktop = null; }
+    }
+
     private readonly MacCloudDirectory _directory = new();
     internal bool SharesMacDirectory => !_token.IsCancellationRequested && _pairing.CanReadMacDirectory;
     internal async Task<MacCloudDirectoryReply> ReadMacDirectoryAsync(Action requireCurrent, CancellationToken token)
@@ -151,6 +171,24 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             {
                 _replay.ValidateAndRecord(clear);
                 Interlocked.Exchange(ref _lastAuthenticatedFrame, Stopwatch.GetTimestamp());
+                if (clear.PacketType is WebRtcAppSecurePacketType.RemoteControl or WebRtcAppSecurePacketType.RemoteDesktop)
+                {
+                    // Unsolicited packets cannot create a desktop, request OS
+                    // access or publish anything to an unrelated pairing.
+                    WebRtcDesktopLink? active;
+                    lock (_gate) active = _desktop;
+                    if (active is not null && HasDesktopPeer) active.Deliver(clear);
+                    else if (active is null && PairingApproved.IsCompletedSuccessfully &&
+                        clear.PacketType == WebRtcAppSecurePacketType.RemoteControl && WebRtcDesktopWire.IsNewRequest(clear.Payload))
+                    {
+                        // No host invitation exists. End just this request using
+                        // the existing WebRTC stop, without echoing a peer stop.
+                        await SendAsync(WebRtcAppSecurePacketType.RemoteControl,
+                            RemoteControlWire.EncodeMessage("streamConfiguration", WebRtcDesktopWire.Stop()), token)
+                            .ConfigureAwait(false);
+                    }
+                    continue;
+                }
                 if (clear.PacketType is not (WebRtcAppSecurePacketType.AppControl or WebRtcAppSecurePacketType.FileTransfer)) continue;
                 using var doc = JsonDocument.Parse(clear.Payload, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 16 });
                 var root = doc.RootElement;
@@ -216,15 +254,41 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
 
     private async Task SendAsync(WebRtcAppSecurePacketType type, byte[] data, CancellationToken token, Action? beforeWrite = null)
     {
-        await _write.WaitAsync(token).ConfigureAwait(false);
+        bool locked = false;
         try
         {
+            await _write.WaitAsync(token).ConfigureAwait(false);
+            locked = true;
+            _token.ThrowIfCancellationRequested();
             token.ThrowIfCancellationRequested();
             var frame = WebRtcControlChannelCodec.EncryptAppPayload(data, _keys, type, checked(++_counter));
             beforeWrite?.Invoke();
-            await _plane.SendAsync(frame, token).ConfigureAwait(false);
+            if (type is WebRtcAppSecurePacketType.RemoteControl or WebRtcAppSecurePacketType.RemoteDesktop)
+                await WriteDesktopFrameAsync(frame).ConfigureAwait(false);
+            else
+                await _plane.SendAsync(frame, token).ConfigureAwait(false);
         }
-        finally { CryptographicOperations.ZeroMemory(data); _write.Release(); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(data);
+            if (locked) _write.Release();
+        }
+    }
+
+    private async Task WriteDesktopFrameAsync(byte[] frame)
+    {
+        // A framed SCTP message may span many chunks. Once admitted finish
+        // this frame or fail the room, never truncate it on a window close.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(6));
+        try { await _plane.SendAsync(frame, deadline.Token).ConfigureAwait(false); }
+        catch (Exception error)
+        {
+            _input.Writer.TryComplete(new IOException("The desktop carrier could not complete an admitted frame.", error));
+            if (error is OperationCanceledException && !_token.IsCancellationRequested)
+                throw new TimeoutException("The WebRTC desktop write expired.", error);
+            throw;
+        }
     }
 
     private async Task<JsonElement> ExchangeAsync(string id, string expected, int? index, object message, CancellationToken token, Action? beforeWrite = null)
@@ -301,6 +365,10 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         _disposed = true;
         _lifetime.Cancel(); _plane.MessageReceived -= Inbound; _input.Writer.TryComplete();
         await _file.WaitAsync().ConfigureAwait(false);
-        _file.Release(); _lifetime.Dispose();
+        _file.Release();
+        // No writer can still reference the room keys on return.
+        await _write.WaitAsync().ConfigureAwait(false);
+        _write.Release();
+        _lifetime.Dispose();
     }
 }

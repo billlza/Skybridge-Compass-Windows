@@ -1766,12 +1766,30 @@
   <data name="NetworkProxy" xml:space="preserve"><value>Proxy</value></data>
   <data name="NetworkDirect" xml:space="preserve"><value>Direct</value></data>
   <data name="DiscoveryDiagnostics.Header" xml:space="preserve"><value>Discovery diagnostics</value></data>
-  <data name="RemoteViewerTitle" xml:space="preserve"><value>Nearby Remote Control</value></data>
-  <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>Nearby desktops</value></data>
+  <data name="DesktopActionCodeDesktop" xml:space="preserve"><value>Remote desktop</value></data>
+  <data name="WebRtcScreenHint.Text" xml:space="preserve"><value>Select Connect to request their screen. To share your screen, invite the other person first and ask them to connect.</value></data>
+  <data name="WebRtcShareScreen" xml:space="preserve"><value>Invite to view my screen</value></data>
+  <data name="WebRtcStopSharing" xml:space="preserve"><value>Stop sharing or cancel invitation</value></data>
+  <data name="WebRtcScreenWaiting" xml:space="preserve"><value>Waiting for the selected device to request your screen. The invitation expires in 90 seconds.</value></data>
+  <data name="WebRtcSharingEnded" xml:space="preserve"><value>Screen sharing has ended.</value></data>
+  <data name="WebRtcNotShared" xml:space="preserve"><value>Your screen was not shared.</value></data>
+  <data name="WebRtcReleaseAgain" xml:space="preserve"><value>Retry stopping sharing</value></data>
+  <data name="WebRtcPeerChanged" xml:space="preserve"><value>The connection changed. Select the device again.</value></data>
+  <data name="WebRtcScreenNotice" xml:space="preserve"><value>Sharing shows the other person your primary screen, including apps and notifications. Close this window to stop sharing.</value></data>
+  <data name="WebRtcClipboardNotice" xml:space="preserve"><value>Allowing control will also share newly copied text and images in both directions.</value></data>
+  <data name="WebRtcAllowScreen" xml:space="preserve"><value>Share your screen over WebRTC?</value></data>
+  <data name="WebRtcViewOnly" xml:space="preserve"><value>View only</value></data>
+  <data name="WebRtcAllowWithClipboard" xml:space="preserve"><value>Control and clipboard</value></data>
+  <data name="WebRtcAllowInput" xml:space="preserve"><value>Allow control</value></data>
+  <data name="WebRtcSharingView" xml:space="preserve"><value>Sharing primary screen · View only</value></data>
+  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>Sharing primary screen · Control and clipboard</value></data>
+  <data name="WebRtcSharingControl" xml:space="preserve"><value>Sharing primary screen · Control allowed</value></data>
+  <data name="RemoteViewerTitle" xml:space="preserve"><value>Remote Desktop</value></data>
+  <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>Available desktops</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>Refresh</value></data>
   <data name="RemoteViewerConnect.Content" xml:space="preserve"><value>Connect</value></data>
   <data name="RemoteViewerDisconnect.Content" xml:space="preserve"><value>Disconnect</value></data>
-  <data name="RemoteViewerChoose" xml:space="preserve"><value>Select a nearby paired device. The host must approve this connection.</value></data>
+  <data name="RemoteViewerChoose" xml:space="preserve"><value>Choose a paired device. The other person must approve your request to view their screen.</value></data>
   <data name="RemoteViewerScanning" xml:space="preserve"><value>Searching nearby devices…</value></data>
   <data name="RemoteViewerNoPeers" xml:space="preserve"><value>No remote desktops found on this network.</value></data>
   <data name="RemoteViewerAuthenticating" xml:space="preserve"><value>Verifying the paired device…</value></data>

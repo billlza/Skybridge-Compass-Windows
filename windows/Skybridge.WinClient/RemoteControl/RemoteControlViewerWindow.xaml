@@ -14,6 +14,11 @@
             <Button x:Name="DisconnectButton" x:Uid="RemoteViewerDisconnect" Grid.Column="3" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDisconnectClicked"/>
         </Grid>
         <StackPanel Grid.Row="1" Margin="16,0,16,12" Spacing="6">
+            <StackPanel x:Name="RoomActions" Spacing="6" Visibility="Collapsed">
+                <TextBlock x:Uid="WebRtcScreenHint" TextWrapping="Wrap"/>
+                <Button x:Name="ShareRoomButton" Click="OnShareRoomClicked" HorizontalAlignment="Left"
+                        AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.ShareRoom"/>
+            </StackPanel>
             <CheckBox x:Name="ShareClipboard" IsChecked="False" IsEnabled="False"
                       AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Clipboard">
                 <TextBlock x:Uid="RemoteViewerClipboard" TextWrapping="Wrap"/>

@@ -15,18 +15,31 @@ internal static class NativeWebRtcFileSessionValidation
         try
         {
             await VerifyFirstPacketAtOpen(helper, root, token);
-            var offer = Path.Combine(root, "offer.json"); var answer = Path.Combine(root, "answer.json");
-            await using var left = Start(helper, "offer", offer, answer, root);
-            await using var right = Start(helper, "answer", offer, answer, root);
-            var ports = await Task.WhenAll(left.ReadPortAsync(token), right.ReadPortAsync(token));
+            await WithHelpers("files", WindowsWebRtcFileSessionTests.TransferOverHelpers, token);
+            using var desktop = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+            await WithHelpers("desktop", WindowsWebRtcFileSessionTests.DesktopOverHelpers, desktop.Token);
+        }
+        finally { Directory.Delete(root, true); }
+
+        async Task WithHelpers(string label, Func<IWebRtcProductControlPlane, IWebRtcProductControlPlane, Task> exercise,
+            CancellationToken operation)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, label)).FullName;
+            var offer = Path.Combine(folder, "offer.json"); var answer = Path.Combine(folder, "answer.json");
+            await using var left = Start(helper, "offer", offer, answer, folder);
+            await using var right = Start(helper, "answer", offer, answer, folder);
+            var ports = await Task.WhenAll(left.ReadPortAsync(operation), right.ReadPortAsync(operation));
             RequireWireCandidates(offer, "offer");
             RequireWireCandidates(answer, "answer");
             await using var a = new WebRtcProductControlPlaneClient(ports[0], ipcAuthToken: left.IpcSecret);
             await using var b = new WebRtcProductControlPlaneClient(ports[1], ipcAuthToken: right.IpcSecret);
-            await Task.WhenAll(a.StartAsync(token), b.StartAsync(token));
-            await WindowsWebRtcFileSessionTests.TransferOverHelpers(a, b);
+            await Task.WhenAll(a.StartAsync(operation), b.StartAsync(operation));
+            operation.ThrowIfCancellationRequested();
+            // Each exchange enforces its own deadline and joins all consumers
+            // before the two authenticated helper clients are released.
+            await exercise(a, b);
+            operation.ThrowIfCancellationRequested();
         }
-        finally { Directory.Delete(root, true); }
     }
 
     // A native peer sends one ordered SCTP message in its data-channel-open callback.

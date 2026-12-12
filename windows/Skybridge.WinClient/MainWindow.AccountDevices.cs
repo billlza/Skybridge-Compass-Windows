@@ -79,11 +79,17 @@ public sealed partial class MainWindow
     private WindowsWebRtcFileRecipient? _directorySource;
     private object? _pendingDirectoryRead;
 
-    private void OnDirectorySourceChanged() => DispatcherQueue.TryEnqueue(UpdateMacDirectorySource);
+    private void OnRoomPeerChanged() => DispatcherQueue.TryEnqueue(UpdateRoomActions);
 
-    private void UpdateMacDirectorySource()
+    private void UpdateRoomActions()
     {
         if (_hostShutdownInProgress) return;
+        var desktop = ViewModel.IsSignedIn ? _liveCodes.DesktopPeer : null;
+        CodeDesktopAction.Content = desktop is null ? null : new WorkspaceActionItemView("CodeDesktop",
+            RemoteControlText("DesktopActionCodeDesktop"), "\uE7F4", true, desktop.Name, "Skybridge.CrossNetwork.Desktop",
+            new AsyncRelayCommand(() => OpenRoomDesktopAsync(desktop),
+                () => !_hostShutdownInProgress && ViewModel.IsSignedIn && _liveCodes.DesktopPeer == desktop));
+        CodeDesktopAction.Visibility = desktop is not null ? Visibility.Visible : Visibility.Collapsed;
         var source = ViewModel.IsSignedIn ? _liveCodes.DirectorySource : null;
         if (source != _directorySource)
         {
@@ -97,7 +103,7 @@ public sealed partial class MainWindow
 
     private async void OnMacDirectoryRequest(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)
     {
-        UpdateMacDirectorySource();
+        UpdateRoomActions();
         if (_directorySource is not { } source || _pendingDirectoryRead is not null) return;
         var request = _pendingDirectoryRead = new object();
         var account = ViewModel.AccountSession.AccountDeviceScope;
@@ -128,7 +134,7 @@ public sealed partial class MainWindow
         finally
         {
             if (ReferenceEquals(_pendingDirectoryRead, request)) _pendingDirectoryRead = null;
-            UpdateMacDirectorySource();
+            UpdateRoomActions();
         }
     }
 

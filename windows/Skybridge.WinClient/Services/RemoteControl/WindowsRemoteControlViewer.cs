@@ -5,12 +5,12 @@ namespace Skybridge.WinClient.Services.RemoteControl;
 
 internal sealed record RemoteControlViewerOutcome(Exception? Failure, IReadOnlyList<Exception> CleanupFailures, string? EndReason);
 
-/// <summary>Owns the viewer's one carrier, authenticated keys and Windows media source.</summary>
+/// <summary>Owns one authenticated desktop subscription and its Windows media source.</summary>
 internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
 {
-    private readonly TcpProductControlTransport _transport;
+    private readonly TcpProductControlTransport? _transport;
     private readonly WindowsRemoteVideoPlayer _video = new();
-    private readonly RemoteControlViewerSession _session;
+    private readonly IRemoteDesktopViewer _session;
     private readonly CancellationTokenSource _lifetime;
     private readonly object _lifetimeGate = new();
     private bool _lifetimeDisposed;
@@ -21,10 +21,26 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         _transport = transport;
         SharesClipboard = clipboard is not null;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _session = new(transport, keys, localIdentity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard);
+        _session = new RemoteControlViewerSession(transport, keys, localIdentity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard);
         Completion = ObserveAsync(_session.RunAsync(_lifetime.Token));
     }
 
+    internal WindowsRemoteControlViewer(WebRtcDesktopLink link, RemoteControlViewerAccount account,
+        RemoteClipboardRequest? clipboard, CancellationToken token)
+    {
+        try
+        {
+            var identity = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId,
+                link.Local.DeviceId, link.Local.DeviceName);
+            _session = new WebRtcDesktopViewer(link, identity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard);
+            SharesClipboard = clipboard is not null;
+            _lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, link.RoomClosed);
+            Completion = ObserveAsync(_session.RunAsync(_lifetime.Token));
+        }
+        catch { link.Dispose(); throw; }
+    }
+
+    internal bool CanSendKey(ushort key) => _transport is not null || WebRtcDesktopWire.SupportsKey(key);
     internal bool SharesClipboard { get; }
     internal event Action<RemoteControlAccess>? AccessChanged;
     internal RemoteControlAccess? Access => _session.Access;
@@ -83,7 +99,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) { failure = error; }
         try { RequestStop(); } catch (Exception error) { cleanupFailures.Add(error); }
-        try { _transport.Close(); } catch (Exception error) { cleanupFailures.Add(error); }
+        try { _transport?.Close(); } catch (Exception error) { cleanupFailures.Add(error); }
         try { await receiver.ConfigureAwait(false); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error)
@@ -92,7 +108,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
                 failure = failure is null ? error : new AggregateException("Video playback and its carrier both failed.", failure, error);
         }
         try { _session.Dispose(); } catch (Exception error) { cleanupFailures.Add(error); }
-        try { await _transport.DisposeAsync().ConfigureAwait(false); } catch (Exception error) { cleanupFailures.Add(error); }
+        try { if (_transport is not null) await _transport.DisposeAsync().ConfigureAwait(false); } catch (Exception error) { cleanupFailures.Add(error); }
         lock (_lifetimeGate) { _lifetime.Dispose(); _lifetimeDisposed = true; }
         return new(failure, cleanupFailures, _session.EndReason);
     }
@@ -102,7 +118,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         // Cancellation and TCP close are idempotent; every caller joins the same cleanup result.
         var failures = new List<Exception>();
         try { RequestStop(); } catch (Exception error) { failures.Add(error); }
-        try { _transport.Close(); } catch (Exception error) { failures.Add(error); }
+        try { _transport?.Close(); } catch (Exception error) { failures.Add(error); }
         var outcome = await Completion.ConfigureAwait(false);
         failures.AddRange(outcome.CleanupFailures);
         // The presentation owner detaches MediaPlayerElement before retiring this player.

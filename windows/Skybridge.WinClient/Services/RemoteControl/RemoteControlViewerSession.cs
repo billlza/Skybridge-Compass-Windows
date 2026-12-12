@@ -2,11 +2,40 @@ using System.Security.Cryptography;
 
 namespace Skybridge.WinClient.Services.RemoteControl;
 
+internal interface IRemoteDesktopViewer : IDisposable
+{
+    string? EndReason { get; }
+    Task<RemoteControlAccess> Ready { get; }
+    RemoteControlAccess? Access { get; }
+    Task RunAsync(CancellationToken cancellationToken);
+    Task SendInputAsync<T>(string type, T payload, RemoteControlAccess expectedAccess, CancellationToken cancellationToken);
+}
+
+internal sealed class RemotePictureHistory
+{
+    private bool _receivedSyncFrame;
+    private ulong _lastSequence;
+    private ulong _lastTimestamp;
+
+    internal void Accept(RemoteH264ScreenFrame frame)
+    {
+        if (frame.Sequence <= _lastSequence || frame.TimestampMicroseconds < _lastTimestamp)
+            throw new InvalidDataException("The ordered desktop stream moved backwards.");
+        if (!_receivedSyncFrame && !frame.IsKeyFrame)
+            throw new InvalidDataException("The desktop stream must begin with an H.264 decoder refresh frame.");
+        if (frame.IsKeyFrame)
+            _ = WindowsH264AccessUnit.Prepare(frame.Bytes, ReadOnlySpan<byte>.Empty, out _);
+        _receivedSyncFrame = true;
+        _lastSequence = frame.Sequence;
+        _lastTimestamp = frame.TimestampMicroseconds;
+    }
+}
+
 /// <summary>Viewer role on the existing authenticated remote-control channel.</summary>
-internal sealed class RemoteControlViewerSession : IDisposable
+internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
 {
     // Match RemoteControlStartupTiming: identity (2s), host approval (45s), configuration (30s).
-    private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(77);
+    internal static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(77);
     private readonly IProductHandshakeTransport _transport;
     private readonly RemoteControlSecureSession _secure;
     private readonly RemoteClipboardSession _clipboard;
@@ -19,10 +48,8 @@ internal sealed class RemoteControlViewerSession : IDisposable
     private RemoteControlAccess? _access;
     private bool _acknowledged;
     private int? _terminationVersion;
-    internal string? EndReason { get; private set; }
-    private bool _receivedSyncFrame;
-    private ulong _lastSequence;
-    private ulong _lastTimestamp;
+    public string? EndReason { get; private set; }
+    private readonly RemotePictureHistory _pictures = new();
     private ulong _lastClipboardBoundary;
     private int _running;
     private bool _stopped;
@@ -57,8 +84,8 @@ internal sealed class RemoteControlViewerSession : IDisposable
         };
     }
 
-    internal Task<RemoteControlAccess> Ready => _ready.Task;
-    internal RemoteControlAccess? Access { get { lock (_accessGate) return _acknowledged && !_stopped ? _access : null; } }
+    public Task<RemoteControlAccess> Ready => _ready.Task;
+    public RemoteControlAccess? Access { get { lock (_accessGate) return _acknowledged && !_stopped ? _access : null; } }
 
     private bool WithClipboardAuthority(Guid lease, Action? apply)
     {
@@ -71,7 +98,7 @@ internal sealed class RemoteControlViewerSession : IDisposable
         }
     }
 
-    internal Task RunAsync(CancellationToken cancellationToken)
+    public Task RunAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (Interlocked.Exchange(ref _running, 1) != 0) throw new InvalidOperationException("A viewer session can only be run once.");
@@ -141,15 +168,7 @@ internal sealed class RemoteControlViewerSession : IDisposable
                     {
                         if (!_acknowledged) throw new InvalidDataException("The host sent video before approving the requested stream.");
                         var frame = RemoteControlWire.DecodeH264Frame(opened.Payload);
-                        if (frame.Sequence <= _lastSequence || frame.TimestampMicroseconds < _lastTimestamp)
-                            throw new InvalidDataException("The ordered desktop stream moved backwards.");
-                        if (!_receivedSyncFrame && !frame.IsKeyFrame)
-                            throw new InvalidDataException("The desktop stream must begin with an H.264 decoder refresh frame.");
-                        if (frame.IsKeyFrame)
-                            _ = WindowsH264AccessUnit.Prepare(frame.Bytes, ReadOnlySpan<byte>.Empty, out _);
-                        _receivedSyncFrame = true;
-                        _lastSequence = frame.Sequence;
-                        _lastTimestamp = frame.TimestampMicroseconds;
+                        _pictures.Accept(frame);
                         // The live media adapter owns bounded, keyframe-aware buffering.
                         // It must keep slow decoding from holding up host control messages.
                         await _receiveFrame(frame, cancellationToken).ConfigureAwait(false);
@@ -192,6 +211,7 @@ internal sealed class RemoteControlViewerSession : IDisposable
                 if (acknowledgement.Transaction != _configuration.StreamConfigurationTransaction ||
                     acknowledgement.StreamRefreshToken is not null || acknowledgement.ScreenFrameTransport != "sbrf-v1" ||
                     acknowledgement.AudioEndpointPresent || acknowledgement.FramePresentationAckVersion is not null ||
+                    acknowledgement.KeyboardCodeNamespace is not null ||
                     !double.IsFinite(acknowledgement.AcceptedAt) || acknowledgement.AcceptedAt <= 0 ||
                     acknowledgement.ControlAccess is null ||
                     (acknowledgement.SessionTerminationVersion.HasValue &&
@@ -243,7 +263,7 @@ internal sealed class RemoteControlViewerSession : IDisposable
         else _clipboard.Suspend();
     }
 
-    internal Task SendInputAsync<T>(string type, T payload, RemoteControlAccess expectedAccess, CancellationToken cancellationToken)
+    public Task SendInputAsync<T>(string type, T payload, RemoteControlAccess expectedAccess, CancellationToken cancellationToken)
     {
         if (type is not ("mouseEvent" or "keyboardEvent")) throw new ArgumentOutOfRangeException(nameof(type));
         ReadOnlyMemory<byte> Prepare()

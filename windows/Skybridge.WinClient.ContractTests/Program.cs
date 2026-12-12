@@ -214,7 +214,24 @@ if (args.Length == 4 && args[0] == "--native-weather-cloud")
 if (args.Length == 2 && args[0] == "--native-webrtc-file-transfer")
 {
     await NativeWebRtcFileSessionValidation.RunAsync(args[1]);
+    Console.WriteLine("PASS WebRTC desktop over independent native helpers, approved controls, two clipboard directions and a concurrent verified file");
     Console.WriteLine($"PASS two native helper processes, DTLS/SCTP, approved bidirectional 196731-byte disk readback and verified receipts; Windows native PQC handshake: {OperatingSystem.IsWindows()}");
+    return;
+}
+
+if (args is ["--webrtc-picture", var picturePath])
+{
+    WindowsWebRtcFileSessionTests.VerifyFirstPicture(picturePath);
+    return;
+}
+
+if (args.SequenceEqual(["--webrtc-desktop"]))
+{
+    foreach (var test in WindowsWebRtcFileSessionTests.DesktopCases)
+    {
+        await test.Run();
+        Console.WriteLine("PASS " + test.Name);
+    }
     return;
 }
 

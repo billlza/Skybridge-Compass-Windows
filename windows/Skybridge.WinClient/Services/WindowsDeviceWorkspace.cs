@@ -30,6 +30,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     private readonly object _stateGate = new();
     private RemoteControlIdentityStore? _identity;
     private WindowsRemoteControlHost? _host;
+    private WebRtcDesktopHost? _roomHost;
     private Action<WindowsRemoteControlHostStatus>? _hostStatusHandler;
     private CancellationTokenSource? _hostCancellation;
     private Task _hostObservation = Task.CompletedTask;
@@ -704,7 +705,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_host is not null || HasIncomingMain)
+            if (_host is not null || _roomHost is not null || HasIncomingMain)
             {
                 throw new InvalidOperationException("Stop incoming connections before changing the trusted peer list.");
             }
@@ -722,6 +723,46 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         }
     }
 
+    // LAN has its own two-viewer handoff coordinator. A room speaks a
+    // different input protocol and cannot participate in that handoff.
+    // Acquire the local screen once, without holding _operations during UI.
+    internal async Task ShareInRoomAsync(WebRtcDesktopHost host, CancellationToken token)
+    {
+        await _operations.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_host is not null || _roomHost is not null)
+                throw new InvalidOperationException("Finish the current desktop share first.");
+            _roomHost = host;
+        }
+        finally { _operations.Release(); }
+        try { await host.RunAsync(token).ConfigureAwait(false); }
+        finally
+        {
+            await _operations.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (!host.HasNativeOwner && ReferenceEquals(_roomHost, host)) _roomHost = null;
+            }
+            finally { _operations.Release(); }
+        }
+    }
+
+    // Called only after ShareInRoomAsync has returned. A failed release
+    // retains the native owner and excludes replacement shares.
+    internal async Task FinishRoomShareAsync(WebRtcDesktopHost host)
+    {
+        await _operations.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(_roomHost, host)) return;
+            await host.CleanupAsync().ConfigureAwait(false);
+            _roomHost = null;
+        }
+        finally { _operations.Release(); }
+    }
+
     public async Task StartAsync(RemoteControlNetworkInterface selectedInterface, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(selectedInterface);
@@ -729,7 +770,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_host is not null)
+            if (_host is not null || _roomHost is not null)
             {
                 throw new InvalidOperationException("Remote control already owns a host. Stop it before starting another.");
             }
@@ -849,6 +890,8 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         await _operations.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (_roomHost is not null)
+                throw new InvalidOperationException("Stop the active WebRTC desktop before releasing the device workspace.");
             if (_identity is not null) _identity.RememberedPeersChanged -= OnRememberedPeersChanged;
             _identity?.Dispose();
             _identity = null;

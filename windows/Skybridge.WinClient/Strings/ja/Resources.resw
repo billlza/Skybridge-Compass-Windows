@@ -1722,12 +1722,30 @@
   <data name="NetworkProxy" xml:space="preserve"><value>プロキシ</value></data>
   <data name="NetworkDirect" xml:space="preserve"><value>直接接続</value></data>
   <data name="DiscoveryDiagnostics.Header" xml:space="preserve"><value>検出の診断</value></data>
-  <data name="RemoteViewerTitle" xml:space="preserve"><value>近距離リモート操作</value></data>
-  <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>近くのリモートデスクトップ</value></data>
+  <data name="DesktopActionCodeDesktop" xml:space="preserve"><value>リモートデスクトップ</value></data>
+  <data name="WebRtcScreenHint.Text" xml:space="preserve"><value>相手の画面を表示するには「接続」を選びます。自分の画面を共有する場合は、先に相手を招待してから接続を依頼します。</value></data>
+  <data name="WebRtcShareScreen" xml:space="preserve"><value>自分の画面に招待</value></data>
+  <data name="WebRtcStopSharing" xml:space="preserve"><value>共有を停止・招待を取り消す</value></data>
+  <data name="WebRtcScreenWaiting" xml:space="preserve"><value>選択した端末からの閲覧要求を待っています。招待は 90 秒で失効します。</value></data>
+  <data name="WebRtcSharingEnded" xml:space="preserve"><value>画面共有を停止しました。</value></data>
+  <data name="WebRtcNotShared" xml:space="preserve"><value>画面は共有されませんでした。</value></data>
+  <data name="WebRtcReleaseAgain" xml:space="preserve"><value>共有の停止を再試行</value></data>
+  <data name="WebRtcPeerChanged" xml:space="preserve"><value>接続が変わりました。端末を選び直してください。</value></data>
+  <data name="WebRtcScreenNotice" xml:space="preserve"><value>メイン画面のアプリや通知も相手に表示されます。このウィンドウを閉じると共有が終了します。</value></data>
+  <data name="WebRtcClipboardNotice" xml:space="preserve"><value>操作を許可すると、双方で新しくコピーしたテキストと画像も共有されます。</value></data>
+  <data name="WebRtcAllowScreen" xml:space="preserve"><value>WebRTC で画面を共有しますか？</value></data>
+  <data name="WebRtcViewOnly" xml:space="preserve"><value>閲覧のみ</value></data>
+  <data name="WebRtcAllowWithClipboard" xml:space="preserve"><value>操作とコピーを許可</value></data>
+  <data name="WebRtcAllowInput" xml:space="preserve"><value>操作を許可</value></data>
+  <data name="WebRtcSharingView" xml:space="preserve"><value>メイン画面を共有中 · 閲覧のみ</value></data>
+  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>メイン画面を共有中 · 操作とクリップボード</value></data>
+  <data name="WebRtcSharingControl" xml:space="preserve"><value>メイン画面を共有中 · 操作を許可</value></data>
+  <data name="RemoteViewerTitle" xml:space="preserve"><value>リモートデスクトップ</value></data>
+  <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>接続できるデスクトップ</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>更新</value></data>
   <data name="RemoteViewerConnect.Content" xml:space="preserve"><value>接続</value></data>
   <data name="RemoteViewerDisconnect.Content" xml:space="preserve"><value>切断</value></data>
-  <data name="RemoteViewerChoose" xml:space="preserve"><value>近くのペアリング済みデバイスを選択してください。相手側の承認が必要です。</value></data>
+  <data name="RemoteViewerChoose" xml:space="preserve"><value>ペアリング済みの端末を選んでください。画面の閲覧には相手の許可が必要です。</value></data>
   <data name="RemoteViewerScanning" xml:space="preserve"><value>近くのデバイスを検索中…</value></data>
   <data name="RemoteViewerNoPeers" xml:space="preserve"><value>このネットワークにリモートデスクトップが見つかりません。</value></data>
   <data name="RemoteViewerAuthenticating" xml:space="preserve"><value>ペアリング済みデバイスを確認中…</value></data>

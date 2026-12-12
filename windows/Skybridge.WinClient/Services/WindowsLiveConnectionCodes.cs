@@ -18,11 +18,12 @@ internal sealed class WindowsLiveConnectionCodes(
     private Operation? _current;
     private bool _disposed;
     internal event Action<object, string, bool>? Changed;
-    internal event Action? DirectorySourceChanged;
+    internal event Action? PeerChanged;
     private sealed class Operation
     {
         internal readonly CancellationTokenSource Stop = new();
         internal string? IssuedCode;
+        internal RemoteControlIdentityStore? Identity;
         internal long IssuedAt;
         internal TimeSpan IssuedFor;
         internal readonly TaskCompletionSource<CrossNetworkConnectionSnapshot> Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -54,7 +55,7 @@ internal sealed class WindowsLiveConnectionCodes(
             _fileSession = null;
             old?.Stop.Cancel();
         }
-        DirectorySourceChanged?.Invoke();
+        PeerChanged?.Invoke();
         _ = RunAsync(next, old, request);
         var snapshot = await next.Started.Task.ConfigureAwait(false);
         if (!IsCurrent(next)) throw new OperationCanceledException("The connection request was replaced.");
@@ -268,9 +269,10 @@ internal sealed class WindowsLiveConnectionCodes(
                         {
                             token.ThrowIfCancellationRequested();
                             if (!ReferenceEquals(_current, op)) throw new OperationCanceledException(token);
+                            op.Identity = identity;
                             _fileSession = secure;
                         }
-                        DirectorySourceChanged?.Invoke();
+                        PeerChanged?.Invoke();
                         workspace.RecentDevices.Observe(auth.AudioAuthorization, admitted.DeviceId, admitted.ProtocolPublicKeyFingerprint, admitted.DeviceName, lifetime);
                         var status = $"Connected to {admitted.DeviceName} · WebRTC";
                         op.Started.TrySetResult(new(DateTimeOffset.UtcNow, status, null, []));
@@ -302,7 +304,7 @@ internal sealed class WindowsLiveConnectionCodes(
                 finally
                 {
                     lock (_gate) { if (ReferenceEquals(_current, op)) _fileSession = null; }
-                    DirectorySourceChanged?.Invoke();
+                    PeerChanged?.Invoke();
                     store.Clear(established);
                 }
             }
@@ -407,6 +409,43 @@ internal sealed class WindowsLiveConnectionCodes(
     };
 
     private WindowsWebRtcFileSession? _fileSession;
+    internal WindowsWebRtcFileRecipient? DesktopPeer
+    {
+        get
+        {
+            lock (_gate)
+                return _current is { Stop.IsCancellationRequested: false } && _fileSession is { HasDesktopPeer: true } live
+                    ? live.Recipient : null;
+        }
+    }
+
+    internal WebRtcDesktopLink OpenDesktop(WindowsWebRtcFileRecipient selected)
+    {
+        lock (_gate)
+        {
+            var owner = _current;
+            var session = _fileSession;
+            if (owner is null || session is null || DesktopPeer != selected)
+                throw new InvalidOperationException("The WebRTC room changed before the desktop was selected.");
+            var token = owner.Stop.Token;
+            var identity = owner.Identity ?? throw new InvalidOperationException("No verified desktop identity is active.");
+            void RequireCurrent()
+            {
+                lock (_gate)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (_disposed || !ReferenceEquals(owner, _current) || !ReferenceEquals(session, _fileSession))
+                        throw new InvalidOperationException("The paired WebRTC desktop is no longer current.");
+                }
+                identity.RequireCurrentMode();
+                var pinned = identity.FindWebRtcIdentity(selected.DeviceId, selected.SignerFingerprint);
+                if (pinned.Compared is null && pinned.PreviouslyTrusted is null)
+                    throw new InvalidOperationException("This desktop is no longer a remembered WebRTC peer.");
+            }
+            return session.OpenDesktop(selected, RequireCurrent);
+        }
+    }
+
     internal WindowsWebRtcFileRecipient? DirectorySource
     {
         get { lock (_gate) return _fileSession is { SharesMacDirectory: true } source ? source.Recipient : null; }
@@ -507,7 +546,7 @@ internal sealed class WindowsLiveConnectionCodes(
     {
         Operation? previous;
         lock (_gate) { previous = _current; _current = null; _fileSession = null; previous?.Stop.Cancel(); }
-        DirectorySourceChanged?.Invoke();
+        PeerChanged?.Invoke();
         if (previous is not null) { await previous.Ended.Task.ConfigureAwait(false); previous.Stop.Dispose(); }
     }
     public async ValueTask DisposeAsync()

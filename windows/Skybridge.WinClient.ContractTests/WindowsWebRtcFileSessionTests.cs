@@ -5,7 +5,7 @@ using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.FileTransfer;
 using Skybridge.WinClient.Services.RemoteControl;
 
-internal static class WindowsWebRtcFileSessionTests
+internal static partial class WindowsWebRtcFileSessionTests
 {
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases => OperatingSystem.IsWindows()
         ? [.. PortableCases, ("first LAN file connection compares both operators, verifies signed KEM refresh and saves acknowledged bytes", LanFileFirstPairTests.Run),
@@ -14,6 +14,7 @@ internal static class WindowsWebRtcFileSessionTests
         : PortableCases;
     private static IReadOnlyList<(string Name, Func<Task> Run)> PortableCases =>
     [
+        .. DesktopCases,
         ("bundled Apple-style video and data answer keeps valid RTX and removes RTX for an unnegotiated format", WebRtcMediaAnswerTests.InactiveBundledVideo),
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
         ("WebRTC preserves the bound ICE reader and directs disconnect only to the original room and peer", CurrentPathDescriptionReplayTests.DirectedDepartureAsync),

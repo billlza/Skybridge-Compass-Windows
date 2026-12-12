@@ -2538,6 +2538,8 @@
                                         </StackPanel>
                                     </Grid>
                                 </Border>
+                                <ContentControl x:Name="CodeDesktopAction" IsTabStop="False" Visibility="Collapsed"
+                                    HorizontalAlignment="Center" ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                 <Button x:Uid="EndCodeSession" Click="OnEndCodeSessionClicked"
                                     HorizontalAlignment="Center" AutomationProperties.AutomationId="Skybridge.CrossNetwork.EndCodeSession" />
                             </StackPanel>

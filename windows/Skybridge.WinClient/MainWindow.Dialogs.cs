@@ -7,7 +7,7 @@ public sealed partial class MainWindow
 {
     private readonly WindowDialogCoordinator _dialogs;
 
-    private sealed class NativeWindowDialog(ContentDialog dialog) : IWindowDialogOperation
+    internal sealed class NativeWindowDialog(ContentDialog dialog) : IWindowDialogOperation
     {
         public async Task<WindowDialogResult> ShowAsync() => (await dialog.ShowAsync().AsTask()) switch
         {

@@ -1,0 +1,162 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.RemoteControl;
+
+namespace Skybridge.WinClient.RemoteControl;
+
+public sealed partial class RemoteControlViewerWindow
+{
+    private readonly WindowsLiveConnectionCodes _codes;
+    private readonly WindowDialogCoordinator _dialogs;
+    private WindowsWebRtcFileRecipient? _selection;
+    private RoomShare? _share;
+    private bool Sharing => _share is not null;
+
+    private sealed class RoomShare(WebRtcDesktopHost host, CancellationToken lifetime)
+    {
+        internal WebRtcDesktopHost Host { get; } = host;
+        internal CancellationTokenSource Stop { get; } = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        internal Task Completion = Task.CompletedTask;
+    }
+
+    internal void SelectRoom(WindowsWebRtcFileRecipient peer)
+    {
+        if (_closing || Sharing || _connectionLifetime is not null) return;
+        _selection = peer;
+        RebuildPeers();
+    }
+
+    private void OnRoomChanged()
+    {
+        if (!DispatcherQueue.TryEnqueue(RebuildPeers) && !_closing)
+            throw new InvalidOperationException("The WebRTC room change could not reach the desktop picker.");
+    }
+
+    private async void OnShareRoomClicked(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            if (Sharing)
+            {
+                await StopSharingAsync();
+                return;
+            }
+            if (_closing || _refreshing || _connectionLifetime is not null || PeerPicker.SelectedItem is not RoomChoice choice) return;
+            var account = _currentAccount() ?? throw new InvalidOperationException(_text("RemoteViewerSignInRequired"));
+            var clipboard = ShareClipboard.IsChecked == true
+                ? _workspace.RemoteClipboard?.Request() ?? throw new InvalidOperationException(_text("RemoteViewerClipboardUnavailable.Text"))
+                : null;
+            ShareClipboard.IsChecked = false;
+            var link = _codes.OpenDesktop(choice.Peer);
+            var host = new WebRtcDesktopHost(link,
+                (config, video, audio) => new WindowsRemoteControlStream(config, video, audio),
+                (prompt, token) => ConfirmRoomShareAsync(prompt, account, token), clipboard,
+                (access, enabled) => PresentRoomShare(choice.Peer, access, enabled));
+            var operation = new RoomShare(host, _lifetime.Token);
+            _share = operation;
+            UpdateActions();
+            StatusText.Text = _text("WebRtcScreenWaiting");
+            operation.Completion = RunShareAsync(operation);
+            await operation.Completion;
+        }
+        catch (Exception failure) { if (!_closing) StatusText.Text = failure.Message; }
+    }
+
+    private async Task RunShareAsync(RoomShare share)
+    {
+        try
+        {
+            await _workspace.ShareInRoomAsync(share.Host, share.Stop.Token);
+            if (!_closing) StatusText.Text = _text(share.Host.Ready.IsCompletedSuccessfully
+                ? "WebRtcSharingEnded" : "WebRtcNotShared");
+        }
+        catch (OperationCanceledException) when (share.Stop.IsCancellationRequested || _codes.DesktopPeer is null)
+        {
+            if (!_closing) StatusText.Text = _text("WebRtcSharingEnded");
+        }
+        finally
+        {
+            if (share.Host.Ready.IsFaulted) _ = share.Host.Ready.Exception;
+            share.Host.Dispose();
+            if (!share.Host.HasNativeOwner) ClearShare(share);
+            else if (!_closing) ShareRoomButton.Content = _text("WebRtcReleaseAgain");
+        }
+    }
+
+    private void ClearShare(RoomShare owner)
+    {
+        if (!ReferenceEquals(owner, _share)) return;
+        _share = null;
+        owner.Stop.Dispose();
+        if (!_closing)
+        {
+            Title = _text("RemoteViewerTitle");
+            RebuildPeers();
+            UpdateActions();
+        }
+    }
+
+    private async Task StopSharingAsync()
+    {
+        if (_share is not { } owner) return;
+        owner.Stop.Cancel();
+        if (!owner.Completion.IsCompleted) await owner.Completion;
+        if (!ReferenceEquals(owner, _share)) return;
+        // A failed native release keeps its owner. Only an explicit stop
+        // or window shutdown retries that exact owner.
+        await _workspace.FinishRoomShareAsync(owner.Host);
+        ClearShare(owner);
+        if (!_closing) StatusText.Text = _text("WebRtcSharingEnded");
+    }
+
+    private async Task<WebRtcDesktopDecision> ConfirmRoomShareAsync(WebRtcDesktopPrompt prompt,
+        RemoteControlViewerAccount account, CancellationToken token)
+    {
+        var result = await _dialogs.ShowAsync(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (_closing || _currentAccount() != account || _codes.DesktopPeer != prompt.Peer)
+                throw new InvalidOperationException(_text("WebRtcPeerChanged"));
+            Activate();
+            var peer = prompt.Peer;
+            var label = $"{peer.Name}\n{peer.DeviceId}\n{peer.SignerFingerprint}";
+            var content = new StackPanel { Spacing = 12 };
+            content.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            content.Children.Add(new TextBlock { Text = _text("WebRtcScreenNotice"), TextWrapping = TextWrapping.Wrap });
+            if (prompt.ClipboardRequested && prompt.CanControl)
+                content.Children.Add(new TextBlock { Text = _text("WebRtcClipboardNotice"), TextWrapping = TextWrapping.Wrap });
+            var dialog = new ContentDialog
+            {
+                XamlRoot = ViewerRoot.XamlRoot, Title = _text("WebRtcAllowScreen"), Content = content,
+                PrimaryButtonText = _text("WebRtcViewOnly"), CloseButtonText = _text("LanPairingReject"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (prompt.CanControl)
+                dialog.SecondaryButtonText = _text(prompt.ClipboardRequested ? "WebRtcAllowWithClipboard" : "WebRtcAllowInput");
+            AutomationProperties.SetAutomationId(dialog, "Skybridge.RemoteControl.RoomApproval");
+            return new MainWindow.NativeWindowDialog(dialog);
+        }, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (_codes.DesktopPeer != prompt.Peer) throw new InvalidOperationException("The approved WebRTC peer changed.");
+        return result switch
+        {
+            WindowDialogResult.Primary => WebRtcDesktopDecision.View,
+            WindowDialogResult.Secondary when prompt.CanControl => WebRtcDesktopDecision.Control,
+            _ => WebRtcDesktopDecision.Decline
+        };
+    }
+
+    private void PresentRoomShare(WindowsWebRtcFileRecipient peer, RemoteControlAccess access, bool clipboard)
+    {
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closing || _share?.Host.Access != access || _codes.DesktopPeer != peer) return;
+            var status = _text(!access.AllowsInput ? "WebRtcSharingView" : clipboard ? "WebRtcSharingClipboard" : "WebRtcSharingControl");
+            StatusText.Text = $"{status} · {peer.Name}";
+            Title = status;
+        }))
+            throw new InvalidOperationException("The sharing indicator is unavailable.");
+    }
+}

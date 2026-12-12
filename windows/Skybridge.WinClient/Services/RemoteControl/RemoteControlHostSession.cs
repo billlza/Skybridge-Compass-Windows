@@ -386,9 +386,10 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
     private Task PublishAccessAsync(RemoteControlAccess access, CancellationToken cancellationToken) =>
         SendControlAsync(RemoteControlWire.EncodeMessage("controlAccess", access), cancellationToken);
 
-    private void HandlePointer(RemotePointerEvent pointer)
+    private void HandlePointer(RemotePointerEvent pointer) => ApplyPointer(RequireActiveStream(), pointer);
+
+    internal static void ApplyPointer(IRemoteControlHostStream stream, RemotePointerEvent pointer)
     {
-        var stream = RequireActiveStream();
         if (!double.IsFinite(pointer.X) || !double.IsFinite(pointer.Y) || !double.IsFinite(pointer.Timestamp) ||
             pointer.Timestamp <= 0 || pointer.X < 0 || pointer.Y < 0 || pointer.X >= stream.Width || pointer.Y >= stream.Height ||
             pointer.ClickCount is < 1 or > 2 ||
@@ -414,9 +415,10 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
         }
     }
 
-    private void HandleKey(RemoteKeyEvent key)
+    private void HandleKey(RemoteKeyEvent key) => ApplyKey(RequireActiveStream(), key);
+
+    internal static void ApplyKey(IRemoteControlHostStream stream, RemoteKeyEvent key)
     {
-        var stream = RequireActiveStream();
         if (key.KeyCode is < 0 or > ushort.MaxValue || !double.IsFinite(key.Timestamp) || key.Timestamp <= 0 ||
             key.Type is not ("keyDown" or "keyUp"))
             throw new InvalidDataException("Malformed remote keyboard event.");

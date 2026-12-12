@@ -31,13 +31,17 @@ public sealed partial class RemoteControlViewerWindow : Window
 
     internal RemoteControlViewerWindow(WindowsDeviceWorkspace workspace,
         ObservableCollection<DiscoveredPeerView> peers, Func<Task<string>> refreshPeers, Func<string, string> text,
-        Func<RemoteControlViewerAccount?> currentAccount, RectInt32 bounds)
+        Func<RemoteControlViewerAccount?> currentAccount, WindowsLiveConnectionCodes codes,
+        WindowsWebRtcFileRecipient? room, RectInt32 bounds)
     {
         _workspace = workspace;
         _sourcePeers = peers;
         _refreshPeers = refreshPeers;
         _text = text;
         _currentAccount = currentAccount;
+        _codes = codes;
+        _selection = room;
+        _dialogs = new(action => DispatcherQueue.TryEnqueue(() => action()));
         InitializeComponent();
         AttachInput();
         Title = text("RemoteViewerTitle");
@@ -45,6 +49,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         AppWindow.MoveAndResize(bounds);
         PeerPicker.ItemsSource = _peers;
         _sourcePeers.CollectionChanged += OnPeersChanged;
+        _codes.PeerChanged += OnRoomChanged;
         if (_workspace.RemoteClipboard is { } clipboard) clipboard.Changed += OnClipboardChanged;
         AppWindow.Closing += OnClosing;
         Closed += OnClosed;
@@ -56,9 +61,10 @@ public sealed partial class RemoteControlViewerWindow : Window
         ViewerRoot.Loaded -= OnLoaded;
         try
         {
-            _localFingerprint = (await _workspace.PrepareAsync(_lifetime.Token)).Fingerprint;
+            _localFingerprint = (await _workspace.GetConnectionIdentityAsync(_lifetime.Token)).PublicMaterial.ProtocolPublicKeyFingerprint;
+            bool openRoom = _selection is not null;
             RebuildPeers();
-            await RefreshAsync();
+            if (!openRoom) await RefreshAsync();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception failure) { if (!_closing) StatusText.Text = failure.Message; }
@@ -73,30 +79,31 @@ public sealed partial class RemoteControlViewerWindow : Window
     }
     private void RebuildPeers()
     {
-        if (_closing || _connection is not null || _connectOperation is { IsCompleted: false }) return;
-        var selected = (PeerPicker.SelectedItem as PeerChoice)?.Candidate;
+        if (_closing || Sharing || _connection is not null || _connectOperation is { IsCompleted: false }) return;
+        var selected = PeerPicker.SelectedItem as PeerChoice;
+        var room = _selection ?? (selected as RoomChoice)?.Peer;
+        _selection = null;
         _peers.Clear();
+        if (_codes.DesktopPeer is { } live && _currentAccount() is not null)
+            _peers.Add(new RoomChoice(live));
         foreach (var peer in _sourcePeers)
         {
             if (peer.Candidate is not { Routes.RemoteDesktop: { } endpoint } candidate ||
                 candidate.Peer.PublicKeyFingerprint == _localFingerprint) continue;
-            if (_peers.Any(item => item.Candidate.Peer.DeviceId == candidate.Peer.DeviceId &&
-                item.Candidate.Peer.PublicKeyFingerprint == candidate.Peer.PublicKeyFingerprint &&
-                item.Candidate.Routes.RemoteDesktop == endpoint)) continue;
-            _peers.Add(new(candidate, $"{peer.DisplayName} · {endpoint.HostName}:{endpoint.Port}"));
+            if (_peers.OfType<LanChoice>().Any(item => SameEndpoint(item.Candidate, candidate))) continue;
+            _peers.Add(new LanChoice(candidate, $"{peer.DisplayName} · {endpoint.HostName}:{endpoint.Port}"));
         }
-        if (selected is not null)
-            PeerPicker.SelectedItem = _peers.FirstOrDefault(item =>
-                string.Equals(item.Candidate.Peer.DeviceId, selected.Peer.DeviceId, StringComparison.OrdinalIgnoreCase) &&
-                item.Candidate.Peer.PublicKeyFingerprint == selected.Peer.PublicKeyFingerprint &&
-                item.Candidate.Routes.RemoteDesktop == selected.Routes.RemoteDesktop);
+        if (room is not null)
+            PeerPicker.SelectedItem = _peers.OfType<RoomChoice>().FirstOrDefault(item => item.Peer == room);
+        else if (selected is LanChoice old)
+            PeerPicker.SelectedItem = _peers.OfType<LanChoice>().FirstOrDefault(item => SameEndpoint(item.Candidate, old.Candidate));
         UpdateActions();
     }
 
     private async void OnRefreshClicked(object sender, RoutedEventArgs args) => await RefreshAsync();
     private async Task RefreshAsync()
     {
-        if (_refreshing || _closing || _connection is not null) return;
+        if (_refreshing || _closing || Sharing || _connection is not null) return;
         _refreshing = true;
         UpdateActions();
         StatusText.Text = _text("RemoteViewerScanning");
@@ -131,14 +138,14 @@ public sealed partial class RemoteControlViewerWindow : Window
 
     private async void OnConnectClicked(object sender, RoutedEventArgs args)
     {
-        if (_connectOperation is { IsCompleted: false } || _connection is not null || PeerPicker.SelectedItem is not PeerChoice peer) return;
-        _connectOperation = ConnectAsync(peer.Candidate);
+        if (Sharing || _connectOperation is { IsCompleted: false } || _connection is not null || PeerPicker.SelectedItem is not PeerChoice peer) return;
+        _connectOperation = ConnectAsync(peer);
         try { await _connectOperation; }
         catch (Exception failure) { if (!_closing) StatusText.Text = failure.Message; }
         finally { if (!_closing) { RebuildPeers(); UpdateActions(); } }
     }
 
-    private async Task ConnectAsync(DiscoveryBrowserPeerCandidate candidate)
+    private async Task ConnectAsync(PeerChoice peer)
     {
         _connectionLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _stopOperation = null;
@@ -147,6 +154,8 @@ public sealed partial class RemoteControlViewerWindow : Window
         ConnectButton.IsEnabled = false;
         RefreshButton.IsEnabled = false;
         ShareClipboard.IsEnabled = false;
+        ShareRoomButton.IsEnabled = false;
+        DisconnectButton.IsEnabled = true;
         StatusText.Text = _text("RemoteViewerAuthenticating");
         try
         {
@@ -155,8 +164,18 @@ public sealed partial class RemoteControlViewerWindow : Window
                 ? _workspace.RemoteClipboard?.Request() ?? throw new InvalidOperationException(_text("RemoteViewerClipboardUnavailable.Text"))
                 : null;
             ShareClipboard.IsChecked = false;
-            using var authority = await _workspace.PrepareViewerAuthenticationAsync(candidate, account, token);
-            var connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, token);
+            WindowsRemoteControlViewer connection;
+            if (peer is RoomChoice selected)
+            {
+                token.ThrowIfCancellationRequested();
+                connection = new WindowsRemoteControlViewer(_codes.OpenDesktop(selected.Peer), account, clipboard, token);
+            }
+            else if (peer is LanChoice lan)
+            {
+                using var authority = await _workspace.PrepareViewerAuthenticationAsync(lan.Candidate, account, token);
+                connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, token);
+            }
+            else throw new InvalidOperationException("Select a verified desktop.");
             _connection = connection;
             StartInput(connection, token);
             _accessHandler = access => OnAccessChanged(connection, access);
@@ -257,14 +276,18 @@ public sealed partial class RemoteControlViewerWindow : Window
     private void UpdateActions()
     {
         if (_closing) return;
-        var idle = _connection is null && !_refreshing && _connectOperation is not { IsCompleted: false };
+        var idle = !Sharing && _connection is null && !_refreshing && _connectOperation is not { IsCompleted: false };
+        var room = PeerPicker.SelectedItem as RoomChoice;
+        RoomActions.Visibility = (Sharing || room is not null && idle) ? Visibility.Visible : Visibility.Collapsed;
+        ShareRoomButton.IsEnabled = Sharing || (idle && room is not null && _codes.DesktopPeer == room.Peer);
+        ShareRoomButton.Content = _text(Sharing ? "WebRtcStopSharing" : "WebRtcShareScreen");
         var clipboardEnabled = _workspace.RemoteClipboard?.Enabled == true;
         ShareClipboard.IsEnabled = idle && clipboardEnabled && PeerPicker.SelectedItem is PeerChoice;
         ClipboardHint.Visibility = idle && !clipboardEnabled ? Visibility.Visible : Visibility.Collapsed;
         PeerPicker.IsEnabled = idle;
         RefreshButton.IsEnabled = idle;
         ConnectButton.IsEnabled = idle && PeerPicker.SelectedItem is PeerChoice;
-        DisconnectButton.IsEnabled = _connection is not null;
+        DisconnectButton.IsEnabled = _connection is not null || _connectionLifetime is not null;
     }
 
     private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -287,6 +310,10 @@ public sealed partial class RemoteControlViewerWindow : Window
     {
         _lifetime.Cancel();
         var failures = new List<Exception>();
+        try { await StopSharingAsync(); }
+        catch (Exception failure) { failures.Add(failure); }
+        try { await _dialogs.DisposeAsync(); }
+        catch (Exception failure) { failures.Add(failure); }
         try { if (_connectOperation is { } connect) await connect; }
         catch (Exception failure) { failures.Add(failure); }
         try { await StopConnectionAsync(); }
@@ -299,11 +326,20 @@ public sealed partial class RemoteControlViewerWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _sourcePeers.CollectionChanged -= OnPeersChanged;
+        _codes.PeerChanged -= OnRoomChanged;
         if (_workspace.RemoteClipboard is { } clipboard) clipboard.Changed -= OnClipboardChanged;
         AppWindow.Closing -= OnClosing;
         Closed -= OnClosed;
         _lifetime.Dispose();
     }
 
-    private sealed record PeerChoice(DiscoveryBrowserPeerCandidate Candidate, string Label);
+    private static bool SameEndpoint(DiscoveryBrowserPeerCandidate first, DiscoveryBrowserPeerCandidate next) =>
+        string.Equals(first.Peer.DeviceId, next.Peer.DeviceId, StringComparison.OrdinalIgnoreCase)
+        && first.Peer.PublicKeyFingerprint == next.Peer.PublicKeyFingerprint
+        && first.Routes.RemoteDesktop == next.Routes.RemoteDesktop;
+
+    private abstract record PeerChoice(string Label);
+    private sealed record LanChoice(DiscoveryBrowserPeerCandidate Candidate, string Display) : PeerChoice(Display);
+    private sealed record RoomChoice(WindowsWebRtcFileRecipient Peer) : PeerChoice(
+        $"WebRTC · {Peer.Name} · {Peer.SignerFingerprint[..12]}");
 }

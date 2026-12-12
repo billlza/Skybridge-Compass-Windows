@@ -86,7 +86,8 @@ public sealed partial class RemoteControlViewerWindow
     private void HandleKey(KeyRoutedEventArgs args, bool down)
     {
         if (CurrentInputAccess is not { } access || args.KeyStatus.ScanCode > ushort.MaxValue ||
-            !WindowsRemoteInputPolicy.TryMapWindowsKey(new((ushort)args.KeyStatus.ScanCode, args.KeyStatus.IsExtendedKey), out var key)) return;
+            !WindowsRemoteInputPolicy.TryMapWindowsKey(new((ushort)args.KeyStatus.ScanCode, args.KeyStatus.IsExtendedKey), out var key) ||
+            _connection?.CanSendKey(key) != true) return;
         SynchronizeModifiers(access, key);
         if (down) _pressedKeys.Add(key);
         else if (!_pressedKeys.Remove(key)) return;

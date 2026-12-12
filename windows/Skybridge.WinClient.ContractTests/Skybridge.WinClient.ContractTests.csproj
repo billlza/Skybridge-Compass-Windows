@@ -285,6 +285,10 @@
     <Compile Include="..\Skybridge.WinClient\Services\TcpProductControlTransport.cs" Link="Services\TcpProductControlTransport.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\NativeUsbCable.cs" Link="Services\NativeUsbCable.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlHostSession.cs" Link="Services\RemoteControl\RemoteControlHostSession.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WebRtcDesktopLink.cs" Link="Services\RemoteControl\WebRtcDesktopLink.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WebRtcDesktopWire.cs" Link="Services\RemoteControl\WebRtcDesktopWire.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WebRtcDesktopSession.cs" Link="Services\RemoteControl\WebRtcDesktopSession.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WebRtcDesktopHost.cs" Link="Services\RemoteControl\WebRtcDesktopHost.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlViewerSession.cs" Link="Services\RemoteControl\RemoteControlViewerSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteClipboardSession.cs" Link="Services\RemoteControl\RemoteClipboardSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteClipboardPayload.cs" Link="Services\RemoteControl\RemoteClipboardPayload.cs" />
@@ -310,6 +314,7 @@
     <Compile Include="RemoteControlProtocolContractTests.cs" />
     <Compile Include="RemoteControlIdentityContractTests.cs" />
     <Compile Include="RemoteControlHostSessionTests.cs" />
+    <Compile Include="WindowsWebRtcDesktopTests.cs" />
     <Compile Include="RemoteControlViewerSessionTests.cs" />
     <Compile Include="RemoteClipboardTests.cs" />
     <Compile Include="WindowsPowerKeepAwakeTests.cs" />
