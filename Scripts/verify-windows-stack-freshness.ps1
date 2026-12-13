@@ -1,7 +1,8 @@
 param(
     [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
     [switch]$CheckOnline,
-    [string]$EvidencePath = ""
+    [string]$EvidencePath = "",
+    [securestring]$GitHubReleaseToken
 )
 
 $ErrorActionPreference = "Stop"
@@ -340,18 +341,25 @@ if ($CheckOnline) {
     $latestCargoLlvmCov = Get-LatestStableCrateVersion -CrateName "cargo-llvm-cov"
     Assert-True -Condition ($latestCargoLlvmCov -eq "0.9.4") -Message "cargo-llvm-cov latest stable changed: $latestCargoLlvmCov"
 
-    $checkoutLatest = Invoke-RestMethod -Uri $sourceUris.checkoutLatestRelease
+    # Only the four pinned GitHub endpoints receive the optional workflow
+    # authorization. Do not forward it to a redirected host or to registries.
+    $releaseRequest = @{ MaximumRedirection = 0; TimeoutSec = 30 }
+    if ($null -ne $GitHubReleaseToken) {
+        $releaseRequest.Authentication = "Bearer"
+        $releaseRequest.Token = $GitHubReleaseToken
+    }
+    $checkoutLatest = Invoke-RestMethod @releaseRequest -Uri $sourceUris.checkoutLatestRelease
     Assert-True -Condition ($checkoutLatest.tag_name -eq "v7.0.1") -Message "actions/checkout latest stable changed: $($checkoutLatest.tag_name)"
     Assert-True -Condition (-not [bool]$checkoutLatest.prerelease) -Message "actions/checkout latest release must not be a prerelease."
-    $setupDotnetLatest = Invoke-RestMethod -Uri $sourceUris.setupDotnetLatestRelease
+    $setupDotnetLatest = Invoke-RestMethod @releaseRequest -Uri $sourceUris.setupDotnetLatestRelease
     Assert-True -Condition ($setupDotnetLatest.tag_name -eq "v6.1.0") -Message "actions/setup-dotnet latest stable changed: $($setupDotnetLatest.tag_name)"
     Assert-True -Condition (-not [bool]$setupDotnetLatest.prerelease) -Message "actions/setup-dotnet latest release must not be a prerelease."
 
-    $msquicLatest = Invoke-RestMethod -Uri $sourceUris.msQuicLatestRelease
+    $msquicLatest = Invoke-RestMethod @releaseRequest -Uri $sourceUris.msQuicLatestRelease
     Assert-True -Condition ($msquicLatest.tag_name -eq "v2.6.5") -Message "MsQuic latest stable changed: $($msquicLatest.tag_name)"
     Assert-True -Condition (-not [bool]$msquicLatest.prerelease) -Message "MsQuic latest release must not be a prerelease."
 
-    $libdatachannelLatest = Invoke-RestMethod -Uri $sourceUris.libdatachannelLatestRelease
+    $libdatachannelLatest = Invoke-RestMethod @releaseRequest -Uri $sourceUris.libdatachannelLatestRelease
     Assert-True -Condition ($libdatachannelLatest.tag_name -eq "v0.25.0") -Message "libdatachannel latest stable changed: $($libdatachannelLatest.tag_name)"
     Assert-True -Condition (-not [bool]$libdatachannelLatest.prerelease) -Message "libdatachannel latest release must not be a prerelease."
 

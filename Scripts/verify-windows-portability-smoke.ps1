@@ -109,7 +109,8 @@ param(
     [string]$CurrentPathConfiguration = "Debug",
     [ValidateRange(1, 30)]
     [int]$ExtendedSearchSeconds = 2,
-    [switch]$RequireGitRemoteAccess
+    [switch]$RequireGitRemoteAccess,
+    [securestring]$GitHubReleaseToken
 )
 
 $ErrorActionPreference = "Stop"
@@ -556,6 +557,9 @@ $stackFreshnessParameters = @{
 }
 if ($CheckOnlineStackFreshness) {
     $stackFreshnessParameters.CheckOnline = $true
+    if ($null -ne $GitHubReleaseToken) {
+        $stackFreshnessParameters.GitHubReleaseToken = $GitHubReleaseToken
+    }
 }
 if (-not [string]::IsNullOrWhiteSpace($StackFreshnessEvidencePath)) {
     $stackFreshnessParameters.EvidencePath = $StackFreshnessEvidencePath

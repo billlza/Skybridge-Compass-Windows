@@ -179,9 +179,17 @@ jobs:
         id: portability
         if: ${{ !cancelled() && steps.rust-tooling.outcome == 'success' }}
         shell: pwsh
+        env:
+          RELEASE_LOOKUP_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          .\Scripts\verify-windows-portability-smoke.ps1 -CiMode -CheckOnlineStackFreshness -IncludeRustCliCoverage -StackFreshnessEvidencePath artifacts\windows-stack-freshness.json -RustCliCoverageEvidencePath artifacts\rust-cli-coverage.json -AcceptanceEvidencePath artifacts\windows-portability-acceptance.json
+          $releaseToken = ConvertTo-SecureString $env:RELEASE_LOOKUP_TOKEN -AsPlainText -Force
+          Remove-Item Env:RELEASE_LOOKUP_TOKEN
+          try {
+            .\Scripts\verify-windows-portability-smoke.ps1 -CiMode -CheckOnlineStackFreshness -IncludeRustCliCoverage -StackFreshnessEvidencePath artifacts\windows-stack-freshness.json -RustCliCoverageEvidencePath artifacts\rust-cli-coverage.json -AcceptanceEvidencePath artifacts\windows-portability-acceptance.json -GitHubReleaseToken $releaseToken
+          } finally {
+            $releaseToken.Dispose()
+          }
           .\Scripts\verify-windows-portability-acceptance-evidence.ps1 -AcceptanceEvidencePath artifacts\windows-portability-acceptance.json -StackFreshnessEvidencePath artifacts\windows-stack-freshness.json -RustCliCoverageEvidencePath artifacts\rust-cli-coverage.json -RequireRustCliCoverage -RequireOnlineStackFreshness
 
       - name: Verify desktop navigation when the portability gate stops early
