@@ -42,19 +42,38 @@ public sealed partial class App : Application
             }
             await CheckWindow(host, image.Path, DraftMediaKind.Image);
             log.WriteLine("PASS native WinUI preview loaded a Unicode image and released the selected file");
-            var wave = Path.Combine(root.FullName, "silence.wav");
-            WriteSilence(wave);
-            await CheckWindow(host, wave, DraftMediaKind.Audio);
-            log.WriteLine("PASS native WinUI preview opened silent PCM with playback paused and released it");
-            var video = await folder.CreateFileAsync("silent.mp4");
-            var composition = new MediaComposition();
-            composition.Clips.Add(MediaClip.CreateFromColor(Windows.UI.Color.FromArgb(255, 41, 63, 109), TimeSpan.FromSeconds(2)));
-            var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Qvga);
-            profile.Audio = null;
-            var result = await composition.RenderToFileAsync(video, MediaTrimmingPreference.Precise, profile);
-            if (result != TranscodeFailureReason.None) throw new InvalidOperationException($"Video fixture failed: {result}");
-            await CheckWindow(host, video.Path, DraftMediaKind.Video);
-            log.WriteLine("PASS native WinUI preview advanced the silent video clock and released it during playback");
+            var failures = 0;
+            async Task CheckMedia(string name, string success, Func<Task> run)
+            {
+                try
+                {
+                    await run();
+                    log.WriteLine("PASS native WinUI preview " + success);
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    failures++;
+                    log.WriteLine($"FAIL native preview {name} {error.GetType().Name} {error.HResult:x8} {error.Message}");
+                }
+            }
+
+            await CheckMedia("audio", "opened silent PCM with playback paused and released it", async () =>
+            {
+                var wave = Path.Combine(root.FullName, "silence.wav");
+                WriteSilence(wave);
+                await CheckWindow(host, wave, DraftMediaKind.Audio);
+            });
+            await CheckMedia("video", "advanced the silent video clock and released it during playback", async () =>
+            {
+                var video = await folder.CreateFileAsync("silent.mp4");
+                var composition = new MediaComposition();
+                composition.Clips.Add(MediaClip.CreateFromColor(Windows.UI.Color.FromArgb(255, 41, 63, 109), TimeSpan.FromSeconds(2)));
+                var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Qvga);
+                profile.Audio = null;
+                var result = await composition.RenderToFileAsync(video, MediaTrimmingPreference.Precise, profile);
+                if (result != TranscodeFailureReason.None) throw new InvalidOperationException($"Video fixture failed: {result}");
+                await CheckWindow(host, video.Path, DraftMediaKind.Video);
+            });
             var damaged = Path.Combine(root.FullName, "damaged.jpg");
             await File.WriteAllTextAsync(damaged, "Invalid test image");
             await CheckWindow(host, damaged, DraftMediaKind.Unsupported);
@@ -62,7 +81,7 @@ public sealed partial class App : Application
             log.WriteLine("PASS native WinUI preview surfaced damaged and missing file errors");
             await CheckWindow(host, image.Path, DraftMediaKind.Image, closeEarly: true);
             log.WriteLine("PASS native WinUI preview cancelled loading on immediate close");
-            Environment.ExitCode = 0;
+            Environment.ExitCode = failures == 0 ? 0 : 1;
         }
         catch (Exception error)
         {
@@ -114,10 +133,13 @@ public sealed partial class App : Application
                 }
                 else
                 {
-                    if (child is not MediaPlayerElement { AreTransportControlsEnabled: true } element ||
-                        element.MediaPlayer is not { } player || player.AutoPlay ||
-                        player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
-                        throw new InvalidDataException("The preview did not present manual media controls.");
+                    if (child is not MediaPlayerElement element)
+                        throw new InvalidDataException($"Expected a player, found {child.GetType().Name}. {preview.FailureCode}");
+                    if (element.MediaPlayer is not { } player)
+                        throw new InvalidDataException("The preview controls have no player.");
+                    var state = player.PlaybackSession.PlaybackState;
+                    if (!element.AreTransportControlsEnabled || player.AutoPlay || state == MediaPlaybackState.Playing)
+                        throw new InvalidDataException($"Controls={element.AreTransportControlsEnabled} auto={player.AutoPlay} state={state}.");
                     if (expected == DraftMediaKind.Video)
                     {
                         player.Play();

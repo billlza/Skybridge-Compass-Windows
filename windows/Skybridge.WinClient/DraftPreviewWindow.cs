@@ -18,6 +18,8 @@ internal sealed class DraftPreviewWindow : Window
 {
     internal DraftFile Item { get; }
     private readonly string _error;
+    // Diagnostic identifiers only. Never persist a selected path or a codec's free-form message.
+    internal string? FailureCode { get; private set; }
     private readonly Grid _body = new();
     private CancellationTokenSource? _loading;
     private IRandomAccessStreamWithContentType? _input;
@@ -62,6 +64,7 @@ internal sealed class DraftPreviewWindow : Window
         using var loading = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         _loading = loading;
         var token = loading.Token;
+        var stage = "OpenFile";
         try
         {
             var file = await StorageFile.GetFileFromPathAsync(Item.Path).AsTask(token);
@@ -70,6 +73,7 @@ internal sealed class DraftPreviewWindow : Window
             _input = stream;
             if (Item.MediaKind == DraftMediaKind.Image)
             {
+                stage = "DecodeImage";
                 var decoder = await BitmapDecoder.CreateAsync(stream).AsTask(token);
                 var bitmap = new BitmapImage();
                 if (decoder.OrientedPixelWidth >= decoder.OrientedPixelHeight)
@@ -85,21 +89,27 @@ internal sealed class DraftPreviewWindow : Window
                 return;
             }
 
+            stage = "CreateMedia";
             _source = MediaSource.CreateFromStream(stream, stream.ContentType);
             _player = new MediaPlayer { AutoPlay = false };
+            stage = "CommandManager";
             _player.CommandManager.IsEnabled = false;
             var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var queue = DispatcherQueue;
             _player.MediaOpened += (_, _) => opened.TrySetResult();
             _player.MediaFailed += (player, args) =>
             {
-                if (!opened.TrySetException(new InvalidDataException(args.Error.ToString())))
-                    queue.TryEnqueue(() => { if (!_closed && ReferenceEquals(player, _player)) ShowFailure(); });
+                var failure = new PlaybackFailure(args.Error, args.ExtendedErrorCode);
+                if (!opened.TrySetException(failure) &&
+                    !queue.TryEnqueue(() => { if (!_closed && ReferenceEquals(player, _player)) ShowFailure(failure.Code); }))
+                    WindowsRuntimeLog.Write(WindowsLogLevel.Error, "FilePreview", failure.Code);
             };
+            stage = "OpenMedia";
             _player.Source = _source;
             await opened.Task.WaitAsync(token);
             token.ThrowIfCancellationRequested();
             if (_player is null) return; // A decoder error already replaced the controls.
+            stage = "AttachControls";
             _controls = new MediaPlayerElement { AreTransportControlsEnabled = true, AutoPlay = false };
             _controls.SetMediaPlayer(_player);
             _body.Children.Clear();
@@ -109,15 +119,22 @@ internal sealed class DraftPreviewWindow : Window
         {
             if (!_closed)
             {
-                WindowsRuntimeLog.Write(WindowsLogLevel.Error, "FilePreview", failure.GetType().Name);
-                ShowFailure();
+                ShowFailure(failure is PlaybackFailure media
+                    ? media.Code : $"{stage} {failure.GetType().Name} 0x{failure.HResult:x8}");
             }
         }
         finally { _loading = null; }
     }
 
-    private void ShowFailure()
+    private sealed class PlaybackFailure(MediaPlayerError error, Exception? inner) : Exception(error.ToString(), inner)
     {
+        internal string Code { get; } = $"MediaFailed {error} 0x{inner?.HResult ?? 0:x8}";
+    }
+
+    private void ShowFailure(string code)
+    {
+        FailureCode = code;
+        WindowsRuntimeLog.Write(WindowsLogLevel.Error, "FilePreview", code);
         ReleaseMedia();
         _body.Children.Add(new TextBlock { Text = _error, TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,

@@ -44,12 +44,19 @@ $rustCoverage = Get-Content -Raw -LiteralPath $rustCoveragePath
 $gitSshRemote = Get-Content -Raw -LiteralPath $gitSshRemotePath
 $powershellAst = Get-Content -Raw -LiteralPath $powershellAstPath
 
+$previewRunner = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'Scripts/DesktopPreviewSmoke/Run.ps1')
+foreach ($signal in @('Native file preview build failed', 'Native file preview verification failed',
+    'SKYBRIDGE_PREVIEW_RESULTS', '$preview.WaitForExit(180000)', '$preview.ExitCode -ne 0',
+    '$records.Count -ne 5', "'PASS native WinUI preview *'")) {
+    if (!$previewRunner.Contains($signal)) { throw "Missing native preview check: $signal" }
+}
+
 foreach ($signal in @(
     "name: Windows Portability",
     'dotnet $contractAssembly --native-webrtc-file-transfer $releaseHelper',
     'dotnet $contractAssembly --native-desktop-power',
     'Scripts/DesktopPreviewSmoke/DesktopPreviewSmoke.csproj',
-    'Native file preview verification failed',
+    "./Scripts/DesktopPreviewSmoke/Run.ps1 -Project `$project -Report 'artifacts/desktop-layout/preview.log'",
     'msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e',
     'dotnet $contractAssembly --audio-alac-product',
     '--audio-alac-package $state',

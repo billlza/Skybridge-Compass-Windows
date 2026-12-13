@@ -444,20 +444,7 @@ jobs:
         shell: pwsh
         run: |
           $project = 'Scripts/DesktopPreviewSmoke/DesktopPreviewSmoke.csproj'
-          dotnet build $project -c Release /p:TreatWarningsAsErrors=true
-          if ($LASTEXITCODE) { throw 'Native file preview build failed' }
-          $env:SKYBRIDGE_PREVIEW_RESULTS = Join-Path $PWD 'artifacts/desktop-layout/preview.log'
-          $exe = Join-Path $PWD 'Scripts/DesktopPreviewSmoke/bin/Release/net10.0-windows10.0.22621.0/win-x64/DesktopPreviewSmoke.exe'
-          $preview = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
-          if (!$preview.WaitForExit(180000)) {
-            $preview.Kill()
-            throw 'The preview process did not release its windows.'
-          }
-          $records = @(Get-Content -LiteralPath $env:SKYBRIDGE_PREVIEW_RESULTS -ErrorAction Stop)
-          $records | Write-Output
-          if ($preview.ExitCode -ne 0 -or $records.Count -ne 5 -or @($records -cnotlike 'PASS native WinUI preview *').Count) {
-            throw 'Native file preview verification failed'
-          }
+          ./Scripts/DesktopPreviewSmoke/Run.ps1 -Project $project -Report 'artifacts/desktop-layout/preview.log'
       - name: Verify consented text and bitmap delivery on the isolated Windows clipboard
         if: ${{ !cancelled() && steps.desktop-capture.outcome == 'success' }}
         shell: pwsh
