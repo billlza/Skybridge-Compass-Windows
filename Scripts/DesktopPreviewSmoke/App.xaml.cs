@@ -5,6 +5,8 @@ using Skybridge.WinClient.Services.FileTransfer;
 using System.Diagnostics;
 using System.Text;
 using Windows.Graphics.Imaging;
+using Windows.Devices.Enumeration;
+using Windows.Media.Core;
 using Windows.Media.Editing;
 using Windows.Media.MediaProperties;
 using Windows.Media.Playback;
@@ -61,7 +63,21 @@ public sealed partial class App : Application
             {
                 var wave = Path.Combine(root.FullName, "silence.wav");
                 WriteSilence(wave);
-                await CheckWindow(host, wave, DraftMediaKind.Audio);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                var devices = await DeviceInformation.FindAllAsync(DeviceClass.AudioRender).AsTask(deadline.Token);
+                var file = await StorageFile.GetFileFromPathAsync(wave).AsTask(deadline.Token);
+                using (var source = MediaSource.CreateFromStorageFile(file))
+                {
+                    await source.OpenAsync().AsTask(deadline.Token);
+                    if (source.State != MediaSourceState.Opened ||
+                        source.Duration != TimeSpan.FromSeconds(1))
+                        throw new InvalidDataException("The native PCM source did not expose one second of audio.");
+                }
+                try { await CheckWindow(host, wave, DraftMediaKind.Audio); }
+                catch (InvalidDataException error)
+                {
+                    throw new InvalidDataException($"Native WAV ready, enabled audio outputs={devices.Count(d => d.IsEnabled)}. {error.Message}", error);
+                }
             });
             await CheckMedia("video", "advanced the silent video clock and released it during playback", async () =>
             {

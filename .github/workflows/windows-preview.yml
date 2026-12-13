@@ -26,6 +26,16 @@ jobs:
       - uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
+      - name: Check audio service and endpoint availability on the disposable runner
+        shell: pwsh
+        run: |
+          Get-Service AudioEndpointBuilder,Audiosrv | Select-Object Name,Status,StartType
+          $audio = Get-Service Audiosrv
+          if ($audio.Status -eq 'Stopped' -and $audio.StartType -ne 'Disabled') {
+            Start-Service Audiosrv -ErrorAction Stop
+            $audio.WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
+          }
+          Get-Service AudioEndpointBuilder,Audiosrv | Select-Object Name,Status,StartType
       - name: Exercise native preview controls and release files
         shell: pwsh
         run: |
