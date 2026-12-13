@@ -20,6 +20,24 @@ if (args.SequenceEqual(["--clipboard-wire"]))
     return;
 }
 
+if (args.SequenceEqual(["--desktop-audio"]))
+{
+    var desktopAudioCases = RemoteControlViewerSessionTests.Cases.Concat(RemoteControlHostAccessTests.Cases)
+        .Concat(Skybridge.WinClient.ContractTests.WindowsRemoteControlAudioAdvertisementTests.Cases)
+        .Concat(RemoteControlHostSessionTests.Cases).Concat(SettingsPersistenceTests.Cases)
+        .Where(test => test.Name.StartsWith("desktop audio ", StringComparison.Ordinal) ||
+            test.Name.StartsWith("remote audio ", StringComparison.Ordinal) ||
+            test.Name.StartsWith("desktop UDP and sound ", StringComparison.Ordinal) ||
+            test.Name.StartsWith("host ", StringComparison.Ordinal) && test.Name.Contains("audio", StringComparison.Ordinal)).ToArray();
+    if (desktopAudioCases.Length < 10) throw new InvalidOperationException("Incomplete desktop audio coverage.");
+    foreach (var test in desktopAudioCases)
+    {
+        await test.Run();
+        Console.WriteLine("PASS " + test.Name);
+    }
+    return;
+}
+
 if (args.SequenceEqual(["--remote-clipboard"]))
 {
     foreach (var test in RemoteClipboardTests.Cases.Concat(RemoteControlHostAccessTests.Cases)

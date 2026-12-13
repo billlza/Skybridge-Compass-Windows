@@ -36,6 +36,11 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
     private readonly RemoteClipboardHub? _clipboardHub;
     private readonly RemoteClipboardSession _clipboard;
     private bool _clipboardRequested;
+    private readonly Func<CancellationToken>? _audioPermission;
+    private readonly IPAddress? _localAddress;
+    private CancellationToken _audioGrant;
+    private CancellationTokenRegistration _audioRevocation;
+    private bool _audioApproved;
     private readonly SemaphoreSlim _configurationGate = new(1, 1);
     private readonly SemaphoreSlim _videoBoundary = new(1, 1);
     private bool _accessNegotiated;
@@ -60,8 +65,11 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
 
     internal RemoteControlHostSession(IProductHandshakeTransport transport, ProductSessionKeys keys,
         IPAddress peerAddress, RemoteControlHostStreamFactory createStream, Action<long, long> reportCounters,
-        RemoteControlHostAccessCoordinator access, Guid admissionId, RemoteClipboardHub? clipboardHub = null)
+        RemoteControlHostAccessCoordinator access, Guid admissionId, RemoteClipboardHub? clipboardHub = null,
+        Func<CancellationToken>? audioPermission = null, IPAddress? localAddress = null)
     {
+        _audioPermission = audioPermission;
+        _localAddress = localAddress;
         _transport = transport;
         _secure = new RemoteControlSecureSession(keys);
         _audioSender = new RealtimeMediaPacketSender(keys);
@@ -104,6 +112,7 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
             }
             throw;
         }
+        finally { await _audioRevocation.DisposeAsync().ConfigureAwait(false); }
     }
 
     private async Task EndCommittedStreamAsync(RemoteStreamConfiguration committed, string reason)
@@ -269,12 +278,28 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
     private async Task EnsureAccessApprovedAsync(RemoteStreamConfiguration configuration, CancellationToken cancellationToken)
     {
         configuration.Validate(_peerAddress, _sessionId, _clipboardHub?.Enabled == true);
+        var audio = !configuration.IsStop && configuration.AudioRedirectionEnabled == true;
+        if (audio && _accessNegotiated && !_audioApproved)
+            throw new InvalidDataException("An existing silent grant cannot authorize an audio upgrade.");
         if (_accessNegotiated && !configuration.IsStop && _clipboardRequested != configuration.ClipboardSyncEnabled)
             throw new InvalidDataException("Changing clipboard sharing requires a new remote session.");
         if (_accessNegotiated && _accessVersion != configuration.RemoteControlAccessVersion)
             throw new InvalidDataException("Remote input access negotiation cannot change within an authenticated session.");
         if (!_accessNegotiated)
         {
+            if (audio)
+            {
+                _audioGrant = _audioPermission?.Invoke() ?? new CancellationToken(true);
+                if (!_audioGrant.CanBeCanceled || _audioGrant.IsCancellationRequested || _localAddress is null ||
+                    _localAddress.IsIPv6Multicast || _localAddress.Equals(IPAddress.Any) || _localAddress.Equals(IPAddress.IPv6Any))
+                    throw new NotSupportedException("System audio needs an active local permission and direct interface.");
+                _audioRevocation = _audioGrant.Register(() =>
+                {
+                    RequestEnd(RemoteStreamTermination.PermissionRevoked);
+                    _access.Disconnect(_admissionId);
+                });
+                _audioGrant.ThrowIfCancellationRequested();
+            }
             _clipboardRequested = configuration.ClipboardSyncEnabled && !configuration.IsStop;
             if (_clipboardRequested)
                 _clipboard.Request((_clipboardHub ?? throw new NotSupportedException("Clipboard sharing is unavailable.")).Request());
@@ -288,12 +313,13 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
                     _admissionId,
                     configuration.RemoteControlAccessVersion == RemoteControlAccess.CurrentVersion,
                     new RemoteControlHostAccessOperations(ReleaseInputAsync, PublishAccessAsync, ActivateClipboard),
-                    approval.Token, _clipboardRequested).ConfigureAwait(false);
+                    approval.Token, _clipboardRequested, audio).ConfigureAwait(false);
             }
             catch (OperationCanceledException failure) when (approval.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 throw new ApprovalDeadlineException(failure);
             }
+            _audioApproved = audio;
             _accessVersion = configuration.RemoteControlAccessVersion;
             _accessNegotiated = true;
         }
@@ -325,7 +351,9 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
             if (configuration.AudioRedirectionEnabled == true)
             {
                 var endpoint = configuration.MediaAudioEndpoint!; // Validate binds this numeric endpoint to the authenticated peer.
-                _audioSocket = new System.Net.Sockets.UdpClient(_peerAddress.AddressFamily);
+                _audioGrant.ThrowIfCancellationRequested();
+                var local = _localAddress ?? throw new InvalidDataException("Missing desktop audio interface.");
+                _audioSocket = new System.Net.Sockets.UdpClient(new IPEndPoint(local, 0));
                 _audioSocket.Connect(_peerAddress, endpoint.Port);
             }
             var audioOutputOrigin = _nextAudioTimestampSamples;
@@ -466,6 +494,7 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
         ulong inputOrigin, ulong outputOrigin, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        _audioGrant.ThrowIfCancellationRequested();
         var socket = _audioSocket ?? throw new InvalidOperationException("Audio has no accepted destination.");
         if (frame.SamplesPerChannel != WindowsOpusAudioEncoder.SamplesPerChannel || frame.TimestampSamples < inputOrigin)
             throw new InvalidDataException("Audio capture returned an invalid frame duration or a sample clock preceding its epoch.");

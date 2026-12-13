@@ -41,9 +41,11 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
     private readonly RemoteClipboardHub? _clipboard;
 
     private readonly Func<DesktopStreamPreferences> _readPreferences;
+    private readonly Func<CancellationToken> _audioPermission;
     internal WindowsRemoteControlHost(RemoteControlIdentityStore identity, RemoteClipboardHub? clipboard,
-        Func<DesktopStreamPreferences> readPreferences)
+        Func<DesktopStreamPreferences> readPreferences, Func<CancellationToken> audioPermission)
     {
+        _audioPermission = audioPermission;
         _readPreferences = readPreferences;
         _identity = identity;
         _clipboard = clipboard;
@@ -200,9 +202,11 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
             _access.Authenticate(entry.Id, peerId, material.DeviceName);
             var endpoint = client.Client.RemoteEndPoint as IPEndPoint
                 ?? throw new InvalidDataException("The remote-control socket has no IP peer endpoint.");
+            var local = client.Client.LocalEndPoint as IPEndPoint
+                ?? throw new InvalidDataException("The remote-control socket has no local IP endpoint.");
             session = new RemoteControlHostSession(transport, handshake.Keys, endpoint.Address,
                 (configuration, video, audio) => new WindowsRemoteControlStream(configuration, video, audio, _readPreferences()),
-                (frames, packets) => _access.ReportCounters(entry.Id, frames, packets), _access, entry.Id, _clipboard);
+                (frames, packets) => _access.ReportCounters(entry.Id, frames, packets), _access, entry.Id, _clipboard, _audioPermission, local.Address);
             Volatile.Write(ref entry.Active, session);
             phase = "desktop-stream";
             await session.RunAsync(cancellationToken).ConfigureAwait(false);
@@ -247,8 +251,8 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
         }
     }
 
-    internal Task ApproveSessionAsync(Guid id, bool allowInput, bool shareClipboard, CancellationToken cancellationToken) =>
-        _access.ApproveAsync(id, allowInput, cancellationToken, shareClipboard);
+    internal Task ApproveSessionAsync(Guid id, bool allowInput, bool shareClipboard, bool shareAudio, CancellationToken cancellationToken) =>
+        _access.ApproveAsync(id, allowInput, cancellationToken, shareClipboard, shareAudio);
 
     internal Task TransferInputAsync(Guid id, bool shareClipboard, CancellationToken cancellationToken) =>
         _access.TransferInputAsync(id, cancellationToken, shareClipboard);

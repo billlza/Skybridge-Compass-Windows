@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using Windows.Media.Playback;
 
@@ -11,6 +12,9 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
     private readonly TcpProductControlTransport? _transport;
     private readonly WindowsRemoteVideoPlayer _video;
     internal DesktopStreamPreferences Preferences { get; }
+    internal bool ReceivesAudio { get; }
+    internal bool ReceivingAudio => _session is RemoteControlViewerSession { ReceivingAudio: true };
+    internal event Action? AudioActivityChanged;
     private readonly IRemoteDesktopViewer _session;
     private readonly CancellationTokenSource _lifetime;
     private readonly object _lifetimeGate = new();
@@ -18,14 +22,18 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
 
     private WindowsRemoteControlViewer(TcpProductControlTransport transport, ProductSessionKeys keys,
         RemoteControlSecurityIdentity localIdentity, RemoteClipboardRequest? clipboard, DesktopStreamPreferences preferences,
-        CancellationToken cancellationToken)
+        DesktopAudioRoute? audio, CancellationToken cancellationToken)
     {
+        ReceivesAudio = audio is not null;
         Preferences = preferences;
         _video = new(preferences.FramesPerSecond);
         _transport = transport;
         SharesClipboard = clipboard is not null;
+        var direct = new RemoteControlViewerSession(transport, keys, localIdentity, _video.ReceiveAsync,
+            access => AccessChanged?.Invoke(access), clipboard, preferences, audio);
+        direct.AudioActivityChanged += () => AudioActivityChanged?.Invoke();
+        _session = direct;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _session = new RemoteControlViewerSession(transport, keys, localIdentity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard, preferences);
         Completion = ObserveAsync(_session.RunAsync(_lifetime.Token));
     }
 
@@ -56,7 +64,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
     internal Task<RemoteControlViewerOutcome> Completion { get; }
 
     internal static async Task<WindowsRemoteControlViewer> ConnectAsync(ProductPeerAuthentication authentication, RemoteClipboardRequest? clipboard,
-        DesktopStreamPreferences preferences, CancellationToken cancellationToken)
+        DesktopStreamPreferences preferences, DesktopAudioChoice? sound, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(authentication);
         using var authority = authentication;
@@ -75,7 +83,15 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
             { throw new TimeoutException($"The selected host did not accept a TCP connection within {preferences.ConnectionTimeout.TotalSeconds:F0} seconds.", failure); }
             transport = new(client, RemoteControlWire.MaximumOutboundFrameBytes, RemoteControlWire.MaximumOutboundFrameBytes);
             using var authenticated = await new ProductHandshakeCore(authority.Crypto).StartInitiatorAsync(transport, authority.Peer, cancellationToken).ConfigureAwait(false);
-            var viewer = new WindowsRemoteControlViewer(transport, authenticated.Keys, authority.LocalIdentity, clipboard, preferences, cancellationToken);
+            DesktopAudioRoute? audio = null;
+            if (sound is not null)
+            {
+                if (client.Client.LocalEndPoint is not IPEndPoint local || client.Client.RemoteEndPoint is not IPEndPoint host)
+                    throw new IOException("The authenticated desktop connection has no direct audio path.");
+                audio = new(local.Address, host.Address, sound);
+            }
+            var viewer = new WindowsRemoteControlViewer(transport, authenticated.Keys, authority.LocalIdentity, clipboard,
+                preferences, audio, cancellationToken);
             transport = null;
             return viewer;
         }

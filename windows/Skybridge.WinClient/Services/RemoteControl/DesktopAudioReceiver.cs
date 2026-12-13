@@ -1,0 +1,265 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using Skybridge.WinClient.Services.Audio;
+
+namespace Skybridge.WinClient.Services.RemoteControl;
+
+internal interface IDesktopAudioOutput : IDisposable
+{
+    void Render(byte[] pcm, bool moreBuffered, CancellationToken token);
+}
+
+/// The output is selected explicitly and opened on the same thread that
+/// submits, stops and disposes WASAPI. Never change the shared mix format.
+internal sealed class WindowsDesktopAudioOutput : IDesktopAudioOutput
+{
+    private const int FrameBytes = sizeof(float) * WindowsOpusAudioEncoder.Channels;
+    private readonly ExactPcmOutput _output;
+    private bool _started;
+
+    [SupportedOSPlatform("windows")]
+    internal WindowsDesktopAudioOutput(AudioOutputEndpoint selected)
+        : this(WindowsPcmDevice.Open(selected.EndpointId)) { }
+
+    internal WindowsDesktopAudioOutput(IExactPcmDevice device)
+    {
+        var format = new ExactPcmFormat(48_000, 2, 32, 32, true, 3);
+        _output = ExactPcmOutput.Open(device, format,
+            3 * WindowsOpusAudioEncoder.SamplesPerChannel, mode: AudioPcmMode.SystemMixer);
+    }
+
+    public void Render(byte[] pcm, bool moreBuffered, CancellationToken token)
+    {
+        if (pcm.Length != FrameBytes * WindowsOpusAudioEncoder.SamplesPerChannel)
+            throw new InvalidDataException("Incomplete desktop output packet.");
+        int offset = 0;
+        while (offset < pcm.Length)
+        {
+            token.ThrowIfCancellationRequested();
+            var available = _started ? _output.WaitForBuffer(TimeSpan.FromSeconds(1), token) :
+                checked((uint)(_output.BufferFrames - _output.SubmittedFrames));
+            if (available == 0) throw new IOException("The desktop output could not be primed.");
+            var length = Math.Min(checked((int)available * FrameBytes), pcm.Length - offset);
+            _output.Submit(pcm, offset, length);
+            offset += length;
+            // A notification can consist of one short packet. Never wait
+            // for unrelated future audio to release a complete sample block.
+            if (!_started && (!moreBuffered || _output.SubmittedFrames >= WindowsOpusAudioEncoder.SamplesPerChannel * 2))
+            {
+                _output.Start();
+                _started = true;
+            }
+        }
+    }
+
+    public void Dispose() => _output.Dispose();
+}
+
+internal sealed record DesktopAudioChoice(
+    string Mode, CancellationToken Permission, Func<IDesktopAudioOutput> OpenOutput);
+
+internal sealed record DesktopAudioRoute(IPAddress Local, IPAddress Peer, DesktopAudioChoice Choice);
+
+/// One control connection and its own UDP socket. Only the authenticated
+/// host's address is eligible. Its sending port is not the viewer's port.
+internal sealed class DesktopAudioReceiver : IDisposable
+{
+    private readonly DesktopAudioChoice _choice;
+    private readonly Socket _socket;
+    private readonly IPAddress _peer;
+    private readonly RealtimeMediaPacketKeys _keys;
+    private readonly string _session;
+    private readonly ManualResetEventSlim _activated = new();
+    private readonly TaskCompletionSource _prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _state;
+    private long _rejected, _delivered;
+    private bool _receiving;
+    internal bool Receiving => Volatile.Read(ref _receiving);
+    internal event Action? ActivityChanged;
+
+    private void SetReceiving(bool value)
+    {
+        if (Receiving == value) return;
+        Volatile.Write(ref _receiving, value);
+        ActivityChanged?.Invoke();
+    }
+
+    internal long Rejected => Interlocked.Read(ref _rejected);
+    internal long Delivered => Interlocked.Read(ref _delivered);
+    internal RemoteMediaEndpoint Endpoint { get; }
+
+    internal DesktopAudioReceiver(ProductSessionKeys keys, IPAddress local, IPAddress peer, DesktopAudioChoice choice)
+    {
+        ArgumentNullException.ThrowIfNull(choice.OpenOutput);
+        WindowsOpusAudioEncoder.ValidateMode(choice.Mode);
+        if (!choice.Permission.CanBeCanceled || choice.Permission.IsCancellationRequested)
+            throw new InvalidOperationException("Enable desktop audio and UDP before requesting sound.");
+        if (local.AddressFamily != peer.AddressFamily || local.Equals(IPAddress.Any) || local.Equals(IPAddress.IPv6Any) ||
+            peer.Equals(IPAddress.Any) || peer.Equals(IPAddress.IPv6Any) || local.IsIPv6Multicast || peer.IsIPv6Multicast)
+            throw new InvalidDataException("Desktop audio requires a direct control interface and an authenticated IP peer.");
+        _choice = choice;
+        _peer = peer;
+        _session = keys.SessionId;
+        _socket = new Socket(local.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+        try
+        {
+            _socket.ExclusiveAddressUse = true;
+            _socket.Blocking = false;
+            _socket.Bind(new IPEndPoint(local, 0));
+            var bound = _socket.LocalEndPoint as IPEndPoint ?? throw new IOException("No desktop audio address was bound.");
+            Endpoint = new(bound.Address.ToString(), bound.Port);
+            _keys = RealtimeMediaPacketCodec.DeriveReceiveKeys(keys);
+        }
+        catch { _socket.Dispose(); throw; }
+    }
+
+    internal RemoteStreamConfiguration Attach(RemoteStreamConfiguration request)
+    {
+        _choice.Permission.ThrowIfCancellationRequested();
+        if (request.ScreenFrameTransport != "sbrf-v1" || request.IsStop)
+            throw new InvalidDataException("Desktop audio belongs to another session.");
+        return request with
+        {
+            AudioRedirectionEnabled = true, AudioTransport = "pqc-media-v1", MediaSessionId = _session,
+            MediaAudioEndpoint = Endpoint, AudioSampleRate = 48_000, AudioChannelCount = 2,
+            AudioMode = _choice.Mode, MediaFallbackPolicy = "fail-fast", CompatibilityAudioFallbackEnabled = false,
+            NativeAudioTrackEnabled = false
+        };
+    }
+
+    internal void Activate()
+    {
+        _choice.Permission.ThrowIfCancellationRequested();
+        if (!_prepared.Task.IsCompletedSuccessfully || Volatile.Read(ref _state) != 1)
+            throw new InvalidOperationException("The desktop audio output is not prepared.");
+        _activated.Set();
+    }
+
+    internal async Task RunAsync(Func<CancellationToken, Task> control, CancellationToken token,
+        Action<Exception> reportStartupFailure)
+    {
+        if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
+            throw new InvalidOperationException("A desktop audio receiver can only be used once.");
+        using var owner = CancellationTokenSource.CreateLinkedTokenSource(token, _choice.Permission);
+        try
+        {
+            var worker = Task.Factory.StartNew(() => RunOutput(owner.Token), CancellationToken.None,
+                TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+            async Task View()
+            {
+                try { await _prepared.Task.WaitAsync(TimeSpan.FromSeconds(7), owner.Token).ConfigureAwait(false); }
+                catch (TimeoutException error)
+                {
+                    // Surface the deadline before joining the thread that owns the
+                    // device. A late native open must still close on that thread.
+                    var failure = new TimeoutException("The desktop output did not open in time.", error);
+                    reportStartupFailure(failure);
+                    throw failure;
+                }
+                await control(owner.Token).ConfigureAwait(false);
+            }
+            var viewing = View();
+            await Task.WhenAny(worker, viewing).ConfigureAwait(false);
+            await owner.CancelAsync().ConfigureAwait(false);
+            var both = Task.WhenAll(viewing, worker);
+            try { await both.ConfigureAwait(false); }
+            catch (Exception) when (both.Exception is { InnerExceptions.Count: > 1 } failures)
+            { throw new AggregateException("The desktop and audio workers failed.", failures.InnerExceptions); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested && _choice.Permission.IsCancellationRequested)
+            { throw new InvalidOperationException("Desktop audio permission was withdrawn."); }
+        }
+        finally
+        {
+            Volatile.Write(ref _receiving, false);
+            Volatile.Write(ref _state, 2);
+        }
+    }
+
+    private void RunOutput(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var queue = new DesktopAudioPlayout(_choice.Mode);
+        var sink = _choice.OpenOutput();
+        Exception? failure = null;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            _prepared.TrySetResult();
+            _activated.Wait(token);
+            Pump(sink, queue, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) { failure = error; throw; }
+        finally
+        {
+            try { sink.Dispose(); }
+            catch (Exception close) when (failure is not null)
+            { throw new AggregateException("Audio delivery and release both failed.", failure, close); }
+        }
+    }
+
+    private void Pump(IDesktopAudioOutput sink, DesktopAudioPlayout queue, CancellationToken token)
+    {
+        const int limit = RealtimeMediaPacketCodec.HeaderLength + RealtimeMediaPacketCodec.MaximumPayloadBytes +
+            RealtimeMediaPacketCodec.TagLength;
+        var packet = new byte[limit + 1];
+        var pcm = new byte[WindowsOpusAudioEncoder.InterleavedSamples * sizeof(float)];
+        var clock = Stopwatch.StartNew();
+        var lastAudio = TimeSpan.Zero;
+        EndPoint source = new IPEndPoint(_peer, 0);
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var now = clock.Elapsed;
+                // WASAPI may produce no packets while the host is quiet. The
+                // control channel owns the desktop lifetime, not an idle UDP path.
+                if (Receiving && now - lastAudio >= TimeSpan.FromSeconds(6)) SetReceiving(false);
+                if (queue.TryRead(now, pcm))
+                {
+                    token.ThrowIfCancellationRequested();
+                    sink.Render(pcm, queue.Buffered > 0, token);
+                    Interlocked.Increment(ref _delivered);
+                    continue;
+                }
+                if (!_socket.Poll(queue.Buffered == 0 ? 50_000 : 5_000, SelectMode.SelectRead)) continue;
+                int n;
+                try { n = _socket.ReceiveFrom(packet, SocketFlags.None, ref source); }
+                catch (SocketException error) when (error.SocketErrorCode == SocketError.WouldBlock) { continue; }
+                catch (SocketException error) when (error.SocketErrorCode == SocketError.MessageSize)
+                { Interlocked.Increment(ref _rejected); continue; }
+                if (n > limit || source is not IPEndPoint remote || !remote.Address.Equals(_peer))
+                { Interlocked.Increment(ref _rejected); continue; }
+                RealtimeMediaOpenedPacket opened;
+                try { opened = RealtimeMediaPacketCodec.Open(packet.AsSpan(0, n), _keys); }
+                catch (ProductSecureEnvelopeException) { Interlocked.Increment(ref _rejected); continue; }
+                now = clock.Elapsed;
+                if (queue.Enqueue(opened, now))
+                {
+                    lastAudio = now;
+                    SetReceiving(true);
+                }
+                else Interlocked.Increment(ref _rejected);
+            }
+        }
+        finally { CryptographicOperations.ZeroMemory(pcm); }
+    }
+
+    public void Dispose()
+    {
+        while (true)
+        {
+            int state = Volatile.Read(ref _state);
+            if (state == 1) throw new InvalidOperationException("Await the desktop audio owner before releasing its keys.");
+            if (state == 3) return;
+            if (Interlocked.CompareExchange(ref _state, 3, state) == state) break;
+        }
+        _keys.Dispose();
+        _activated.Dispose();
+        _socket.Dispose();
+    }
+}

@@ -99,7 +99,7 @@ internal static class RemoteClipboardTests
         var pending = new RemoteControlHostSessionStatus(Guid.NewGuid(), "Laptop", "desktop",
             RemoteControlHostSessionPhase.AwaitingApproval, true, ClipboardRequested: true);
         var row = new RemoteControlHostSessionViewModel(pending, name => name, () => false,
-            (_, input, share) => { calls.Add((input, share)); return Task.CompletedTask; },
+            (_, input, share, audio) => { Require(!audio, "Clipboard approval included sound."); calls.Add((input, share)); return Task.CompletedTask; },
             (_, share) => { calls.Add((true, share)); return Task.CompletedTask; }, _ => Task.CompletedTask);
         Require(row.ShowClipboardDecision && !row.ShareClipboard && !row.ApproveControlCommand.CanExecute(null)
             && row.ApproveViewingCommand.CanExecute(null), "The new session inherited a clipboard decision.");

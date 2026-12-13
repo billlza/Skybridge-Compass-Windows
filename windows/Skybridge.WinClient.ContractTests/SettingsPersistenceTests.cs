@@ -5,6 +5,7 @@ internal static class SettingsPersistenceTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("desktop UDP and sound settings revoke only the corresponding resource owners", AudioPermission),
         ("WebRTC file permission cannot survive a disable, restore, untrusted write or disposal", RemoteFilePermission),
         ("desktop presets publish complete settings and the active profile stays isolated", DesktopPresets),
         ("invalid desktop budgets, sizes and gains cannot start a session", InvalidDesktopChoices),
@@ -33,6 +34,46 @@ internal static class SettingsPersistenceTests
         var store = new SettingsStore(root.FullName);
         Require(store.Save(new SkyBridgeSettings { Language = "ja" }).Succeeded, "Cannot prepare settings.");
         return store;
+    }
+
+    private static Task AudioPermission()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-sound-");
+        try
+        {
+            var store = NewStore(root);
+            using (var service = new SettingsService(store))
+            {
+                var room = service.RoomScreenPermission;
+                var files = service.RemoteFilePermission;
+                Require(service.RemoteAudioPermission.IsCancellationRequested && !room.IsCancellationRequested,
+                    "A new profile allowed audio without a positive decision.");
+                service.EnableRemoteAudio = true;
+                var audio = service.RemoteAudioPermission;
+                Require(audio.CanBeCanceled && !audio.IsCancellationRequested, "No live audio permission.");
+                service.EnableRemoteFileTransfer = false;
+                Require(files.IsCancellationRequested && !room.IsCancellationRequested && !audio.IsCancellationRequested,
+                    "A file preference stopped standalone media.");
+                service.EnableRemoteFileTransfer = true;
+                var next = service.RemoteFilePermission;
+                service.RdEnableUDPTransport = false;
+                Require(!next.IsCancellationRequested && room.IsCancellationRequested && audio.IsCancellationRequested &&
+                    service.EnableRemoteAudio && service.RemoteAudioPermission.IsCancellationRequested,
+                    "Disabling UDP retained a media route, lost the sound preference or revoked files.");
+                service.RdEnableUDPTransport = true;
+                Require(service.RemoteAudioPermission != audio && !service.RemoteAudioPermission.IsCancellationRequested,
+                    "Re-enabling UDP restored the prior media permission.");
+            }
+            using var saved = new SettingsService(store);
+            Require(saved.RuntimeTruth.Trusted && saved.EnableRemoteAudio, "Desktop audio choice was not durable.");
+            var accepted = saved.RemoteAudioPermission;
+            var activeRoom = saved.RoomScreenPermission;
+            saved.EnableRemoteAudio = false;
+            Require(accepted.IsCancellationRequested && !activeRoom.IsCancellationRequested,
+                "Withdrawing system sound stopped an unrelated video-only grant.");
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
     }
 
     private static async Task RemoteFilePermission()

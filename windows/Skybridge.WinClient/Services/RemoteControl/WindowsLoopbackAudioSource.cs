@@ -19,6 +19,7 @@ public sealed class WindowsLoopbackAudioSource : IAsyncDisposable
 {
     private readonly object _gate = new();
     private readonly IWindowsLoopbackCapture _capture;
+    private readonly Task? _activation;
     private RunState? _run;
     private bool _disposed;
     private bool _started;
@@ -28,9 +29,10 @@ public sealed class WindowsLoopbackAudioSource : IAsyncDisposable
     {
     }
 
-    internal WindowsLoopbackAudioSource(IWindowsLoopbackCapture capture)
+    internal WindowsLoopbackAudioSource(IWindowsLoopbackCapture capture, Task? activation = null)
     {
         _capture = capture ?? throw new ArgumentNullException(nameof(capture));
+        _activation = activation;
     }
 
     /// <summary>Completes only after capture, encoding and delivery have stopped.</summary>
@@ -53,7 +55,8 @@ public sealed class WindowsLoopbackAudioSource : IAsyncDisposable
     private long _discontinuities;
 
     /// <summary>
-    /// Returns after WASAPI has started successfully. The caller must observe
+    /// Returns after WASAPI has started, or after preparation for a desktop
+    /// owner that supplies a separate activation signal. The caller must observe
     /// Completion and propagate later failures to its session. The delivery
     /// callback must honor cancellation and must not retain mutable source state.
     /// </summary>
@@ -162,7 +165,14 @@ public sealed class WindowsLoopbackAudioSource : IAsyncDisposable
                     }
                 },
                 () => run.Ready.TrySetResult(),
-                run.Cancellation.Token);
+                run.Cancellation.Token,
+                _activation is null ? null : () =>
+                {
+                    // Block only the dedicated WASAPI thread, before Start.
+                    // No pre-acknowledgement samples can enter the packetizer.
+                    run.Ready.TrySetResult();
+                    _activation.WaitAsync(run.Cancellation.Token).GetAwaiter().GetResult();
+                });
             run.Ready.TrySetCanceled(run.Cancellation.Token);
             run.Frames.Writer.TryComplete();
         }

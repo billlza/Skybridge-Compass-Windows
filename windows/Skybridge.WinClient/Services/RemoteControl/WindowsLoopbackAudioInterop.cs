@@ -21,7 +21,7 @@ internal sealed class WindowsAudioOutputUnavailableException : IOException
 
 internal interface IWindowsLoopbackCapture
 {
-    void Run(Action<WindowsPcmAudioFrame> onFrame, Action onReady, CancellationToken cancellationToken);
+    void Run(Action<WindowsPcmAudioFrame> onFrame, Action onReady, CancellationToken cancellationToken, Action? beforeStart);
 }
 
 internal sealed class WindowsWasapiLoopbackCapture : IWindowsLoopbackCapture
@@ -37,7 +37,7 @@ internal sealed class WindowsWasapiLoopbackCapture : IWindowsLoopbackCapture
     private static readonly Guid AudioClientInterface = new("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
     private static readonly Guid CaptureClientInterface = new("C8ADBD64-E71E-48A0-A4DE-185C395CD317");
 
-    public void Run(Action<WindowsPcmAudioFrame> onFrame, Action onReady, CancellationToken cancellationToken)
+    public void Run(Action<WindowsPcmAudioFrame> onFrame, Action onReady, CancellationToken cancellationToken, Action? beforeStart)
     {
         ArgumentNullException.ThrowIfNull(onFrame);
         ArgumentNullException.ThrowIfNull(onReady);
@@ -46,11 +46,11 @@ internal sealed class WindowsWasapiLoopbackCapture : IWindowsLoopbackCapture
             throw new PlatformNotSupportedException("System audio capture requires Windows 10 version 2004 or later.");
         }
 
-        RunWindows(onFrame, onReady, cancellationToken);
+        RunWindows(onFrame, onReady, cancellationToken, beforeStart);
     }
 
     [SupportedOSPlatform("windows10.0.19041")]
-    private static void RunWindows(Action<WindowsPcmAudioFrame> onFrame, Action onReady, CancellationToken cancellationToken)
+    private static void RunWindows(Action<WindowsPcmAudioFrame> onFrame, Action onReady, CancellationToken cancellationToken, Action? beforeStart)
     {
         RequireSuccess(CoInitializeEx(IntPtr.Zero, 0), "initialize capture COM apartment");
         IMMDeviceEnumerator? enumerator = null;
@@ -89,6 +89,10 @@ internal sealed class WindowsWasapiLoopbackCapture : IWindowsLoopbackCapture
             interfaceId = CaptureClientInterface;
             RequireSuccess(audio.GetService(ref interfaceId, out var captureObject), "open loopback capture service");
             capture = (IAudioCaptureClient)captureObject;
+            // The desktop owner can prepare this device before acknowledging
+            // the request. Start capture only when that transaction is active.
+            beforeStart?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
             RequireSuccess(audio.Start(), "start loopback capture");
             started = true;
             onReady();

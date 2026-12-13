@@ -1252,9 +1252,18 @@
   <data name="SettingsRemoteDesktopAudioRedirectLabel.Text" xml:space="preserve">
     <value>オーディオリダイレクト</value>
   </data>
-  <data name="SettingsRemoteDesktopAudioRedirectUnavailable.Text" xml:space="preserve">
-    <value>現在利用不可</value>
-  </data>
+  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>LAN では UDP が必要です。システム音声の共有には接続ごとにホストの許可が必要です。</value></data>
+  <data name="RemoteHostSystemAudio.Text" xml:space="preserve"><value>この端末のシステム音声も共有する（マイクを除く）</value></data>
+  <data name="RemoteHostAudioGranted" xml:space="preserve"><value>システム音声を許可済み</value></data>
+  <data name="RemoteUdpDisabled" xml:space="preserve"><value>画面を共有するにはリモートデスクトップの設定で UDP を有効にしてください。</value></data>
+  <data name="RemoteViewerSound.Text" xml:space="preserve"><value>相手のシステム音声を要求</value></data>
+  <data name="RemoteAudioDisabled" xml:space="preserve"><value>リモートデスクトップの設定で音声転送と UDP を有効にしてください。</value></data>
+  <data name="RemoteViewerAudioWaiting" xml:space="preserve"><value>システム音声を待機中</value></data>
+  <data name="RemoteViewerAudioReceiving" xml:space="preserve"><value>システム音声を受信中</value></data>
+  <data name="RemoteSoundPrompt" xml:space="preserve"><value>48 kHz ステレオ出力を選択します。この接続ではペアリング済みの相手からのみシステム音声を受信します。</value></data>
+  <data name="RemoteSoundRequest" xml:space="preserve"><value>画面と音声を要求</value></data>
+  <data name="RemoteSoundLowLatency" xml:space="preserve"><value>低遅延</value></data>
+  <data name="RemoteSoundHighFidelity" xml:space="preserve"><value>高音質</value></data>
   <data name="SettingsRemoteDesktopFileTransferLabel.Text" xml:space="preserve">
     <value>ファイル転送を有効化</value>
   </data>

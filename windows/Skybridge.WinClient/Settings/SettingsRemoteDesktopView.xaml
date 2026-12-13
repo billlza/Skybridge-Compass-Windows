@@ -23,7 +23,7 @@
     • 交互       — 启用剪贴板同步 toggle REAL-FULL (→ EnableClipboardSync, gates the existing
                   WindowsClipboardSyncService), 启用文件传输 toggle (→ EnableRemoteFileTransfer),
                   鼠标灵敏度 slider 0.1…3.0 (→ MouseSensitivity), 双击间隔 slider 200…1000
-                  (→ DoubleClickInterval); 音频重定向 (LOCKED "暂不可用"), 触控板手势
+                  (→ DoubleClickInterval); 音频重定向（受本机设置与逐次批准控制）, 触控板手势
                   (OMIT-APPLE-ONLY).
     • 网络优化   — 启用带宽自适应 toggle (→ RdEnableAdaptiveQuality), 启用UDP传输 toggle
                   (→ RdEnableUDPTransport), 启用数据压缩 — 网络压缩级别 slider 0…9
@@ -395,27 +395,20 @@
                         IsOn="{Binding Settings.EnableClipboardSync, Mode=TwoWay}" />
                 </Grid>
 
-                <!-- 音频重定向 — LOCKED/unavailable ("暂不可用", Mac itself sanitizes off) -->
+                <!-- The host still approves sound separately for each requesting viewer. -->
                 <Grid ColumnSpacing="12" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2">
-                        <TextBlock
-                            x:Uid="SettingsRemoteDesktopAudioRedirectLabel"
-                            Text="音频重定向"
-                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                        <TextBlock
-                            x:Uid="SettingsRemoteDesktopAudioRedirectUnavailable"
-                            Text="暂不可用"
-                            FontSize="11"
-                            Foreground="{StaticResource SkyBridgeWarningBrush}" />
+                        <TextBlock x:Uid="SettingsRemoteDesktopAudioRedirectLabel" Text="音频重定向"
+                                   Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                        <TextBlock x:Uid="SettingsRemoteDesktopAudioRedirectHint" TextWrapping="Wrap"
+                                   FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
                     </StackPanel>
-                    <ToggleSwitch
-                        Grid.Column="1"
-                        IsOn="False"
-                        IsEnabled="False" />
+                    <ToggleSwitch Grid.Column="1" AutomationProperties.AutomationId="Skybridge.Settings.DesktopAudio"
+                                  IsOn="{Binding Settings.EnableRemoteAudio, Mode=TwoWay}" />
                 </Grid>
 
                 <!-- 启用文件传输 toggle → EnableRemoteFileTransfer -->

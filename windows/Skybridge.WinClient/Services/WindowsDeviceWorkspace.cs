@@ -355,6 +355,16 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     private readonly Func<string>? _readPqcMode;
     private readonly Func<DesktopStreamPreferences> _desktopPreferences = () => DesktopStreamPreferences.Default;
 
+    private readonly SettingsService? _desktopSettings;
+    internal event EventHandler<SettingsChangedEventArgs> DesktopPreferencesChanged
+    {
+        add { if (_desktopSettings is not null) _desktopSettings.SettingsChanged += value; }
+        remove { if (_desktopSettings is not null) _desktopSettings.SettingsChanged -= value; }
+    }
+
+    internal CancellationToken RemoteAudioPermission => _desktopSettings?.RemoteAudioPermission ?? new CancellationToken(true);
+    internal CancellationToken RoomScreenPermission => _desktopSettings?.RoomScreenPermission ?? new CancellationToken(true);
+
     internal DesktopStreamPreferences DesktopPreferences() => _desktopPreferences();
 
     internal RemoteClipboardHub? RemoteClipboard { get; init; }
@@ -363,6 +373,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     {
         _readPqcMode = settings.RequirePqcMode;
         _desktopPreferences = settings.RequireDesktopPreferences;
+        _desktopSettings = settings;
     }
 
     public WindowsDeviceWorkspace()
@@ -791,7 +802,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                 throw new InvalidOperationException("The selected network is no longer available. Refresh and select the connected network again.");
             }
 
-            var host = new WindowsRemoteControlHost(identity, RemoteClipboard, DesktopPreferences);
+            var host = new WindowsRemoteControlHost(identity, RemoteClipboard, DesktopPreferences, () => RemoteAudioPermission);
             var generation = Interlocked.Increment(ref _generation);
             Action<WindowsRemoteControlHostStatus> handler = status =>
             {
@@ -860,8 +871,8 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         }
     }
 
-    internal Task ApproveSessionAsync(Guid sessionId, bool allowInput, bool shareClipboard, CancellationToken cancellationToken = default) =>
-        RunHostOperationAsync(host => host.ApproveSessionAsync(sessionId, allowInput, shareClipboard, cancellationToken), cancellationToken);
+    internal Task ApproveSessionAsync(Guid sessionId, bool allowInput, bool shareClipboard, bool shareAudio, CancellationToken cancellationToken = default) =>
+        RunHostOperationAsync(host => host.ApproveSessionAsync(sessionId, allowInput, shareClipboard, shareAudio, cancellationToken), cancellationToken);
 
     internal Task TransferInputAsync(Guid sessionId, bool shareClipboard, CancellationToken cancellationToken = default) =>
         RunHostOperationAsync(host => host.TransferInputAsync(sessionId, shareClipboard, cancellationToken), cancellationToken);

@@ -19,6 +19,7 @@ internal static class RemoteControlHostAccessTests
         ("host stale revocation completion cannot overlap or retire a newer handoff", RemovedOwnerDuringHandoff),
         ("host legacy connections cannot coexist with managed viewers", LegacyExclusion),
         ("host access wire matches version roles revisions and immutable input leases", Wire),
+        ("host system audio requires a new unchecked decision for each requesting viewer", AudioRow),
         ("host session UI commands retain exact session identity and role boundaries", SessionRow)
     ];
 
@@ -331,14 +332,46 @@ internal static class RemoteControlHostAccessTests
         return Task.CompletedTask;
     }
 
+    private static Task AudioRow()
+    {
+        var id = Guid.NewGuid();
+        var pending = new RemoteControlHostSessionStatus(id, "Controller", "peer",
+            RemoteControlHostSessionPhase.AwaitingApproval, true, AudioRequested: true);
+        var decisions = new List<(bool Input, bool Sound)>();
+        var row = new RemoteControlHostSessionViewModel(pending, key => key, () => false,
+            (peer, input, clipboard, audio) =>
+            {
+                Require(peer == id && !clipboard, "Wrong viewer or unexpected clipboard.");
+                decisions.Add((input, audio));
+                return Task.CompletedTask;
+            }, (_, _) => Task.CompletedTask, _ => Task.CompletedTask);
+        Require(!row.ShareAudio && row.ShowAudioDecision && !row.ApproveControlCommand.CanExecute(null) &&
+            !row.ApproveViewingCommand.CanExecute(null), "A pending audio decision implicitly granted access.");
+        row.ShareAudio = true;
+        Require(row.ApproveControlCommand.CanExecute(null) && row.ApproveViewingCommand.CanExecute(null),
+            "A checked audio decision did not allow viewing.");
+        row.ApproveViewingCommand.Execute(null);
+        Require(decisions.SequenceEqual([(false, true)]), "Sound sharing granted input.");
+        row.Apply(pending with { Phase = RemoteControlHostSessionPhase.Viewing });
+        Require(!row.ShareAudio && !row.ShowAudioDecision && row.StatusText.Contains("RemoteHostAudioGranted"),
+            "A viewing grant did not display its audio permission.");
+        row.Apply(pending);
+        Require(!row.ShareAudio && !row.ApproveViewingCommand.CanExecute(null), "A previous decision was replayed.");
+        row.Apply(pending with { AudioRequested = false });
+        row.ShareAudio = true;
+        Require(!row.ShareAudio && !row.ShowAudioDecision, "A silent session acquired system audio.");
+        return Task.CompletedTask;
+    }
+
     private static Task SessionRow()
     {
         var id = Guid.NewGuid();
         var calls = new List<(Guid, bool)>();
         var row = new RemoteControlHostSessionViewModel(new(id, "Viewer", "device", RemoteControlHostSessionPhase.AwaitingApproval, true),
             key => key, () => false,
-            (session, input, clipboard) =>
+            (session, input, clipboard, audio) =>
             {
+                Require(!audio, "A silent session approved audio.");
                 Require(!clipboard, "Viewing-only approval must not grant clipboard access.");
                 calls.Add((session, input));
                 return Task.CompletedTask;

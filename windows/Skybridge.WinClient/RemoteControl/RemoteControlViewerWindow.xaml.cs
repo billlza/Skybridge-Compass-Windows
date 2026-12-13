@@ -25,6 +25,7 @@ public sealed partial class RemoteControlViewerWindow : Window
     private Task? _shutdownOperation;
     private Task? _stopOperation;
     private Action<RemoteControlAccess>? _accessHandler;
+    private Action? _audioHandler;
     private Task _observation = Task.CompletedTask;
     private string _localFingerprint = "";
     private bool _refreshing, _closing, _shutdownComplete, _peerUpdatePending;
@@ -50,6 +51,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         PeerPicker.ItemsSource = _peers;
         _sourcePeers.CollectionChanged += OnPeersChanged;
         _codes.PeerChanged += OnRoomChanged;
+        _workspace.DesktopPreferencesChanged += OnDesktopPreferencesChanged;
         if (_workspace.RemoteClipboard is { } clipboard) clipboard.Changed += OnClipboardChanged;
         AppWindow.Closing += OnClosing;
         Closed += OnClosed;
@@ -130,9 +132,23 @@ public sealed partial class RemoteControlViewerWindow : Window
         }) && !_closing) throw new InvalidOperationException("The viewer could not display the clipboard permission change.");
     }
 
+    private void OnDesktopPreferencesChanged(object? sender, SettingsChangedEventArgs args)
+    {
+        if (args.PropertyName is not ("" or nameof(SettingsService.EnableRemoteAudio) or nameof(SettingsService.RdEnableUDPTransport)))
+            return;
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closing) return;
+            RequestSound.IsChecked = false;
+            UpdateActions();
+        }) && !_closing)
+            throw new InvalidOperationException("The viewer could not update its audio permission.");
+    }
+
     private void OnPeerChanged(object sender, SelectionChangedEventArgs args)
     {
         if (ShareClipboard is not null) ShareClipboard.IsChecked = false;
+        if (RequestSound is not null) RequestSound.IsChecked = false;
         UpdateActions();
     }
 
@@ -154,6 +170,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         ConnectButton.IsEnabled = false;
         RefreshButton.IsEnabled = false;
         ShareClipboard.IsEnabled = false;
+        RequestSound.IsEnabled = false;
         ShareRoomButton.IsEnabled = false;
         DisconnectButton.IsEnabled = true;
         StatusText.Text = _text("RemoteViewerAuthenticating");
@@ -164,6 +181,8 @@ public sealed partial class RemoteControlViewerWindow : Window
                 ? _workspace.RemoteClipboard?.Request() ?? throw new InvalidOperationException(_text("RemoteViewerClipboardUnavailable.Text"))
                 : null;
             ShareClipboard.IsChecked = false;
+            var soundRequested = RequestSound.IsChecked == true;
+            RequestSound.IsChecked = false;
             var preferences = _workspace.DesktopPreferences();
             WindowsRemoteControlViewer connection;
             if (peer is RoomChoice selected)
@@ -173,14 +192,26 @@ public sealed partial class RemoteControlViewerWindow : Window
             }
             else if (peer is LanChoice lan)
             {
+                var sound = soundRequested ? await ChooseAudioAsync(account, token) : null;
+                if (soundRequested && sound is null)
+                {
+                    StatusText.Text = _text("RemoteViewerChoose");
+                    await StopConnectionAsync();
+                    return;
+                }
+                token.ThrowIfCancellationRequested();
+                if (_currentAccount() != account || PeerPicker.SelectedItem is not LanChoice current || current != lan)
+                    throw new InvalidOperationException(_text("WebRtcPeerChanged"));
                 using var authority = await _workspace.PrepareViewerAuthenticationAsync(lan.Candidate, account, token);
-                connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, preferences, token);
+                connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, preferences, sound, token);
             }
             else throw new InvalidOperationException("Select a verified desktop.");
             _connection = connection;
             StartInput(connection, token);
             _accessHandler = access => OnAccessChanged(connection, access);
             connection.AccessChanged += _accessHandler;
+            _audioHandler = () => OnAudioChanged(connection);
+            connection.AudioActivityChanged += _audioHandler;
             _observation = ObserveAsync(connection);
             StatusText.Text = _text("RemoteViewerWaitingApproval");
             _ = await connection.Ready.WaitAsync(token);
@@ -229,10 +260,27 @@ public sealed partial class RemoteControlViewerWindow : Window
         {
             if (_closing || _connection != owner || _stopOperation is not null) return;
             if (_inputGrant != access) { ClearInputState(); _inputGrant = access; }
-            StatusText.Text = _text(!access.AllowsInput ? "RemoteViewerObserving" :
-                owner.SharesClipboard ? "RemoteClipboardActive" : "RemoteViewerControlling");
+            ShowStatus(owner, access);
         }) && !_closing)
             throw new InvalidOperationException("The viewer window could not receive the host's input ownership update.");
+    }
+
+    private void OnAudioChanged(WindowsRemoteControlViewer owner)
+    {
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_closing && _connection == owner && _stopOperation is null && owner.Access is { } access)
+                ShowStatus(owner, access);
+        }) && !_closing)
+            throw new InvalidOperationException("The viewer window could not receive the audio status.");
+    }
+
+    private void ShowStatus(WindowsRemoteControlViewer owner, RemoteControlAccess access)
+    {
+        StatusText.Text = _text(!access.AllowsInput ? "RemoteViewerObserving" :
+            owner.SharesClipboard ? "RemoteClipboardActive" : "RemoteViewerControlling");
+        if (owner.ReceivesAudio)
+            StatusText.Text += " · " + _text(owner.ReceivingAudio ? "RemoteViewerAudioReceiving" : "RemoteViewerAudioWaiting");
     }
 
     private async Task ObserveAsync(WindowsRemoteControlViewer connection)
@@ -284,6 +332,8 @@ public sealed partial class RemoteControlViewerWindow : Window
         _inputs?.Writer.TryComplete();
         VideoElement.SetMediaPlayer(null);
         connection.AccessChanged -= _accessHandler;
+        connection.AudioActivityChanged -= _audioHandler;
+        _audioHandler = null;
         _accessHandler = null;
         await connection.DisposeAsync();
         await _inputPump;
@@ -309,6 +359,10 @@ public sealed partial class RemoteControlViewerWindow : Window
         ShareRoomButton.Content = _text(Sharing ? "WebRtcStopSharing" : "WebRtcShareScreen");
         var clipboardEnabled = _workspace.RemoteClipboard?.Enabled == true;
         ShareClipboard.IsEnabled = idle && clipboardEnabled && PeerPicker.SelectedItem is PeerChoice;
+        RequestSound.Visibility = idle && PeerPicker.SelectedItem is LanChoice ? Visibility.Visible : Visibility.Collapsed;
+        RequestSound.IsEnabled = idle && !_workspace.RemoteAudioPermission.IsCancellationRequested;
+        ToolTipService.SetToolTip(RequestSound, RequestSound.IsEnabled
+            ? _text("RemoteViewerSound.Text") : _text("RemoteAudioDisabled"));
         ClipboardHint.Visibility = idle && !clipboardEnabled ? Visibility.Visible : Visibility.Collapsed;
         PeerPicker.IsEnabled = idle;
         RefreshButton.IsEnabled = idle;
@@ -352,6 +406,7 @@ public sealed partial class RemoteControlViewerWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _sourcePeers.CollectionChanged -= OnPeersChanged;
+        _workspace.DesktopPreferencesChanged -= OnDesktopPreferencesChanged;
         _codes.PeerChanged -= OnRoomChanged;
         if (_workspace.RemoteClipboard is { } clipboard) clipboard.Changed -= OnClipboardChanged;
         AppWindow.Closing -= OnClosing;

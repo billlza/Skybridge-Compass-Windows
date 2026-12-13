@@ -27,6 +27,11 @@
                             <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding DeviceId}" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <CheckBox IsChecked="{Binding ShareAudio, Mode=TwoWay}"
+                                      Visibility="{Binding ShowAudioDecision, Converter={StaticResource ClipboardDecisionVisibility}}"
+                                      AutomationProperties.AutomationId="Skybridge.RemoteControl.Host.SystemAudio">
+                                <TextBlock x:Uid="RemoteHostSystemAudio" TextWrapping="Wrap" />
+                            </CheckBox>
                             <CheckBox IsChecked="{Binding ShareClipboard, Mode=TwoWay}"
                                       Visibility="{Binding ShowClipboardDecision, Converter={StaticResource ClipboardDecisionVisibility}}"
                                       AutomationProperties.AutomationId="Skybridge.RemoteControl.Host.Clipboard">

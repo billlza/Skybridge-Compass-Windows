@@ -19,6 +19,7 @@ internal static class WindowsRemoteControlAudioAdvertisementTests
         ("remote audio discontinuity does not combine unrelated samples", PacketizerDiscontinuity),
         ("remote audio Opus packets decode real stereo samples", OpusRoundTrip),
         ("remote audio rejects unsupported modes and incomplete PCM", RejectInvalidAudio),
+        ("desktop audio prepares without opening capture until the stream acknowledgement", PreparedCapture),
         ("remote audio startup waits for device readiness and stop drains owners", AudioLifecycle),
         ("remote audio delivery failure terminates capture", AudioDeliveryFailure),
         ("remote audio startup failure is observable", AudioStartupFailure),
@@ -111,6 +112,40 @@ internal static class WindowsRemoteControlAudioAdvertisementTests
         var packetizer = new WindowsPcmAudioPacketizer();
         Throws<InvalidDataException>(() => packetizer.Append(new short[3], false, _ => { }));
         return Task.CompletedTask;
+    }
+
+    private static async Task PreparedCapture()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        foreach (bool accept in new[] { false, true })
+        {
+            var activation = Signal();
+            var captured = Signal();
+            var delivered = Signal();
+            await using var source = new WindowsLoopbackAudioSource(new CaptureStub((send, ready, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                captured.TrySetResult();
+                ready();
+                send(new(new short[WindowsOpusAudioEncoder.InterleavedSamples], 0, false));
+                token.WaitHandle.WaitOne();
+            }), activation.Task);
+            await source.StartAsync((_, _) =>
+            {
+                delivered.TrySetResult();
+                return ValueTask.CompletedTask;
+            }, cancellationToken: deadline.Token);
+            Check(!captured.Task.IsCompleted && !delivered.Task.IsCompleted && source.CapturedFrames == 0,
+                "Capture ran while the acknowledgement was still pending.");
+            if (accept)
+            {
+                activation.SetResult();
+                await delivered.Task.WaitAsync(deadline.Token);
+            }
+            await source.StopAsync(deadline.Token);
+            Equal(accept, captured.Task.IsCompleted, "A withdrawn or active capture had the wrong lifecycle.");
+            Equal(accept ? 1L : 0L, source.EncodedFrames, "The queue included audio before activation.");
+        }
     }
 
     private static async Task AudioLifecycle()
@@ -363,7 +398,11 @@ internal static class WindowsRemoteControlAudioAdvertisementTests
 
     private sealed class CaptureStub(Action<Action<WindowsPcmAudioFrame>, Action, CancellationToken> run) : IWindowsLoopbackCapture
     {
-        public void Run(Action<WindowsPcmAudioFrame> onFrame, Action onReady, CancellationToken token) => run(onFrame, onReady, token);
+        public void Run(Action<WindowsPcmAudioFrame> onFrame, Action onReady, CancellationToken token, Action? beforeStart)
+        {
+            beforeStart?.Invoke();
+            run(onFrame, onReady, token);
+        }
     }
 
     private sealed class AdvertisementBackendStub : IWindowsDnsSdAdvertisementBackend

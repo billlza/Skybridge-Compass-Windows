@@ -47,12 +47,8 @@ internal sealed class WindowsRemoteControlStream : IRemoteControlHostStream
         await _prepared.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         if (_configuration.AudioRedirectionEnabled == true)
         {
-            _audio = new WindowsLoopbackAudioSource();
-            await _audio.StartAsync(async (frame, token) =>
-            {
-                await _started.Task.WaitAsync(token).ConfigureAwait(false);
-                await _sendAudio(frame, token).ConfigureAwait(false);
-            }, _configuration.AudioMode!, _lifetime.Token).ConfigureAwait(false);
+            _audio = new WindowsLoopbackAudioSource(new WindowsWasapiLoopbackCapture(), _started.Task);
+            await _audio.StartAsync(_sendAudio, _configuration.AudioMode!, _lifetime.Token).ConfigureAwait(false);
         }
         Completion = ObserveWorkersAsync(_lifetime, _videoTask, _audio?.Completion);
     }

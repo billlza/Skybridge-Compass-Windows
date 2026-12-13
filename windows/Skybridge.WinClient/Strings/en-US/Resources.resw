@@ -1289,9 +1289,18 @@
   <data name="SettingsRemoteDesktopAudioRedirectLabel.Text" xml:space="preserve">
     <value>Audio Redirection</value>
   </data>
-  <data name="SettingsRemoteDesktopAudioRedirectUnavailable.Text" xml:space="preserve">
-    <value>Unavailable</value>
-  </data>
+  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>Requires UDP on the LAN. The host approves system audio separately for each connection.</value></data>
+  <data name="RemoteHostSystemAudio.Text" xml:space="preserve"><value>Also share system audio from this device (no microphone)</value></data>
+  <data name="RemoteHostAudioGranted" xml:space="preserve"><value>System audio permitted</value></data>
+  <data name="RemoteUdpDisabled" xml:space="preserve"><value>Enable UDP in Remote Desktop settings before sharing a WebRTC screen.</value></data>
+  <data name="RemoteViewerSound.Text" xml:space="preserve"><value>Request system audio from the host</value></data>
+  <data name="RemoteAudioDisabled" xml:space="preserve"><value>Enable audio redirection and UDP in Remote Desktop settings first.</value></data>
+  <data name="RemoteViewerAudioWaiting" xml:space="preserve"><value>Waiting for system audio</value></data>
+  <data name="RemoteViewerAudioReceiving" xml:space="preserve"><value>Receiving system audio</value></data>
+  <data name="RemoteSoundPrompt" xml:space="preserve"><value>Choose a 48 kHz stereo output. Only this paired host can send audio for this connection.</value></data>
+  <data name="RemoteSoundRequest" xml:space="preserve"><value>Request screen and sound</value></data>
+  <data name="RemoteSoundLowLatency" xml:space="preserve"><value>Low latency</value></data>
+  <data name="RemoteSoundHighFidelity" xml:space="preserve"><value>High fidelity</value></data>
   <data name="SettingsRemoteDesktopFileTransferLabel.Text" xml:space="preserve">
     <value>Enable File Transfer</value>
   </data>

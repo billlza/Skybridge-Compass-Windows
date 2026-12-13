@@ -160,7 +160,7 @@ public sealed partial class MainWindow
             _audioNetworksTask = null;
             _audioNetworkNotice = null;
             _audioCatalogObservedFailure = null;
-            _audioCatalogTask = ReadAudioOutputsAsync(_audioCatalogCancellation.Token);
+            _audioCatalogTask = AudioOutputCatalog.ReadNativeAsync(_audioCatalogCancellation.Token);
             var outputs = await _audioCatalogTask;
             _audioNetworksTask = WindowsDeviceWorkspace.OperatorNetworkInterfacesAsync(_audioCatalogCancellation.Token);
             try
@@ -203,22 +203,6 @@ public sealed partial class MainWindow
             _audioCatalogCancellation.Dispose(); _audioCatalogCancellation = null;
             _audioChanging = false; UpdateAudioStatus();
         }
-    }
-    private static async Task<IReadOnlyList<AudioOutputEndpoint>> ReadAudioOutputsAsync(CancellationToken token)
-    {
-        var completion = new TaskCompletionSource<IReadOnlyList<AudioOutputEndpoint>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var worker = new Thread(() =>
-        {
-            try
-            {
-                if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native audio output selection requires Windows.");
-                completion.TrySetResult(WindowsPcmDevice.ReadOutputs(token));
-            }
-            catch (Exception error) { completion.TrySetException(error); }
-        }) { IsBackground = true, Name = "SkyBridge output devices" };
-        worker.Start();
-        try { return await completion.Task.ConfigureAwait(false); }
-        finally { await Task.Run(worker.Join).ConfigureAwait(false); }
     }
     private async void OnAudioReceiveStart(object sender, RoutedEventArgs args)
     {

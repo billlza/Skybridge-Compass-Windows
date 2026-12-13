@@ -1,4 +1,7 @@
 using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.RemoteControl;
@@ -9,6 +12,11 @@ internal static class RemoteControlViewerSessionTests
         "Test account", "NEBULA-TEST", "id:11111111-1111-4111-8111-111111111111", "Test Windows device");
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
+        ("desktop audio primes without holding a single notification or padding the device", AudioPriming),
+        ("desktop audio playout rejects duplicates, bounds reordering and conceals only proven gaps", AudioQueue),
+        ("desktop audio viewer binds 48 kHz stereo Opus to the approved session and authenticated host", AudioPlayback),
+        ("desktop audio waits through a quiet endpoint without inventing frames or withdrawing access", QuietEndpoint),
+        ("desktop audio cannot start with a missing output or inconsistent stream receipt", AudioNoFallback),
         ("LAN desktop sends the selected profile without changing identity or access", SelectedProfile),
         ("viewer applies pointer gain once per movement and resets it with the grant", PointerGain),
         ("desktop video delivery enforces local budget and adapts without idle credit", DeliveryBudget),
@@ -33,6 +41,211 @@ internal static class RemoteControlViewerSessionTests
     // Structural access-unit fixture; native decoding is a separate platform test.
     private static readonly byte[] AccessUnit = [0, 0, 0, 1, 0x67, 0x42, 1, 0, 0, 0, 1, 0x68, 1, 0, 0, 0, 1, 0x65, 1];
     private static byte[] Frame(ulong sequence = 1) => RemoteControlWire.EncodeH264Frame(AccessUnit, 1280, 720, 1_788_860_000 + sequence, true, sequence);
+
+    // Broadband diagnostic noise, generated locally. The real Concentus
+    // encoder and decoder, socket and media keys are used in both modes.
+    private static byte[] EncodeNoise(WindowsOpusAudioEncoder encoder, int n)
+    {
+        var samples = new short[WindowsOpusAudioEncoder.InterleavedSamples];
+        var generator = new Random(1324 + n);
+        for (var i = 0; i < samples.Length; i++) samples[i] = (short)generator.Next(-7000, 7000);
+        return encoder.Encode(new(samples, (ulong)n * 960, false)).Payload;
+    }
+
+    private static Task AudioQueue()
+    {
+        using var encoder = new WindowsOpusAudioEncoder("low-latency");
+        var data = EncodeNoise(encoder, 0);
+        static TimeSpan At(int ms) => TimeSpan.FromMilliseconds(ms);
+        var output = new byte[WindowsOpusAudioEncoder.InterleavedSamples * sizeof(float)];
+        RealtimeMediaOpenedPacket Packet(ulong sequence) => new(data.ToArray(), 1, sequence, sequence * 960, 1, sequence + 42);
+        using var queue = new DesktopAudioPlayout("low-latency");
+        Require(queue.Enqueue(Packet(1), At(0)) && queue.Enqueue(Packet(0), At(8)), "Reordering failed.");
+        var replay = Packet(1);
+        Require(!queue.Enqueue(replay, At(18)) && replay.Payload.All(b => b == 0) && !queue.TryRead(At(39), output),
+            "Duplicate retained audio or playback preceded the configured delay.");
+        Require(queue.TryRead(At(40), output) && !queue.TryRead(At(59), output) && queue.TryRead(At(60), output),
+            "A reordered packet was lost or delivered at the wrong time.");
+        Require(!queue.TryRead(At(80), output) && queue.Concealed == 0 && !queue.Enqueue(Packet(0), At(80)),
+            "A stale datagram or an unconfirmed gap produced output.");
+        Require(queue.Enqueue(Packet(3), At(81)) && queue.TryRead(At(82), output) && queue.Concealed == 1 &&
+            queue.TryRead(At(100), output) && queue.Buffered == 0, "A confirmed single loss broke the playout clock.");
+        Throws<InvalidDataException>(() => queue.Enqueue(Packet(4) with { Flags = 2 }, At(110)));
+        Throws<InvalidDataException>(() => queue.Enqueue(Packet(4) with { Payload = [] }, At(110)));
+        for (ulong seq = 4; seq < 19; seq++) queue.Enqueue(Packet(seq), At(115));
+        Require(queue.Buffered == 5 && queue.Discarded == 10 && !queue.Enqueue(Packet(4), At(125)),
+            "Desktop audio exceeded its 100 ms backlog or admitted stale audio.");
+        using var high = new DesktopAudioPlayout("high-fidelity");
+        high.Enqueue(Packet(7) with { Flags = 2 }, At(5));
+        Require(!high.TryRead(At(144), output) && high.TryRead(At(145), output), "The high fidelity startup delay changed.");
+        return Task.CompletedTask;
+    }
+
+    private static Task AudioPriming()
+    {
+        foreach (bool longer in new[] { false, true })
+        {
+            var device = new AudioCaptureReceiveSessionTests.NativeDevice(new());
+            device.Client.ExpectedFormat = new(48_000, 2, 32, 32, true, 3);
+            var samples = new byte[7_680];
+            MemoryMarshal.Cast<byte, float>(samples.AsSpan()).Fill(0.25f);
+            using (var output = new WindowsDesktopAudioOutput(device))
+            {
+                output.Render(samples, longer, CancellationToken.None);
+                Require(device.Client.StartCalls == (longer ? 0 : 1), "Incorrect pre-roll boundary.");
+                if (longer) output.Render(samples, false, CancellationToken.None);
+                Require(device.Client.StartCalls == 1 && device.Client.QueuedFrames == (longer ? 1920 : 960) &&
+                    device.Client.Submissions.All(block => block.SequenceEqual(samples)),
+                    "The device was padded or submitted the wrong packet.");
+                using var stop = new CancellationTokenSource();
+                stop.Cancel();
+                Throws<OperationCanceledException>(() => output.Render(samples, false, stop.Token));
+            }
+            Require(device.DisposeCalls == 1 && device.Client.DisposeCalls == 1 && !device.WrongThread,
+                "The output was not disposed on its opening thread.");
+        }
+        return Task.CompletedTask;
+    }
+
+    private sealed class ObservedOutput : IDesktopAudioOutput
+    {
+        internal readonly TaskCompletionSource Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Resumed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Renders;
+        internal bool Released;
+        internal int ThreadId = -1;
+
+        public void Render(byte[] pcm, bool moreBuffered, CancellationToken token)
+        {
+            Require(!Released && ThreadId == Environment.CurrentManagedThreadId, "Output moved to another owner.");
+            token.ThrowIfCancellationRequested();
+            var samples = MemoryMarshal.Cast<byte, float>(pcm);
+            double energy = 0;
+            foreach (var sample in samples) energy += sample * sample;
+            Require(samples.Length == 1920 && energy > 0.01 && double.IsFinite(energy), "Missing the stereo signal.");
+            var count = Interlocked.Increment(ref Renders);
+            if (count == 4) Ready.TrySetResult();
+            if (count == 5) Resumed.TrySetResult();
+        }
+
+        public void Dispose()
+        {
+            Require(!Released && ThreadId == Environment.CurrentManagedThreadId, "Wrong output cleanup owner.");
+            Released = true;
+        }
+
+        internal IDesktopAudioOutput Open()
+        {
+            Require(ThreadId == -1, "Output reopened.");
+            ThreadId = Environment.CurrentManagedThreadId;
+            return this;
+        }
+    }
+
+    private static async Task AudioPlayback()
+    {
+        foreach (var mode in new[] { "low-latency", "high-fidelity" })
+        {
+            using var fixture = new Fixture();
+            using var consent = new CancellationTokenSource();
+            var target = new ObservedOutput();
+            using var session = fixture.Session((_, _) => Task.CompletedTask, audio: new(mode, consent.Token, target.Open));
+            var run = session.RunAsync(fixture.Token);
+            var config = await fixture.ReadConfiguration();
+            config.Validate(IPAddress.Loopback, fixture.SessionId);
+            Require(config.AudioRedirectionEnabled == true && config.AudioMode == mode &&
+                config.MediaFallbackPolicy == "fail-fast" && config.CompatibilityAudioFallbackEnabled == false &&
+                config.MediaAudioEndpoint is { Host: "127.0.0.1", Port: > 0 } && !session.Ready.IsCompleted,
+                "The request changed its media binding or falsely reported readiness.");
+            var destination = new IPEndPoint(IPAddress.Loopback, config.MediaAudioEndpoint!.Port);
+            using var host = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            using var encoder = new WindowsOpusAudioEncoder(mode);
+            var packets = Enumerable.Range(0, 4).Select(i => fixture.Media.SealNext(EncodeNoise(encoder, i), (ulong)i * 960,
+                mode == "low-latency" ? (ushort)1 : (ushort)2)).ToArray();
+            var invalid = packets[0].ToArray();
+            invalid[^1] ^= 1;
+            await host.SendAsync(invalid, destination, fixture.Token);
+            await host.SendAsync(new byte[2048], destination, fixture.Token);
+            Require(target.Renders == 0 && session.Access is null, "Desktop sound preceded the grant.");
+            await fixture.Acknowledge(config, new(1,1,"observer",null),audio:true);
+            Require(!(await session.Ready).AllowsInput, "Playback enabled remote input.");
+            foreach (var index in new[] { 1, 1, 0, 2, 3, 3 }) await host.SendAsync(packets[index], destination, fixture.Token);
+            await target.Ready.Task.WaitAsync(fixture.Token);
+            await consent.CancelAsync();
+            await ThrowsAsync<InvalidOperationException>(() => run);
+            Require(target.Released && target.Renders == 4 && session.Access is null,
+                "Withdrawal retained the observer or a duplicate produced sound.");
+        }
+    }
+
+    private static async Task QuietEndpoint()
+    {
+        using var fixture = new Fixture(TimeSpan.FromSeconds(16));
+        using var permission = new CancellationTokenSource();
+        var output = new ObservedOutput();
+        using var session = fixture.Session((_, _) => Task.CompletedTask,
+            audio: new("low-latency", permission.Token, output.Open));
+        var activities = new List<bool>();
+        session.AudioActivityChanged += () => activities.Add(session.ReceivingAudio);
+        var run = session.RunAsync(fixture.Token);
+        var request = await fixture.ReadConfiguration();
+        var destination = new IPEndPoint(IPAddress.Loopback, request.MediaAudioEndpoint!.Port);
+        using var host = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var encoder = new WindowsOpusAudioEncoder("low-latency");
+        await fixture.Acknowledge(request, new(1, 1, "observer", null), audio: true);
+        await session.Ready.WaitAsync(fixture.Token);
+        try
+        {
+            var duplicate = Array.Empty<byte>();
+            for (int n = 0; n < 4; n++)
+            {
+                duplicate = fixture.Media.SealNext(EncodeNoise(encoder, n), (ulong)n * 960, 1);
+                await host.SendAsync(duplicate, destination, fixture.Token);
+            }
+            await output.Ready.Task.WaitAsync(fixture.Token);
+            await Task.Delay(TimeSpan.FromSeconds(3), fixture.Token);
+            await host.SendAsync(duplicate, destination, fixture.Token);
+            await Task.Delay(TimeSpan.FromSeconds(3.4), fixture.Token);
+            if (run.IsCompleted) await run;
+            Require(output.Renders == 4 && !session.ReceivingAudio && session.Access is { AllowsInput: false },
+                "A quiet loopback endpoint must not generate samples or revoke an active desktop.");
+            await host.SendAsync(fixture.Media.SealNext(EncodeNoise(encoder, 4), 4 * 960, 1), destination, fixture.Token);
+            await output.Resumed.Task.WaitAsync(fixture.Token);
+        }
+        finally
+        {
+            await permission.CancelAsync();
+            await ThrowsAsync<InvalidOperationException>(() => run);
+        }
+        Require(output.Renders == 5 && output.Released && session.Access is null && !session.ReceivingAudio &&
+            activities.SequenceEqual([true, false, true]), "Quiet endpoint did not resume cleanly.");
+    }
+
+    private static async Task AudioNoFallback()
+    {
+        using var consent = new CancellationTokenSource();
+        using (var fixture = new Fixture())
+        using (var session = fixture.Session((_,_) => Task.CompletedTask,
+            audio: new("low-latency", consent.Token, () => throw new IOException("Output unavailable"))))
+        {
+            await ThrowsAsync<IOException>(() => session.RunAsync(fixture.Token));
+            await ThrowsAsync<IOException>(async () => _ = await session.Ready);
+            Require(session.Access is null, "Unavailable output substituted a silent session.");
+        }
+        foreach (bool audio in new[] { true, false })
+        {
+            using var fixture = new Fixture();
+            var sink = new ObservedOutput();
+            using var session = fixture.Session((_,_) => Task.CompletedTask,
+                audio: audio ? new("low-latency", consent.Token, sink.Open) : null);
+            var run = session.RunAsync(fixture.Token);
+            await fixture.Acknowledge(await fixture.ReadConfiguration(), new(1, 1, "observer", null), audio: !audio);
+            await ThrowsAsync<InvalidDataException>(() => run);
+            await ThrowsAsync<InvalidDataException>(async () => _ = await session.Ready);
+            Require(sink.Released == audio && sink.Renders == 0 && session.Access is null,
+                "A mismatched audio receipt started playback or leaked a device.");
+        }
+    }
 
     private static async Task SelectedProfile()
     {
@@ -488,25 +701,30 @@ internal static class RemoteControlViewerSessionTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(5));
+        private readonly CancellationTokenSource _deadline;
         private readonly ProductSessionKeys _keys;
         internal readonly RemoteControlSecureSession PeerSecure;
+        internal readonly RealtimeMediaPacketSender Media;
+        internal string SessionId => _keys.SessionId;
         internal readonly Transport Local;
         internal readonly Transport Peer;
         internal CancellationToken Token => _deadline.Token;
-        internal Fixture()
+        internal Fixture(TimeSpan? deadline = null)
         {
+            _deadline = new(deadline ?? TimeSpan.FromSeconds(5));
             _keys = ProductHandshakeKeyDerivation.Derive(new byte[32], 0x0102, new byte[32], new byte[32],
                 new byte[32], new byte[32], ProductHandshakeRole.Initiator);
             using var peerKeys = ProductHandshakeKeyDerivation.Derive(new byte[32], 0x0102, new byte[32], new byte[32],
                 new byte[32], new byte[32], ProductHandshakeRole.Responder);
             PeerSecure = new(peerKeys);
+            Media = new(peerKeys);
             (Local, Peer) = Transport.Pair();
         }
         internal RemoteControlViewerSession Session(Func<RemoteH264ScreenFrame, CancellationToken, Task> frame,
             Action<RemoteControlAccess>? access = null, RemoteClipboardRequest? clipboard = null,
-            DesktopStreamPreferences? preferences = null) =>
-            new(Local, _keys, ViewerIdentity, frame, access ?? (_ => { }), clipboard, preferences);
+            DesktopStreamPreferences? preferences = null, DesktopAudioChoice? audio = null) =>
+            new(Local, _keys, ViewerIdentity, frame, access ?? (_ => { }), clipboard, preferences,
+                audio is null ? null : new DesktopAudioRoute(IPAddress.Loopback, IPAddress.Loopback, audio));
         internal async Task<RemoteStreamConfiguration> ReadConfiguration()
         {
             var packet = PeerSecure.Open((await Peer.ReadAsync(Token)).Span, [RemoteControlSecurePacketType.Control]);
@@ -514,12 +732,12 @@ internal static class RemoteControlViewerSessionTests
             Require(message.Type == "streamConfiguration", "The viewer must request its stream before input or video.");
             return RemoteControlWire.Decode<RemoteStreamConfiguration>(message.Payload);
         }
-        internal Task Acknowledge(RemoteStreamConfiguration configuration, RemoteControlAccess access) => Send(
+        internal Task Acknowledge(RemoteStreamConfiguration configuration, RemoteControlAccess access, bool audio = false) => Send(
             RemoteControlWire.EncodeMessage("streamConfigurationAck", new RemoteStreamAcknowledgement(1,
-                configuration.StreamConfigurationTransaction, null, false, "sbrf-v1", null, access)), RemoteControlSecurePacketType.Control);
+                configuration.StreamConfigurationTransaction, null, audio, "sbrf-v1", null, access)), RemoteControlSecurePacketType.Control);
         internal Task Send(byte[] data, RemoteControlSecurePacketType type) => Peer.SendAsync(PeerSecure.Seal(data, type), Token);
         internal void Cancel() => _deadline.Cancel();
-        public void Dispose() { _deadline.Cancel(); _deadline.Dispose(); PeerSecure.Dispose(); _keys.Dispose(); }
+        public void Dispose() { _deadline.Cancel(); _deadline.Dispose(); PeerSecure.Dispose(); Media.Dispose(); _keys.Dispose(); }
     }
 
     internal sealed class Transport(ChannelReader<ReadOnlyMemory<byte>> reader, ChannelWriter<ReadOnlyMemory<byte>> writer) : IProductHandshakeTransport

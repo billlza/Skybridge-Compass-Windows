@@ -4,7 +4,8 @@ internal enum RemoteControlHostSessionPhase { Authenticating, AwaitingApproval, 
 
 internal sealed record RemoteControlHostSessionStatus(
     Guid Id, string DeviceName, string DeviceId, RemoteControlHostSessionPhase Phase,
-    bool SupportsSharedAccess, string Error = "", long FramesSent = 0, long AudioPacketsSent = 0, bool ClipboardRequested = false, bool ClipboardActive = false);
+    bool SupportsSharedAccess, string Error = "", long FramesSent = 0, long AudioPacketsSent = 0, bool ClipboardRequested = false, bool ClipboardActive = false,
+    bool AudioRequested = false);
 
 internal sealed record RemoteControlHostAccessOperations(
     Func<CancellationToken, Task> ReleaseInput,
@@ -72,7 +73,7 @@ internal sealed class RemoteControlHostAccessCoordinator
     }
 
     internal async Task RequestApprovalAsync(Guid id, bool managed, RemoteControlHostAccessOperations operations, CancellationToken cancellationToken,
-        bool clipboardRequested = false)
+        bool clipboardRequested = false, bool audioRequested = false)
     {
         if (clipboardRequested && !managed) throw new NotSupportedException("Clipboard sharing requires managed input access.");
         Entry entry;
@@ -81,7 +82,7 @@ internal sealed class RemoteControlHostAccessCoordinator
             entry = Require(id);
             if (entry.Managed is { } existing)
             {
-                if (existing != managed || entry.Status.ClipboardRequested != clipboardRequested) throw new InvalidDataException("Remote-control access negotiation cannot change within a session.");
+                if (existing != managed || entry.Status.ClipboardRequested != clipboardRequested || entry.Status.AudioRequested != audioRequested) throw new InvalidDataException("Remote-control access negotiation cannot change within a session.");
             }
             else
             {
@@ -90,14 +91,15 @@ internal sealed class RemoteControlHostAccessCoordinator
                     throw new NotSupportedException("A legacy controller requires exclusive desktop access. Disconnect the other session first.");
                 entry.Managed = managed;
                 entry.Operations = operations;
-                entry.Status = entry.Status with { Phase = RemoteControlHostSessionPhase.AwaitingApproval, SupportsSharedAccess = managed, ClipboardRequested = clipboardRequested };
+                entry.Status = entry.Status with { Phase = RemoteControlHostSessionPhase.AwaitingApproval, SupportsSharedAccess = managed,
+                    ClipboardRequested = clipboardRequested, AudioRequested = audioRequested };
             }
         }
         PublishSnapshot();
         await entry.Approval.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task ApproveAsync(Guid id, bool allowInput, CancellationToken cancellationToken, bool shareClipboard = false)
+    internal async Task ApproveAsync(Guid id, bool allowInput, CancellationToken cancellationToken, bool shareClipboard = false, bool shareAudio = false)
     {
         await BeginHandoffAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -110,6 +112,8 @@ internal sealed class RemoteControlHostAccessCoordinator
                 if (target.Status.Phase != RemoteControlHostSessionPhase.AwaitingApproval)
                     throw new InvalidOperationException("This exact session is no longer awaiting approval.");
                 RequireClipboardDecision(target, allowInput, shareClipboard);
+                if (target.Status.AudioRequested != shareAudio)
+                    throw new InvalidOperationException("System audio needs a separate decision for the active viewer.");
                 if (target.Managed == false && !allowInput)
                     throw new NotSupportedException("This legacy controller cannot present a viewing-only session.");
                 previous = allowInput ? ResolveInputOwner() : null;

@@ -13,13 +13,13 @@ public sealed class RemoteControlHostSessionViewModel : INotifyPropertyChanged
 
     internal RemoteControlHostSessionViewModel(
         RemoteControlHostSessionStatus status, Func<string, string> text, Func<bool> isBusy,
-        Func<Guid, bool, bool, Task> approve, Func<Guid, bool, Task> transfer, Func<Guid, Task> disconnect)
+        Func<Guid, bool, bool, bool, Task> approve, Func<Guid, bool, Task> transfer, Func<Guid, Task> disconnect)
     {
         _status = status;
         _text = text;
         _isBusy = isBusy;
-        ApproveViewingCommand = new AsyncRelayCommand(() => approve(Id, false, false), () => CanApprove && _status.SupportsSharedAccess);
-        ApproveControlCommand = new AsyncRelayCommand(() => approve(Id, true, ShareClipboard), () => CanApprove && CanGrantControl);
+        ApproveViewingCommand = new AsyncRelayCommand(() => approve(Id, false, false, ShareAudio), () => CanApprove && _status.SupportsSharedAccess);
+        ApproveControlCommand = new AsyncRelayCommand(() => approve(Id, true, ShareClipboard, ShareAudio), () => CanApprove && CanGrantControl);
         TransferInputCommand = new AsyncRelayCommand(() => transfer(Id, ShareClipboard), () => CanGrantControl && !_isBusy() && _status.Phase == RemoteControlHostSessionPhase.Viewing && _status.SupportsSharedAccess);
         DisconnectCommand = new AsyncRelayCommand(() => disconnect(Id), () => !_isBusy() && _status.Phase is not (RemoteControlHostSessionPhase.Disconnecting or RemoteControlHostSessionPhase.Failed));
     }
@@ -30,6 +30,20 @@ public sealed class RemoteControlHostSessionViewModel : INotifyPropertyChanged
     public string DeviceId => _status.DeviceId;
     public string ErrorMessage => _status.Error;
     public bool HasError => _status.Error.Length > 0;
+    private bool _shareAudio;
+    public bool ShowAudioDecision => _status.AudioRequested && _status.Phase == RemoteControlHostSessionPhase.AwaitingApproval;
+    public bool ShareAudio
+    {
+        get => _shareAudio;
+        set
+        {
+            var allowed = value && ShowAudioDecision;
+            if (_shareAudio == allowed) return;
+            _shareAudio = allowed;
+            Notify(nameof(ShareAudio));
+            RefreshCommands();
+        }
+    }
     private bool _shareClipboard;
     public bool ShowClipboardDecision => _status.ClipboardRequested &&
         _status.Phase is RemoteControlHostSessionPhase.AwaitingApproval or RemoteControlHostSessionPhase.Viewing;
@@ -47,8 +61,13 @@ public sealed class RemoteControlHostSessionViewModel : INotifyPropertyChanged
     }
 
     private bool CanGrantControl => !_status.ClipboardRequested || ShareClipboard;
-    private bool CanApprove => !_isBusy() && _status.Phase == RemoteControlHostSessionPhase.AwaitingApproval;
-    public string StatusText => _text(_status.Phase switch
+    private bool CanApprove => !_isBusy() && _status.Phase == RemoteControlHostSessionPhase.AwaitingApproval &&
+        (!_status.AudioRequested || ShareAudio);
+    public string StatusText => _status.AudioRequested &&
+        _status.Phase is RemoteControlHostSessionPhase.Viewing or RemoteControlHostSessionPhase.Controlling
+        ? $"{PhaseText} · {_text("RemoteHostAudioGranted")}" : PhaseText;
+
+    private string PhaseText => _text(_status.Phase switch
     {
         RemoteControlHostSessionPhase.AwaitingApproval => "RemoteControlHostSessionAwaitingApproval",
         RemoteControlHostSessionPhase.Preparing => "RemoteControlHostSessionPreparing",
@@ -71,8 +90,10 @@ public sealed class RemoteControlHostSessionViewModel : INotifyPropertyChanged
         _status = status;
         if (previous.DeviceName != status.DeviceName) Notify(nameof(DeviceName));
         if (previous.DeviceId != status.DeviceId) Notify(nameof(DeviceId));
-        if (previous.Phase != status.Phase || previous.ClipboardRequested != status.ClipboardRequested)
+        if (previous.Phase != status.Phase || previous.ClipboardRequested != status.ClipboardRequested || previous.AudioRequested != status.AudioRequested)
         {
+            ShareAudio = false;
+            Notify(nameof(ShowAudioDecision));
             ShareClipboard = false;
             Notify(nameof(ShowClipboardDecision));
             Notify(nameof(StatusText));
@@ -83,7 +104,7 @@ public sealed class RemoteControlHostSessionViewModel : INotifyPropertyChanged
             Notify(nameof(ErrorMessage));
             if ((previous.Error.Length == 0) != (status.Error.Length == 0)) Notify(nameof(HasError));
         }
-        if (previous.Phase != status.Phase || previous.ClipboardRequested != status.ClipboardRequested || previous.SupportsSharedAccess != status.SupportsSharedAccess)
+        if (previous.Phase != status.Phase || previous.ClipboardRequested != status.ClipboardRequested || previous.AudioRequested != status.AudioRequested || previous.SupportsSharedAccess != status.SupportsSharedAccess)
             RefreshCommands();
     }
 

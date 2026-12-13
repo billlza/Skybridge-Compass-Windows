@@ -110,6 +110,23 @@ internal sealed class AudioOutputCatalogCleanupException : AggregateException
 
 internal static class AudioOutputCatalog
 {
+    internal static async Task<IReadOnlyList<AudioOutputEndpoint>> ReadNativeAsync(CancellationToken token)
+    {
+        var completion = new TaskCompletionSource<IReadOnlyList<AudioOutputEndpoint>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native audio output selection requires Windows.");
+                completion.TrySetResult(WindowsPcmDevice.ReadOutputs(token));
+            }
+            catch (Exception error) { completion.TrySetException(error); }
+        }) { IsBackground = true, Name = "SkyBridge output devices" };
+        worker.Start();
+        try { return await completion.Task.ConfigureAwait(false); }
+        finally { await Task.Run(worker.Join).ConfigureAwait(false); }
+    }
+
     internal const uint MaximumEndpoints = 128;
 
     // Every operation and cleanup is synchronous on this caller. Cancellation never

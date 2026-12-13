@@ -279,6 +279,7 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     public double RdCompressionLevelDisplay { get => _service.RdCompressionLevelDisplay; set => _service.RdCompressionLevelDisplay = value; }
     public bool RdFullScreenMode { get => _service.RdFullScreenMode; set => _service.RdFullScreenMode = value; }
     public bool EnableClipboardSync { get => _service.EnableClipboardSync; set => _service.EnableClipboardSync = value; }
+    public bool EnableRemoteAudio { get => _service.EnableRemoteAudio; set => _service.EnableRemoteAudio = value; }
     public bool EnableRemoteFileTransfer { get => _service.EnableRemoteFileTransfer; set => _service.EnableRemoteFileTransfer = value; }
     public double MouseSensitivity { get => _service.MouseSensitivity; set => _service.MouseSensitivity = value; }
     public int DoubleClickInterval { get => _service.DoubleClickInterval; set => _service.DoubleClickInterval = value; }

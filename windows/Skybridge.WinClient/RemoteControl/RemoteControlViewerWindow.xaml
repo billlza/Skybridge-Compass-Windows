@@ -25,6 +25,10 @@
                       AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Clipboard">
                 <TextBlock x:Uid="RemoteViewerClipboard" TextWrapping="Wrap"/>
             </CheckBox>
+            <CheckBox x:Name="RequestSound" IsChecked="False" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.SystemAudio">
+                <TextBlock x:Uid="RemoteViewerSound" TextWrapping="Wrap" />
+            </CheckBox>
             <TextBlock x:Name="ClipboardHint" x:Uid="RemoteViewerClipboardUnavailable" TextWrapping="Wrap"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
             <TextBlock x:Name="StatusText" TextWrapping="Wrap"

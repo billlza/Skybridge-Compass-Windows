@@ -30,7 +30,9 @@ internal sealed record RemoteStreamTransaction(
 
 internal sealed record RemoteMediaEndpoint(
     [property: JsonPropertyName("host")] string Host,
-    [property: JsonPropertyName("port")] int Port);
+    [property: JsonPropertyName("port")] int Port,
+    [property: JsonPropertyName("relayToken")] string? RelayToken = null,
+    [property: JsonPropertyName("expiresAt")] double? ExpiresAt = null);
 
 internal sealed record RemoteControlViewerAccount(string AccountDisplayName, string NebulaId);
 
@@ -141,6 +143,8 @@ internal sealed record RemoteStreamConfiguration
                 AudioMode is not ("low-latency" or "high-fidelity"))
                 throw new InvalidDataException("Audio must use this authenticated session's 48 kHz stereo media transport.");
             if (MediaAudioEndpoint is null || MediaAudioEndpoint.Port is < 1 or > 65535 ||
+                MediaAudioEndpoint.RelayToken is not null || MediaAudioEndpoint.ExpiresAt is not null ||
+                NativeAudioTrackEnabled == true || MediaFallbackPolicy is not (null or "fail-fast") ||
                 !IPAddress.TryParse(MediaAudioEndpoint.Host, out var address) ||
                 !(address.MapToIPv6().Equals(authenticatedPeer.MapToIPv6()) ||
                   (authenticatedPeer.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && address.Equals(IPAddress.Any)) ||

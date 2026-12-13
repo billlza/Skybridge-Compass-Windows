@@ -1252,9 +1252,18 @@
   <data name="SettingsRemoteDesktopAudioRedirectLabel.Text" xml:space="preserve">
     <value>音频重定向</value>
   </data>
-  <data name="SettingsRemoteDesktopAudioRedirectUnavailable.Text" xml:space="preserve">
-    <value>暂不可用</value>
-  </data>
+  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>局域网连接需启用 UDP。每次共享系统声音前，需在被控设备上单独确认。</value></data>
+  <data name="RemoteHostSystemAudio.Text" xml:space="preserve"><value>同时共享本机系统声音（不含麦克风）</value></data>
+  <data name="RemoteHostAudioGranted" xml:space="preserve"><value>已允许共享系统声音</value></data>
+  <data name="RemoteUdpDisabled" xml:space="preserve"><value>请在远程桌面设置中启用 UDP 后再共享屏幕。</value></data>
+  <data name="RemoteViewerSound.Text" xml:space="preserve"><value>请求对方的系统声音</value></data>
+  <data name="RemoteAudioDisabled" xml:space="preserve"><value>请先在远程桌面设置中启用音频重定向和 UDP。</value></data>
+  <data name="RemoteViewerAudioWaiting" xml:space="preserve"><value>等待对方的系统声音</value></data>
+  <data name="RemoteViewerAudioReceiving" xml:space="preserve"><value>正在接收系统声音</value></data>
+  <data name="RemoteSoundPrompt" xml:space="preserve"><value>选择 48 kHz 立体声输出。连接后仅接收这台已配对设备的系统声音。</value></data>
+  <data name="RemoteSoundRequest" xml:space="preserve"><value>请求画面和声音</value></data>
+  <data name="RemoteSoundLowLatency" xml:space="preserve"><value>低延迟</value></data>
+  <data name="RemoteSoundHighFidelity" xml:space="preserve"><value>高保真</value></data>
   <data name="SettingsRemoteDesktopFileTransferLabel.Text" xml:space="preserve">
     <value>启用文件传输</value>
   </data>

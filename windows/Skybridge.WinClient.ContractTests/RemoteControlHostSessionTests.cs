@@ -37,6 +37,8 @@ internal static class RemoteControlHostSessionTests
         ("host presentation acknowledgements bind to frames sent in the current configuration", PresentationBoundaries),
         ("host sync refresh preserves held input and requests one keyframe", SyncRefreshPreservesInput),
         ("host sync refresh cannot reuse changed media settings", SyncRefreshWithChangedSettings),
+        ("host audio requires permission before approval and denies a silent session upgrade", AudioConsent),
+        ("host revocation stops the approved audio stream and sends its bound reason", AudioRevocation),
         ("host replacing audio destinations preserves authenticated nonce continuity", AudioReplacement),
         ("host video reconfiguration preserves the audio session sample clock", AudioSampleClockContinuity),
         ("host audio sample clock preserves capture gaps and resets only for a new session", AudioSampleClockEpochs),
@@ -92,6 +94,9 @@ internal static class RemoteControlHostSessionTests
         Throws<InvalidDataException>(() => (audio with { MediaAudioEndpoint = new("192.0.2.20", 5001) }).Validate(peer, "session"));
         Throws<InvalidDataException>(() => (audio with { MediaAudioEndpoint = new("::", 5001) }).Validate(peer, "session"));
         Throws<InvalidDataException>(() => audio.Validate(peer, "other-session"));
+        Throws<InvalidDataException>(() => (audio with { MediaAudioEndpoint = new(peer.ToString(), 5001, "relay") }).Validate(peer, "session"));
+        Throws<InvalidDataException>(() => (audio with { MediaAudioEndpoint = new(peer.ToString(), 5001, ExpiresAt: 12) }).Validate(peer, "session"));
+        Throws<InvalidDataException>(() => (audio with { NativeAudioTrackEnabled = true }).Validate(peer, "session"));
         return Task.CompletedTask;
     }
 
@@ -538,11 +543,55 @@ internal static class RemoteControlHostSessionTests
             "A refresh token must not keep a capture whose media settings changed.");
     }
 
+    private static async Task AudioConsent()
+    {
+        using var output = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var request = AudioConfiguration(((IPEndPoint)output.Client.LocalEndPoint!).Port);
+        await using (var disabled = new SessionFixture())
+        {
+            await disabled.Send("streamConfiguration", request);
+            Require((await disabled.ReadMessage()).Type == "streamConfigurationRejected", "A disabled host acknowledged sound.");
+            await disabled.ExpectFailure<NotSupportedException>();
+            Require(!disabled.ApprovalRequested.Task.IsCompleted && disabled.StreamCount == 0, "Disabled sound reserved a device.");
+        }
+        await using var silent = new SessionFixture(allowSound: true);
+        await silent.Send("streamConfiguration", Configuration());
+        await silent.ReadAcknowledgement();
+        await silent.Send("streamConfiguration", request);
+        Require((await silent.ReadMessage()).Type == "streamConfigurationRejected", "A video-only grant was upgraded.");
+        await silent.ExpectFailure<InvalidDataException>();
+        Require(silent.StreamCount == 1 && output.Available == 0, "An unapproved audio route became active.");
+    }
+
+    private static async Task AudioRevocation()
+    {
+        using var output = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var request = AudioConfiguration(((IPEndPoint)output.Client.LocalEndPoint!).Port) with
+            { RemoteControlAccessVersion = 1, SessionTerminationVersion = 1 };
+        var access = new RemoteControlHostAccessCoordinator();
+        await using var host = new SessionFixture(access: access, autoApprove: false, allowSound: true);
+        await host.Send("streamConfiguration", request);
+        await host.ApprovalRequested.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(access.Snapshot.Single().AudioRequested, "System audio was hidden during approval.");
+        await ThrowsAsync<InvalidOperationException>(() => access.ApproveAsync(host.AdmissionId, false, default));
+        Require(host.StreamCount == 0, "Viewing approval started the output monitor without audio consent.");
+        await access.ApproveAsync(host.AdmissionId, false, default, shareAudio: true);
+        var receipt = await host.ReadAcknowledgement();
+        Require(receipt.AudioEndpointPresent && receipt.ControlAccess is { AllowsInput: false }, "Input or audio decision changed.");
+        await host.Sound.CancelAsync();
+        var end = await host.ReadMessage();
+        var detail = RemoteControlWire.Decode<RemoteStreamTermination>(end.Payload);
+        Require(end.Type == "sessionEnded" && detail.Transaction == request.StreamConfigurationTransaction &&
+            detail.Reason == RemoteStreamTermination.PermissionRevoked, "Withdrawn audio did not stop the correct session.");
+        await host.ExpectFailure<OperationCanceledException>();
+        Require(output.Available == 0, "Revoked audio reached the network.");
+    }
+
     private static async Task AudioReplacement()
     {
         using var firstOutput = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         using var secondOutput = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-        await using var fixture = new SessionFixture();
+        await using var fixture = new SessionFixture(allowSound: true);
         var first = AudioConfiguration(((IPEndPoint)firstOutput.Client.LocalEndPoint!).Port);
         await fixture.Send("streamConfiguration", first);
         var firstAck = await fixture.ReadAcknowledgement();
@@ -577,7 +626,7 @@ internal static class RemoteControlHostSessionTests
     private static async Task AudioSampleClockContinuity()
     {
         using var output = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-        await using var fixture = new SessionFixture();
+        await using var fixture = new SessionFixture(allowSound: true);
         var configuration = AudioConfiguration(((IPEndPoint)output.Client.LocalEndPoint!).Port);
         var packets = new List<RealtimeMediaOpenedPacket>();
         for (var epoch = 0; epoch < 2; epoch++)
@@ -606,7 +655,7 @@ internal static class RemoteControlHostSessionTests
     {
         using var output = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         var configuration = AudioConfiguration(((IPEndPoint)output.Client.LocalEndPoint!).Port);
-        await using (var fixture = new SessionFixture())
+        await using (var fixture = new SessionFixture(allowSound: true))
         {
             await fixture.Send("streamConfiguration", configuration);
             await fixture.ReadAcknowledgement();
@@ -628,7 +677,7 @@ internal static class RemoteControlHostSessionTests
                 "Disabling or stopping capture discarded the authenticated session's sample or nonce continuity.");
         }
         const string nextSession = "next-authenticated-session";
-        await using (var fixture = new SessionFixture(nextSession))
+        await using (var fixture = new SessionFixture(nextSession, allowSound: true))
         {
             await fixture.Send("streamConfiguration", configuration with { MediaSessionId = nextSession });
             await fixture.ReadAcknowledgement();
@@ -642,7 +691,7 @@ internal static class RemoteControlHostSessionTests
     private static async Task InvalidAudioSampleClock()
     {
         using var output = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-        await using var fixture = new SessionFixture();
+        await using var fixture = new SessionFixture(allowSound: true);
         var configuration = AudioConfiguration(((IPEndPoint)output.Client.LocalEndPoint!).Port);
         await fixture.Send("streamConfiguration", configuration);
         await fixture.ReadAcknowledgement();
@@ -1035,6 +1084,7 @@ internal static class RemoteControlHostSessionTests
     private sealed class SessionFixture : IAsyncDisposable
     {
         private readonly CancellationTokenSource _cancel = new();
+        internal readonly CancellationTokenSource Sound = new();
         private readonly RemoteControlSecureSession _viewer;
         private readonly RealtimeMediaPacketKeys _audioKeys;
         private readonly Task _run;
@@ -1051,7 +1101,7 @@ internal static class RemoteControlHostSessionTests
         internal Channel<FakeStream> Created { get; } = Channel.CreateBounded<FakeStream>(4);
         internal TaskCompletionSource ApprovalRequested { get; } = NewSignal();
         internal Guid AdmissionId => _admissionId;
-        internal SessionFixture(string sessionId = "test-session", RemoteControlHostAccessCoordinator? access = null, bool autoApprove = true, RemoteClipboardHub? clipboard = null)
+        internal SessionFixture(string sessionId = "test-session", RemoteControlHostAccessCoordinator? access = null, bool autoApprove = true, RemoteClipboardHub? clipboard = null, bool allowSound = false)
         {
             _access = access ?? new RemoteControlHostAccessCoordinator();
             _admissionId = _access.Reserve(_cancel.Cancel);
@@ -1061,7 +1111,8 @@ internal static class RemoteControlHostSessionTests
                 if (snapshot.Any(row => row.Id == _admissionId && row.Phase == RemoteControlHostSessionPhase.AwaitingApproval))
                 {
                     ApprovalRequested.TrySetResult();
-                    if (autoApprove) _approval = _access.ApproveAsync(_admissionId, true, _cancel.Token);
+                    if (autoApprove) _approval = _access.ApproveAsync(_admissionId, true, _cancel.Token,
+                        shareAudio: allowSound && snapshot.Single(row => row.Id == _admissionId).AudioRequested);
                 }
             };
             _access.Changed += _approvalHandler;
@@ -1075,7 +1126,7 @@ internal static class RemoteControlHostSessionTests
                 LastStream = new FakeStream(Prepare, sendVideo, sendAudio);
                 if (!Created.Writer.TryWrite(LastStream)) throw new InvalidOperationException("Too many test streams.");
                 return LastStream;
-            }, (_, _) => { }, _access, _admissionId, clipboard);
+            }, (_, _) => { }, _access, _admissionId, clipboard, () => allowSound ? Sound.Token : new CancellationToken(true), IPAddress.Loopback);
             _run = Session.RunAsync(_cancel.Token);
         }
         internal ValueTask Send<T>(string type, T payload, Guid? inputControlLease = null) => Transport.Incoming.Writer.WriteAsync(
@@ -1122,6 +1173,7 @@ internal static class RemoteControlHostSessionTests
             _access.Retire(_admissionId);
             _viewer.Dispose();
             _audioKeys.Dispose();
+            Sound.Dispose();
             _cancel.Dispose();
         }
     }

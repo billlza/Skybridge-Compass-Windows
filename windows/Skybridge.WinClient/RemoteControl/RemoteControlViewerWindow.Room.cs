@@ -14,10 +14,10 @@ public sealed partial class RemoteControlViewerWindow
     private RoomShare? _share;
     private bool Sharing => _share is not null;
 
-    private sealed class RoomShare(WebRtcDesktopHost host, CancellationToken lifetime)
+    private sealed class RoomShare(WebRtcDesktopHost host, CancellationToken lifetime, CancellationToken transport)
     {
         internal WebRtcDesktopHost Host { get; } = host;
-        internal CancellationTokenSource Stop { get; } = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        internal CancellationTokenSource Stop { get; } = CancellationTokenSource.CreateLinkedTokenSource(lifetime, transport);
         internal Task Completion = Task.CompletedTask;
     }
 
@@ -44,18 +44,21 @@ public sealed partial class RemoteControlViewerWindow
                 return;
             }
             if (_closing || _refreshing || _connectionLifetime is not null || PeerPicker.SelectedItem is not RoomChoice choice) return;
+            var transport = _workspace.RoomScreenPermission;
+            if (transport.IsCancellationRequested) throw new InvalidOperationException(_text("RemoteUdpDisabled"));
             var account = _currentAccount() ?? throw new InvalidOperationException(_text("RemoteViewerSignInRequired"));
             var clipboard = ShareClipboard.IsChecked == true
                 ? _workspace.RemoteClipboard?.Request() ?? throw new InvalidOperationException(_text("RemoteViewerClipboardUnavailable.Text"))
                 : null;
             ShareClipboard.IsChecked = false;
+            RequestSound.IsChecked = false;
             var preferences = _workspace.DesktopPreferences();
             var link = _codes.OpenDesktop(choice.Peer);
             var host = new WebRtcDesktopHost(link,
                 (config, video, audio) => new WindowsRemoteControlStream(config, video, audio, preferences),
                 (prompt, token) => ConfirmRoomShareAsync(prompt, account, token), clipboard,
                 (access, enabled) => PresentRoomShare(choice.Peer, access, enabled));
-            var operation = new RoomShare(host, _lifetime.Token);
+            var operation = new RoomShare(host, _lifetime.Token, transport);
             _share = operation;
             UpdateActions();
             StatusText.Text = _text("WebRtcScreenWaiting");

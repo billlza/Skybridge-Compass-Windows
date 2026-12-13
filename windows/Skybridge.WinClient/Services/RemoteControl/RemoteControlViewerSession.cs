@@ -45,6 +45,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
     private readonly object _accessGate = new();
     private readonly TaskCompletionSource<RemoteControlAccess> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RemoteStreamConfiguration _configuration;
+    private readonly DesktopAudioReceiver? _audio;
     private RemoteControlAccess? _access;
     private bool _acknowledged;
     private int? _terminationVersion;
@@ -58,7 +59,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
     internal RemoteControlViewerSession(IProductHandshakeTransport transport, ProductSessionKeys keys,
         RemoteControlSecurityIdentity localIdentity, Func<RemoteH264ScreenFrame, CancellationToken, Task> receiveFrame,
         Action<RemoteControlAccess> accessChanged, RemoteClipboardRequest? clipboard = null,
-        DesktopStreamPreferences? preferences = null)
+        DesktopStreamPreferences? preferences = null, DesktopAudioRoute? audio = null)
     {
         ArgumentNullException.ThrowIfNull(localIdentity);
         localIdentity.Validate();
@@ -77,8 +78,25 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
             SessionTerminationVersion = RemoteStreamTermination.CurrentVersion,
             RemoteControlSecurityIdentity = localIdentity
         };
+        if (audio is not null)
+        {
+            try
+            {
+                _audio = new DesktopAudioReceiver(keys, audio.Local, audio.Peer, audio.Choice);
+                _configuration = _audio.Attach(_configuration);
+                _audio.ActivityChanged += () => AudioActivityChanged?.Invoke();
+            }
+            catch
+            {
+                _audio?.Dispose();
+                _secure.Dispose();
+                throw;
+            }
+        }
     }
 
+    internal bool ReceivingAudio => _audio?.Receiving == true;
+    internal event Action? AudioActivityChanged;
     public Task<RemoteControlAccess> Ready => _ready.Task;
     public RemoteControlAccess? Access { get { lock (_accessGate) return _acknowledged && !_stopped ? _access : null; } }
 
@@ -102,7 +120,17 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
 
     private async Task RunAndJoinAsync(CancellationToken cancellationToken)
     {
-        try { await _clipboard.RunAsync(ReceiveAsync, cancellationToken).ConfigureAwait(false); }
+        Task Control(CancellationToken token) => _clipboard.RunAsync(ReceiveAsync, token);
+        try
+        {
+            if (_audio is null) await Control(cancellationToken).ConfigureAwait(false);
+            else await _audio.RunAsync(Control, cancellationToken, error => _ready.TrySetException(error)).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            _ready.TrySetException(error);
+            throw;
+        }
         finally
         {
             lock (_accessGate)
@@ -205,7 +233,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
                 var acknowledgement = RemoteControlWire.Decode<RemoteStreamAcknowledgement>(message.Payload);
                 if (acknowledgement.Transaction != _configuration.StreamConfigurationTransaction ||
                     acknowledgement.StreamRefreshToken is not null || acknowledgement.ScreenFrameTransport != "sbrf-v1" ||
-                    acknowledgement.AudioEndpointPresent || acknowledgement.FramePresentationAckVersion is not null ||
+                    acknowledgement.AudioEndpointPresent != (_audio is not null) || acknowledgement.FramePresentationAckVersion is not null ||
                     acknowledgement.KeyboardCodeNamespace is not null ||
                     !double.IsFinite(acknowledgement.AcceptedAt) || acknowledgement.AcceptedAt <= 0 ||
                     acknowledgement.ControlAccess is null ||
@@ -216,6 +244,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
                 ApplyAccess(acknowledgement.ControlAccess);
                 if (!_acknowledged)
                 {
+                    _audio?.Activate();
                     _terminationVersion = acknowledgement.SessionTerminationVersion;
                     lock (_accessGate) _acknowledged = true;
                     UpdateClipboard(acknowledgement.ControlAccess);
@@ -300,6 +329,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
             _disposed = true;
             _access = null;
             _secure.Dispose();
+            _audio?.Dispose();
         }
     }
 }

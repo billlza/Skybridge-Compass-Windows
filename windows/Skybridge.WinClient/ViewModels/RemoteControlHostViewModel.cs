@@ -298,7 +298,7 @@ public sealed class RemoteControlHostViewModel : INotifyPropertyChanged, IAsyncD
                 return existing;
             }
             return new RemoteControlHostSessionViewModel(session, _text, () => IsBusy,
-                (id, allowInput, shareClipboard) => RunOperationAsync(() => _workspace.ApproveSessionAsync(id, allowInput, shareClipboard)),
+                (id, allowInput, shareClipboard, shareAudio) => RunOperationAsync(() => _workspace.ApproveSessionAsync(id, allowInput, shareClipboard, shareAudio)),
                 (id, shareClipboard) => RunOperationAsync(() => _workspace.TransferInputAsync(id, shareClipboard)),
                 id => RunOperationAsync(() => _workspace.DisconnectSessionAsync(id)));
         });
