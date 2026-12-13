@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Text.Json.Nodes;
-using System.Threading;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -65,31 +64,13 @@ public sealed class SettingsStore : ISettingsStore
     /// <summary>Absolute path to the on-disk settings file (for diagnostics / Export defaults).</summary>
     public string FilePath => _filePath;
 
-    // A separate file keeps the lock stable across the atomic rename. Never
-    // unlink it while a different process might be acquiring the same lock.
-    private FileStream AcquireWriter()
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                return new FileStream(_filePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException busy) when (attempt < 10 && (busy.HResult & 0xffff) is 11 or 32 or 35)
-            {
-                // Windows sharing violation or a nonblocking advisory lock in portable tests.
-                Thread.Sleep(10);
-            }
-        }
-    }
-
     public SettingsStoreWriteResult Save(SkyBridgeSettings settings, SettingsStoreLoadResult? baseline = null)
     {
         if (Validate(settings) is { } invalid) return SettingsStoreWriteResult.InvalidSettings(invalid);
         try
         {
             Directory.CreateDirectory(_directory);
-            using var writer = AcquireWriter();
+            using var writer = ExclusiveFileWriter.Acquire(_filePath);
             var current = Load();
             if (current.Status == SettingsStoreLoadStatus.IoFailure)
                 return SettingsStoreWriteResult.IoFailure("settings_save_io_failure");
@@ -199,7 +180,7 @@ public sealed class SettingsStore : ISettingsStore
         try
         {
             Directory.CreateDirectory(_directory);
-            using var writer = AcquireWriter();
+            using var writer = ExclusiveFileWriter.Acquire(_filePath);
             File.Delete(_filePath);
             return SettingsStoreWriteResult.Reset();
         }

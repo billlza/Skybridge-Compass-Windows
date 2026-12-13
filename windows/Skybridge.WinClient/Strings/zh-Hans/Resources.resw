@@ -2500,4 +2500,58 @@
   <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>关闭</value>
   </data>
+  <data name="DeviceTextOpen" xml:space="preserve">
+    <value>发送消息</value>
+  </data>
+  <data name="DeviceTextTitle" xml:space="preserve">
+    <value>设备消息</value>
+  </data>
+  <data name="DeviceTextCompose" xml:space="preserve">
+    <value>输入消息</value>
+  </data>
+  <data name="DeviceTextSend" xml:space="preserve">
+    <value>发送</value>
+  </data>
+  <data name="DeviceTextDone" xml:space="preserve">
+    <value>完成</value>
+  </data>
+  <data name="DeviceTextAllow" xml:space="preserve">
+    <value>为此设备开启文字消息</value>
+  </data>
+  <data name="DeviceTextStop" xml:space="preserve">
+    <value>关闭消息并取消待发</value>
+  </data>
+  <data name="DeviceTextOffline" xml:space="preserve">
+    <value>离线时保留 24 小时。再次建立已认证的直连后自动投递。只有收到匹配回执后才显示已送达。</value>
+  </data>
+  <data name="DeviceTextConsent" xml:space="preserve">
+    <value>此设备仅获文件传输授权。请确认设备名称和指纹，再单独允许收发文字消息。</value>
+  </data>
+  <data name="DeviceTextReceived" xml:space="preserve">
+    <value>已接收</value>
+  </data>
+  <data name="DeviceTextQueued" xml:space="preserve">
+    <value>待发送</value>
+  </data>
+  <data name="DeviceTextAwaitingReceipt" xml:space="preserve">
+    <value>等待对方确认</value>
+  </data>
+  <data name="DeviceTextDelivered" xml:space="preserve">
+    <value>已送达</value>
+  </data>
+  <data name="DeviceTextFailed" xml:space="preserve">
+    <value>未获确认，已停止重试</value>
+  </data>
+  <data name="DeviceTextExpired" xml:space="preserve">
+    <value>已到期或已取消</value>
+  </data>
+  <data name="DeviceTextInvalid" xml:space="preserve">
+    <value>请输入 1 到 8,000 个字符，UTF-8 编码后不超过 64 KiB。</value>
+  </data>
+  <data name="DeviceTextFailure" xml:space="preserve">
+    <value>无法核对设备授权或保存消息。请检查配对、安全存储和剩余空间。然后重新打开设备消息。</value>
+  </data>
+  <data name="DeviceTextCapacity" xml:space="preserve">
+    <value>消息队列已满。请先连接对方设备，完成待发消息。</value>
+  </data>
 </root>

@@ -18,7 +18,7 @@ internal sealed record LanProductHeartbeat(double SentAt, string? DeviceId = nul
 internal sealed record LanProductPing(ulong Id);
 internal sealed record LanPeerDisconnecting(double SentAt, string? DeviceId = null, string? Reason = null);
 
-internal enum LanControlMessageKind { Identity, Heartbeat, Ping, Pong, Disconnecting }
+internal enum LanControlMessageKind { Identity, Heartbeat, Ping, Pong, Disconnecting, DeviceText, TextReceipt }
 internal sealed record LanControlMessage(LanControlMessageKind Kind, JsonElement Payload);
 
 /// <summary>The existing single-discriminator AppMessage JSON used by compatible LAN peers.</summary>
@@ -70,9 +70,21 @@ internal static class LanProductControlMessages
             "ping" => LanControlMessageKind.Ping,
             "pong" => LanControlMessageKind.Pong,
             "peerDisconnecting" => LanControlMessageKind.Disconnecting,
+            "textMessage" => LanControlMessageKind.DeviceText,
+            "textMessageReceipt" => LanControlMessageKind.TextReceipt,
             _ => throw new InvalidDataException($"Unnegotiated AppMessage kind: {message.Name}.")
         };
-        return new(kind, message.Value.Clone());
+        var payload = message.Value;
+        if (kind is LanControlMessageKind.DeviceText or LanControlMessageKind.TextReceipt &&
+            payload.TryGetProperty("_0", out var legacy))
+        {
+            // Older Swift enum encoders wrapped the single associated value in _0.
+            // A mixed, repeated or non-object wrapper is never a valid message.
+            if (payload.EnumerateObject().Count() != 1 || legacy.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Invalid legacy message representation.");
+            payload = legacy;
+        }
+        return new(kind, payload.Clone());
     }
 
     internal static T Payload<T>(LanControlMessage message) => message.Payload.Deserialize<T>(Json)
@@ -148,6 +160,8 @@ internal static class LanProductControlMessages
         LanControlMessageKind.Ping => "ping",
         LanControlMessageKind.Pong => "pong",
         LanControlMessageKind.Disconnecting => "peerDisconnecting",
+        LanControlMessageKind.DeviceText => "textMessage",
+        LanControlMessageKind.TextReceipt => "textMessageReceipt",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 }

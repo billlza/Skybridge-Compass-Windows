@@ -443,6 +443,51 @@ function Test-ConnectionCodeInput($Window) {
     }
 }
 
+# Each click builds a new MenuFlyout. A closed popup may still have an
+# offscreen automation peer with exactly the same ID as the next popup.
+function Wait-AppearanceSwitch($Window, [string]$Id, [bool]$Open) {
+    $condition = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$Window.Current.ProcessId),
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id))
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $state = 'not observed'
+    $previous = $null
+    do {
+        try {
+            $all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+                [System.Windows.Automation.TreeScope]::Descendants, $condition)
+            $visible = @($all | Where-Object { !$_.Current.IsOffscreen })
+            $state = "matches=$($all.Count) visible=$($visible.Count)"
+            if (!$Open -and $visible.Count -eq 0) {
+                if ($previous -ceq 'closed') {
+                    Write-Host "Closed $Id ($state)."
+                    return
+                }
+                $previous = 'closed'
+            } elseif ($Open -and $visible.Count -eq 1) {
+                $target = $visible[0]
+                $rect = $target.Current.BoundingRectangle
+                $enabled = $target.Current.IsEnabled
+                $named = ![string]::IsNullOrWhiteSpace($target.Current.Name)
+                $state += " enabled=$enabled named=$named width=$($rect.Width) height=$($rect.Height)"
+                $instance = $target.GetRuntimeId() -join '.'
+                if ($enabled -and $named -and $rect.Width -gt 0 -and $rect.Height -gt 0 -and $instance) {
+                    if ($previous -ceq $instance) {
+                        Write-Host "Opened $Id ($state)."
+                        return $target
+                    }
+                    $previous = $instance
+                } else { $previous = $null }
+            } else { $previous = $null }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            $state = 'popup retired during enumeration'
+            $previous = $null
+        }
+        Start-Sleep -Milliseconds 100
+    } while ($clock.Elapsed.TotalSeconds -lt 8)
+    throw "Appearance switch $Id did not reach open=$Open within 8 seconds ($state)."
+}
+
 function Test-AppearanceEffects($Window, $SettingsPath) {
     $nav = Get-NavigationItemByFeatureId -Window $Window -FeatureId 'FileTransfer'
     $nav.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -460,17 +505,9 @@ function Test-AppearanceEffects($Window, $SettingsPath) {
         Invoke-OrClickElement -Element $button
         # WinUI hosts the flyout outside the page. Only accept this process's menu.
         $id = 'Skybridge.Appearance.' + $step.id
-        $condition = [System.Windows.Automation.AndCondition]::new(
-            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$Window.Current.ProcessId),
-            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id))
-        $deadline = [DateTime]::UtcNow.AddSeconds(8)
-        do {
-            $item = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-            if ($item -and !$item.Current.IsOffscreen) { break }
-            Start-Sleep -Milliseconds 100
-        } while ([DateTime]::UtcNow -lt $deadline)
-        Assert-True ($item -and !$item.Current.IsOffscreen -and $item.Current.IsEnabled -and $item.Current.Name.Trim().Length -gt 0) "Missing appearance switch $id."
+        $item = Wait-AppearanceSwitch $Window $id $true
         Invoke-OrClickElement -Element $item
+        Wait-AppearanceSwitch $Window $id $false
         $deadline = [DateTime]::UtcNow.AddSeconds(8)
         do {
             $tab = Find-ByAutomationId -Root $Window -AutomationId $rail

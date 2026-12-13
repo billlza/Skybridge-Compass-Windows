@@ -12,7 +12,7 @@ internal sealed class FileServiceUnavailableException(Exception cause)
     : IOException("The authenticated peer did not offer a file service.", cause);
 
 /// <summary>One authenticated compatible-LAN control session shared by native feature operations.</summary>
-internal sealed class LanProductControlSession : IAsyncDisposable
+internal sealed partial class LanProductControlSession : IAsyncDisposable
 {
     private readonly TcpProductControlTransport _transport;
     private readonly ProductSessionKeys _keys;
@@ -96,6 +96,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         _audio = new(() => IsReady, Lifetime);
         _receiver = ReceiveAsync();
         _heartbeat = HeartbeatAsync();
+        _messageReceiver = ConsumeMessagesAsync();
+        _messageDelivery = DeliverMessagesAsync();
         _completion = ObserveAsync();
     }
 
@@ -660,6 +662,10 @@ internal sealed class LanProductControlSession : IAsyncDisposable
                         _receivedAdmissionPong = true;
                         if (_remoteIdentity is not null) _admitted.TrySetResult();
                         break;
+                    case LanControlMessageKind.DeviceText:
+                    case LanControlMessageKind.TextReceipt:
+                        OfferMessage(message, plaintext.Length);
+                        break;
                     case LanControlMessageKind.Disconnecting:
                         throw new IOException("The peer ended its LAN control session.");
                     default: throw new InvalidDataException("Unsupported LAN control message.");
@@ -683,7 +689,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
 
     private async Task<Exception?> ObserveAsync()
     {
-        var first = await Task.WhenAny(_receiver, _heartbeat).ConfigureAwait(false);
+        var first = await Task.WhenAny(_receiver, _heartbeat, _messageDelivery, _messageReceiver).ConfigureAwait(false);
         var failures = new List<Exception>();
         try { await first.ConfigureAwait(false); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -699,7 +705,8 @@ internal sealed class LanProductControlSession : IAsyncDisposable
         Volatile.Write(ref _ready, false);
         _lifetime.Cancel();
         _transport.Close();
-        foreach (var worker in new[] { _receiver, _heartbeat })
+        _incomingMessages.Writer.TryComplete();
+        foreach (var worker in new[] { _receiver, _heartbeat, _messageDelivery, _messageReceiver })
         {
             try { await worker.ConfigureAwait(false); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -728,6 +735,7 @@ internal sealed class LanProductControlSession : IAsyncDisposable
             _cable?.Dispose();
             lock (_stateGate)
             {
+                _messageSignal.Dispose();
                 _fileRouteLifetime.Dispose();
                 _appKeys.Dispose();
                 _keys.Dispose();

@@ -2500,4 +2500,58 @@
   <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>閉じる</value>
   </data>
+  <data name="DeviceTextOpen" xml:space="preserve">
+    <value>メッセージを送信</value>
+  </data>
+  <data name="DeviceTextTitle" xml:space="preserve">
+    <value>デバイスメッセージ</value>
+  </data>
+  <data name="DeviceTextCompose" xml:space="preserve">
+    <value>メッセージを入力</value>
+  </data>
+  <data name="DeviceTextSend" xml:space="preserve">
+    <value>送信</value>
+  </data>
+  <data name="DeviceTextDone" xml:space="preserve">
+    <value>完了</value>
+  </data>
+  <data name="DeviceTextAllow" xml:space="preserve">
+    <value>このデバイスのメッセージを有効にする</value>
+  </data>
+  <data name="DeviceTextStop" xml:space="preserve">
+    <value>無効にして未送信を取り消す</value>
+  </data>
+  <data name="DeviceTextOffline" xml:space="preserve">
+    <value>オフライン時は最大 24 時間保管します。認証済みの直接接続で再送し、受領確認後に配信済みと表示します。</value>
+  </data>
+  <data name="DeviceTextConsent" xml:space="preserve">
+    <value>ファイル転送のみ許可されています。デバイス名と指紋を確認してからメッセージを有効にしてください。</value>
+  </data>
+  <data name="DeviceTextReceived" xml:space="preserve">
+    <value>受信済み</value>
+  </data>
+  <data name="DeviceTextQueued" xml:space="preserve">
+    <value>送信待ち</value>
+  </data>
+  <data name="DeviceTextAwaitingReceipt" xml:space="preserve">
+    <value>受領確認待ち</value>
+  </data>
+  <data name="DeviceTextDelivered" xml:space="preserve">
+    <value>配信済み</value>
+  </data>
+  <data name="DeviceTextFailed" xml:space="preserve">
+    <value>受領確認がなく、再試行を停止しました</value>
+  </data>
+  <data name="DeviceTextExpired" xml:space="preserve">
+    <value>期限切れまたは取り消し済み</value>
+  </data>
+  <data name="DeviceTextInvalid" xml:space="preserve">
+    <value>1～8,000 文字、UTF-8 で 64 KiB 以内にしてください。</value>
+  </data>
+  <data name="DeviceTextFailure" xml:space="preserve">
+    <value>権限の確認または保存に失敗しました。ペアリング、安全なストレージと空き容量を確認してください。その後、デバイスメッセージを開き直してください。</value>
+  </data>
+  <data name="DeviceTextCapacity" xml:space="preserve">
+    <value>送信待ちキューが満杯です。接続して未送信のメッセージを送ってください。</value>
+  </data>
 </root>

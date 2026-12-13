@@ -19,7 +19,7 @@ internal sealed class RemoteControlHostGenerationMismatchException()
 
 /// <summary>Application owner of the existing device identity and native feature sessions.</summary>
 [SupportedOSPlatform("windows10.0.19041")]
-internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
+internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
 {
     private readonly string _stateDirectory;
     private readonly string _displayName;
@@ -271,6 +271,7 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
                     throw new InvalidOperationException("Eight device sessions are already open.");
                 lock (_stateGate) _controlSessions.Add(session.PeerDeviceId, session);
                 registered = true;
+                AttachMessages(authorization, session);
                 RecentDevices.Observe(authorization, session.PeerDeviceId, session.PeerHandshakeIdentity.Fingerprint, session.PeerDisplayName, session.Completion);
                 if (!filesOnly && _audioReceiveHost is { } audio) await audio.AttachAsync(session, token).ConfigureAwait(false);
             }

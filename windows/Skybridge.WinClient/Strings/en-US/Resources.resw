@@ -2544,4 +2544,58 @@
   <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Close</value>
   </data>
+  <data name="DeviceTextOpen" xml:space="preserve">
+    <value>Send a message</value>
+  </data>
+  <data name="DeviceTextTitle" xml:space="preserve">
+    <value>Device messages</value>
+  </data>
+  <data name="DeviceTextCompose" xml:space="preserve">
+    <value>Write a message</value>
+  </data>
+  <data name="DeviceTextSend" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="DeviceTextDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="DeviceTextAllow" xml:space="preserve">
+    <value>Enable text messages for this device</value>
+  </data>
+  <data name="DeviceTextStop" xml:space="preserve">
+    <value>Stop messaging and cancel pending sends</value>
+  </data>
+  <data name="DeviceTextOffline" xml:space="preserve">
+    <value>Queued for up to 24 hours while offline. Delivery resumes on an authenticated direct connection and requires a matching receipt.</value>
+  </data>
+  <data name="DeviceTextConsent" xml:space="preserve">
+    <value>This pairing only allows file transfers. Check the device and fingerprint before enabling text messages.</value>
+  </data>
+  <data name="DeviceTextReceived" xml:space="preserve">
+    <value>Received</value>
+  </data>
+  <data name="DeviceTextQueued" xml:space="preserve">
+    <value>Queued</value>
+  </data>
+  <data name="DeviceTextAwaitingReceipt" xml:space="preserve">
+    <value>Awaiting receipt</value>
+  </data>
+  <data name="DeviceTextDelivered" xml:space="preserve">
+    <value>Delivered</value>
+  </data>
+  <data name="DeviceTextFailed" xml:space="preserve">
+    <value>No receipt. Retries stopped.</value>
+  </data>
+  <data name="DeviceTextExpired" xml:space="preserve">
+    <value>Expired or cancelled</value>
+  </data>
+  <data name="DeviceTextInvalid" xml:space="preserve">
+    <value>Enter 1 to 8,000 characters, up to 64 KiB in UTF-8.</value>
+  </data>
+  <data name="DeviceTextFailure" xml:space="preserve">
+    <value>Could not verify access or save messages. Check the pairing, secure storage and available space. Then reopen device messages.</value>
+  </data>
+  <data name="DeviceTextCapacity" xml:space="preserve">
+    <value>Message queue full. Connect to the peer to finish pending deliveries.</value>
+  </data>
 </root>

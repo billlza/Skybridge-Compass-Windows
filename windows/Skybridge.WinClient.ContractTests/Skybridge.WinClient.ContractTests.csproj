@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <EmbeddedResource Include="../Skybridge.WinClient/Services/Messaging/schema.sql" LogicalName="SkyBridge.Messages.Schema" />
     <PackageReference Include="Concentus" Version="2.2.3" />
     <ProjectReference Include="../SIPSorcery/SIPSorcery.csproj" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
@@ -23,7 +25,9 @@
     <Compile Include="..\Skybridge.WinClient\Services\DesktopPqcMode.cs" Link="Services\DesktopPqcMode.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\DesktopXWing.cs" Link="Services\DesktopXWing.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="../Skybridge.WinClient/Services/Messaging/*.cs" Link="Services/Messaging/%(Filename)%(Extension)" />
     <Compile Include="AccountProfileTests.cs" />
+    <Compile Include="DeviceMessageTests.cs" />
     <Compile Include="../Skybridge.WinClient/ViewModels/AccountSessionCoordinator.Profile.cs" Link="ViewModels/AccountSessionCoordinator.Profile.cs" />
     <Compile Include="../Skybridge.WinClient/Services/SupabaseProfile.cs" Link="Services/SupabaseProfile.cs" />
     <Compile Include="../Skybridge.WinClient/Services/AccountProfile.cs" Link="Services/AccountProfile.cs" />
@@ -237,6 +241,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\RemoteDesktopWorkspaceClient.cs" Link="Services\RemoteDesktopWorkspaceClient.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SessionStore.cs" Link="Services\SessionStore.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SkyBridgeProtocolConstants.cs" Link="Services\SkyBridgeProtocolConstants.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\ExclusiveFileWriter.cs" Link="Services\ExclusiveFileWriter.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SettingsStore.cs" Link="Services\SettingsStore.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SettingsCache.cs" Link="Services\SettingsCache.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\SkybridgeNativeLibraryResolver.cs" Link="Services\SkybridgeNativeLibraryResolver.cs" />

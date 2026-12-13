@@ -1,0 +1,244 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.Messaging;
+using Skybridge.WinClient.Services.RemoteControl;
+using Skybridge.WinClient.ViewModels;
+
+namespace Skybridge.WinClient;
+
+public sealed partial class MainWindow
+{
+    private void AddMessageAction(RemoteControlIdentityStore.RememberedPeer peer)
+    {
+        if (!peer.LanFiles && !peer.RemoteControl) return;
+        var button = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Content = $"{RemoteControlText("DeviceTextOpen")} · {peer.Name} · {peer.Fingerprint[..12]}"
+        };
+        AutomationProperties.SetName(button, $"{RemoteControlText("DeviceTextOpen")} {peer.Name} {peer.Fingerprint[..12]}");
+        button.Click += async (_, _) =>
+        {
+            if (_hostShutdownInProgress || ReadFileAccountOwner() is not { } epoch) return;
+            button.IsEnabled = false;
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_shellLifetime.Token);
+            var token = lifetime.Token;
+            void Changed(object? sender, AccountIdentity identity)
+            {
+                if (!ReferenceEquals(epoch, ReadFileAccountOwner())) lifetime.Cancel();
+            }
+            ViewModel.AccountSession.IdentityChanged += Changed;
+            try
+            {
+                var mailbox = await _remoteControlWorkspace.OpenMessagesAsync(epoch, peer, token);
+                token.ThrowIfCancellationRequested();
+                using var view = new ConversationView(this, mailbox, peer.Name, lifetime);
+                await _dialogs.ShowAsync(() => new NativeWindowDialog(view.Dialog), token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception error) when (DeviceMailbox.IsStoreFailure(error))
+            {
+                if (!token.IsCancellationRequested)
+                {
+                    MessageError.Text = RemoteControlText("DeviceTextFailure");
+                    MessageError.Visibility = Visibility.Visible;
+                }
+            }
+            finally
+            {
+                ViewModel.AccountSession.IdentityChanged -= Changed;
+                lifetime.Cancel();
+                button.IsEnabled = true;
+            }
+        };
+        MessageActions.Children.Add(button);
+    }
+
+    private sealed class ConversationView : IDisposable
+    {
+        private readonly MainWindow _host;
+        private readonly DeviceMailbox _box;
+        private readonly CancellationTokenSource _lifetime;
+        private readonly CancellationToken _token;
+        private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromSeconds(2) };
+        private readonly StackPanel _rows = new() { Spacing = 10 };
+        private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+        private readonly TextBox _draft = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 116 };
+        private readonly Button _permission = new();
+        private readonly Button _send = new() { HorizontalAlignment = HorizontalAlignment.Right };
+        private long? _revision;
+        private bool _allowed;
+        private bool _busy;
+        private bool _refreshing;
+        private long _change;
+        private bool _closed;
+        internal ContentDialog Dialog { get; }
+
+        internal ConversationView(MainWindow host, DeviceMailbox mailbox, string name, CancellationTokenSource lifetime)
+        {
+            _host = host;
+            _box = mailbox;
+            _lifetime = lifetime;
+            _token = lifetime.Token;
+            _draft.Header = Label("Compose");
+            _draft.IsSpellCheckEnabled = false;
+            _send.Content = Label("Send");
+            _send.IsEnabled = false;
+            _permission.Visibility = Visibility.Collapsed;
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"{name} · {mailbox.Peer.Fingerprint}",
+                TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
+            });
+            panel.Children.Add(new ScrollViewer
+            {
+                Content = _rows, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            });
+            panel.Children.Add(_status);
+            panel.Children.Add(_permission);
+            panel.Children.Add(_draft);
+            panel.Children.Add(_send);
+            AutomationProperties.SetLiveSetting(_status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+            Dialog = new ContentDialog
+            {
+                Title = Label("Title"), Content = panel, XamlRoot = host.RootShell.XamlRoot,
+                CloseButtonText = Label("Done"), DefaultButton = ContentDialogButton.None
+            };
+            _draft.TextChanged += (_, _) => UpdateControls();
+            _send.Click += async (_, _) => await UpdateAsync(Change.Send);
+            _permission.Click += async (_, _) => await UpdateAsync(Change.Permission);
+            _refresh.Tick += Tick;
+            Dialog.Opened += async (_, _) =>
+            {
+                _refresh.Start();
+                await UpdateAsync(Change.Refresh);
+            };
+        }
+
+        private string Label(string key) => _host.RemoteControlText("DeviceText" + key);
+        private enum Change { Refresh, Send, Permission }
+
+        private async void Tick(object? sender, object args) => await UpdateAsync(Change.Refresh);
+
+        private void UpdateControls()
+        {
+            _draft.IsEnabled = _allowed && !_busy;
+            _send.IsEnabled = _allowed && !_busy && !string.IsNullOrWhiteSpace(_draft.Text);
+            _permission.IsEnabled = !_busy;
+        }
+
+        private async Task UpdateAsync(Change operation)
+        {
+            if (_closed || _busy || _token.IsCancellationRequested) return;
+            if (!_box.Owner.IsCurrent) { _lifetime.Cancel(); return; }
+            bool readOnly = operation == Change.Refresh;
+            if (readOnly && _refreshing) return;
+            if (readOnly) _refreshing = true;
+            else { _busy = true; ++_change; UpdateControls(); }
+            var change = _change;
+            var draft = _draft.Text;
+            try
+            {
+                if (operation == Change.Send)
+                {
+                    try { DeviceText.Normalize(draft); }
+                    catch (InvalidDataException) { _status.Text = Label("Invalid"); return; }
+                    await Task.Run(() => _box.Enqueue(draft), _token);
+                    if (_closed || _token.IsCancellationRequested) return;
+                    if (_draft.Text == draft) _draft.Text = string.Empty;
+                    _status.Text = Label("Queued");
+                    _host._remoteControlWorkspace.WakeMessages(_box);
+                }
+                else if (operation == Change.Permission)
+                {
+                    bool enable = !_allowed;
+                    await Task.Run(() => _box.SetPermission(enable), _token);
+                    if (_closed || _token.IsCancellationRequested) return;
+                    _host._remoteControlWorkspace.WakeMessages(_box);
+                }
+                var revision = _revision;
+                var data = await Task.Run(() => _box.Read(revision), _token);
+                if (change != _change || data is null || _closed || _token.IsCancellationRequested) return;
+                _box.RequireCurrent();
+                Show(data);
+            }
+            catch (OperationCanceledException) when (_token.IsCancellationRequested) { return; }
+            // SQLITE_CONSTRAINT_TRIGGER is emitted by the two capacity checks in schema.sql.
+            catch (Microsoft.Data.Sqlite.SqliteException error) when (error.SqliteExtendedErrorCode == 1811)
+            {
+                if (!_closed && change == _change) _status.Text = Label("Capacity");
+            }
+            catch (Exception error) when (DeviceMailbox.IsStoreFailure(error))
+            {
+                if (!_closed && change == _change && !_token.IsCancellationRequested)
+                {
+                    _refresh.Stop();
+                    _revision = null;
+                    _allowed = false;
+                    _rows.Children.Clear();
+                    _permission.Visibility = Visibility.Collapsed;
+                    _status.Text = Label("Failure");
+                }
+            }
+            finally
+            {
+                if (readOnly) _refreshing = false;
+                else _busy = false;
+                if (!_closed) UpdateControls();
+            }
+        }
+
+        private void Show(DeviceConversation data)
+        {
+            _revision = data.Revision;
+            _allowed = data.Allowed;
+            _permission.Visibility = _box.FullTrust ? Visibility.Collapsed : Visibility.Visible;
+            _permission.Content = Label(_allowed ? "Stop" : "Allow");
+            _status.Text = Label(_allowed ? "Offline" : "Consent");
+            _rows.Children.Clear();
+            foreach (var item in data.Items)
+            {
+                var row = new StackPanel
+                {
+                    HorizontalAlignment = item.State == DeviceTextState.Received ? HorizontalAlignment.Left : HorizontalAlignment.Right,
+                    Spacing = 3, MaxWidth = 330
+                };
+                bool incoming = item.State == DeviceTextState.Received;
+                var baseColor = (SolidColorBrush)Application.Current.Resources[
+                    incoming ? "SkyBridgeTextSecondaryBrush" : "SkyBridgeAccentBrush"];
+                row.Children.Add(new Border
+                {
+                    Background = new SolidColorBrush(baseColor.Color) { Opacity = incoming ? 0.12 : 0.22 },
+                    Padding = new Thickness(8), CornerRadius = new CornerRadius(10),
+                    Child = new TextBlock
+                    {
+                        Text = item.Letter.Text, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap
+                    }
+                });
+                row.Children.Add(new TextBlock
+                {
+                    Text = $"{Label(item.State.ToString())} · {item.Letter.Timestamp().ToLocalTime():t}",
+                    HorizontalAlignment = row.HorizontalAlignment, FontSize = 12, Opacity = 0.82
+                });
+                _rows.Children.Add(row);
+            }
+            if (_rows.Children.LastOrDefault() is FrameworkElement last) last.StartBringIntoView();
+        }
+
+        public void Dispose()
+        {
+            _closed = true;
+            _refresh.Stop();
+            _refresh.Tick -= Tick;
+            _draft.Text = string.Empty;
+            _rows.Children.Clear();
+        }
+    }
+}

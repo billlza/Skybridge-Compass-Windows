@@ -90,6 +90,7 @@ $sourceFiles = @(
     "windows/Skybridge.WinClient/Services/RemoteControlHandshakeBinding.DeviceId.cs",
     "windows/Skybridge.WinClient/Services/ProductSessionActionTargetProjection.cs",
     "windows/Skybridge.WinClient/Services/SkyBridgeProtocolConstants.cs",
+    "windows/Skybridge.WinClient/Services/AirPlayCatalog.cs",
     "windows/Skybridge.WinClient/Services/NativeWindowsDnsSdBrowseClient.cs",
     "windows/Skybridge.WinClient/Services/NativeWindowsDnsSdTxtRecordCodec.cs",
     "windows/Skybridge.WinClient/Services/ManualConnectionClient.cs",

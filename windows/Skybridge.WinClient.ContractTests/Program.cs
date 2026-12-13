@@ -524,7 +524,7 @@ if (args.Length == 2 && args[0] == "--native-lan-file-transfer")
     await NativeLanFileTransferValidation.RunAsync(args[1]);
     return;
 }
-if (args.Length != 0 && !args.SequenceEqual(["--audio-account"]))
+if (args.Length != 0 && !args.SequenceEqual(["--audio-account"]) && !args.SequenceEqual(["--device-messages"]))
     throw new ArgumentException("Unsupported contract-test arguments.");
 
 var tests = new (string Name, Func<Task> Run)[]
@@ -697,9 +697,9 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
         }
     })));
 var accountEdits = AccountProfileTests.Cases((subject, authority) => BuildJwt(DateTimeOffset.UtcNow.AddHours(1), subject, authority));
-var allTests = tests.Concat(accountEdits).Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
+var allTests = tests.Concat(DeviceMessageTests.Cases).Concat(accountEdits).Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
     .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(UsbInventoryTests.Cases).Concat(WeatherReadingTests.Cases).Concat(SettingsPersistenceTests.Cases).Concat(DesktopHandshakeModeTests.Cases).Concat(remoteHostTests);
-var selectedTests = args.SequenceEqual(["--audio-account"])
+var selectedTests = args.SequenceEqual(["--device-messages"]) ? DeviceMessageTests.Cases : args.SequenceEqual(["--audio-account"])
     ? tests.Where(test => test.Name.StartsWith("account ", StringComparison.Ordinal) || test.Name.StartsWith("supabase ", StringComparison.Ordinal))
         .Concat(accountEdits).Concat(AccountDeviceTests.Cases).Concat(AccountAudioAuthorizationTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases).Concat(LanProductControlSessionTests.Cases)
     : allTests;

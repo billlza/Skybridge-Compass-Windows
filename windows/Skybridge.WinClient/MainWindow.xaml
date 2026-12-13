@@ -2654,6 +2654,8 @@
                                     <FontIcon Glyph="&#xEB95;" FontSize="20" Foreground="{StaticResource SkyBridgeSuccessBrush}" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                         <TextBlock x:Uid="DiscoveryTrustedRecentNoteTitle" Text="Trusted Devices" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                        <StackPanel x:Name="MessageActions" Spacing="6" />
+                                        <TextBlock x:Name="MessageError" TextWrapping="Wrap" Visibility="Collapsed" />
                                         <TextBlock x:Name="RememberedPeersText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                    AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.RememberedPeers"
                                                    FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
