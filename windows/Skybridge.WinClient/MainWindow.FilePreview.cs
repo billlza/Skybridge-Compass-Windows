@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         try
         {
             if (_filePreviews.TryGetValue(item, out var existing)) { existing.Activate(); return; }
-            window = new DraftPreviewWindow(item, message);
+            window = new DraftPreviewWindow(item, message, RemoteControlText("FileTransferDraftAudioOutputError"));
             _filePreviews.Add(item, window);
             window.Closed += OnPreviewClosed;
             window.ShowAt(AppWindow.Id, RootShell.XamlRoot.RasterizationScale);

@@ -18,6 +18,7 @@ internal sealed class DraftPreviewWindow : Window
 {
     internal DraftFile Item { get; }
     private readonly string _error;
+    private readonly string _outputError;
     // Diagnostic identifiers only. Never persist a selected path or a codec's free-form message.
     internal string? FailureCode { get; private set; }
     private readonly Grid _body = new();
@@ -28,10 +29,11 @@ internal sealed class DraftPreviewWindow : Window
     private MediaSource? _source;
     private bool _closed;
 
-    internal DraftPreviewWindow(DraftFile item, string error)
+    internal DraftPreviewWindow(DraftFile item, string error, string outputError)
     {
         Item = item;
         _error = error;
+        _outputError = outputError;
         Title = item.Name;
         Content = _body;
         _body.Children.Add(new ProgressRing { IsActive = true, HorizontalAlignment = HorizontalAlignment.Center,
@@ -101,7 +103,7 @@ internal sealed class DraftPreviewWindow : Window
             {
                 var failure = new PlaybackFailure(args.Error, args.ExtendedErrorCode);
                 if (!opened.TrySetException(failure) &&
-                    !queue.TryEnqueue(() => { if (!_closed && ReferenceEquals(player, _player)) ShowFailure(failure.Code); }))
+                    !queue.TryEnqueue(() => { if (!_closed && ReferenceEquals(player, _player)) ShowFailure(failure.Code, failure.CannotCreateSink); }))
                     WindowsRuntimeLog.Write(WindowsLogLevel.Error, "FilePreview", failure.Code);
             };
             stage = "OpenMedia";
@@ -119,8 +121,10 @@ internal sealed class DraftPreviewWindow : Window
         {
             if (!_closed)
             {
-                ShowFailure(failure is PlaybackFailure media
-                    ? media.Code : $"{stage} {failure.GetType().Name} 0x{failure.HResult:x8}");
+                if (failure is PlaybackFailure media)
+                    ShowFailure(media.Code, media.CannotCreateSink);
+                else
+                    ShowFailure($"{stage} {failure.GetType().Name} 0x{failure.HResult:x8}");
             }
         }
         finally { _loading = null; }
@@ -128,15 +132,18 @@ internal sealed class DraftPreviewWindow : Window
 
     private sealed class PlaybackFailure(MediaPlayerError error, Exception? inner) : Exception(error.ToString(), inner)
     {
+        private const int MfCannotCreateSink = unchecked((int)0xC00D36FA);
         internal string Code { get; } = $"MediaFailed {error} 0x{inner?.HResult ?? 0:x8}";
+        internal bool CannotCreateSink => InnerException?.HResult == MfCannotCreateSink;
     }
 
-    private void ShowFailure(string code)
+    private void ShowFailure(string code, bool cannotCreateSink = false)
     {
         FailureCode = code;
         WindowsRuntimeLog.Write(WindowsLogLevel.Error, "FilePreview", code);
         ReleaseMedia();
-        _body.Children.Add(new TextBlock { Text = _error, TextWrapping = TextWrapping.Wrap,
+        var text = cannotCreateSink && Item.MediaKind == DraftMediaKind.Audio ? _outputError : _error;
+        _body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(24) });
     }

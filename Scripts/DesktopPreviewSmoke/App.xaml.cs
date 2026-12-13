@@ -20,6 +20,7 @@ namespace Skybridge.WinClient.PreviewTests;
 public sealed partial class App : Application
 {
     private const string Unavailable = "Preview unavailable";
+    private const string NoOutput = "Audio output unavailable";
     public App() => InitializeComponent();
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
@@ -125,7 +126,7 @@ public sealed partial class App : Application
     {
         var item = new DraftFile(path, false);
         if (!item.CanPreview) throw new InvalidDataException("No preview command for the selected media.");
-        var preview = new DraftPreviewWindow(item, Unavailable);
+        var preview = new DraftPreviewWindow(item, Unavailable, NoOutput);
         var content = (Grid)preview.Content;
         var closed = false;
         preview.Closed += (_, _) => closed = true;

@@ -2115,6 +2115,7 @@
   <data name="FileTransferDraftResend" xml:space="preserve"><value>再送信</value></data>
   <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>選択したファイル</value></data>
   <data name="FileTransferDraftPreview.Content" xml:space="preserve"><value>プレビュー</value></data>
+  <data name="FileTransferDraftAudioOutputError" xml:space="preserve"><value>音声を再生できません。Windows のサウンド出力を確認し、プレビューを開き直してください。ファイルはそのまま送信できます。</value></data>
   <data name="FileTransferDraftPreviewError" xml:space="preserve"><value>ファイルをプレビューできません。読み取り権限と対応する形式をご確認ください。</value></data>
   <data name="FileTransferDraftSizeUnavailable" xml:space="preserve"><value>サイズを取得できません</value></data>
   <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>削除</value></data>

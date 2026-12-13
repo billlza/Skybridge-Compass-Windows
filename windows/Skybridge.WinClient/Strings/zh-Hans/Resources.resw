@@ -2115,6 +2115,7 @@
   <data name="FileTransferDraftResend" xml:space="preserve"><value>再次发送</value></data>
   <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>待发送文件</value></data>
   <data name="FileTransferDraftPreview.Content" xml:space="preserve"><value>预览</value></data>
+  <data name="FileTransferDraftAudioOutputError" xml:space="preserve"><value>无法播放音频。请检查 Windows 的声音输出设备，然后重新打开预览。你仍可以发送此文件。</value></data>
   <data name="FileTransferDraftPreviewError" xml:space="preserve"><value>无法预览此文件。请检查文件是否可读，以及系统是否支持该格式。</value></data>
   <data name="FileTransferDraftSizeUnavailable" xml:space="preserve"><value>无法读取大小</value></data>
   <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>移除</value></data>
