@@ -239,7 +239,12 @@ internal sealed class AppOperatorServer : IAsyncDisposable
         using var writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         writeLifetime.CancelAfter(TimeSpan.FromSeconds(2));
         await _pipe.WriteAsync(output, writeLifetime.Token).ConfigureAwait(false);
-        await _pipe.FlushAsync(writeLifetime.Token).ConfigureAwait(false);
+        // PipeStream.Flush does not drain a named pipe. DisconnectNamedPipe
+        // discards unread bytes, even after a successful overlapped write.
+        // Both clients close after reading one line. Keep that line available
+        // until they close, within the same bounded, cancellable reply budget.
+        if (await _pipe.ReadAsync(new byte[1], writeLifetime.Token).ConfigureAwait(false) != 0)
+            _reportFailure(new InvalidDataException("Unexpected data after the application reply."));
     }
 
     public async ValueTask DisposeAsync()

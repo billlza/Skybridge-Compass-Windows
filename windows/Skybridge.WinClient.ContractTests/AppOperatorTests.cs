@@ -17,6 +17,7 @@ internal static partial class AppOperatorTests
         ("app operator bounds framing and requires a complete newline", FramingAsync),
         ("app settings require independent persisted readback", SettingsReadbackAsync),
         ("app pipe handles an invalid request before a valid request", PipeRecoveryAsync),
+        ("app pipe preserves replies for delayed readers and bounds an abandoned connection", DelayedReaderAsync),
         ("queued operator cancellation prevents late mutations", QueuedCancellationAsync),
         ("started operator retains ownership until cancellation cleanup finishes", ActiveCancellationAsync),
         ("app shutdown waits for the executing command cleanup", ShutdownWaitsAsync)
@@ -162,6 +163,50 @@ internal static partial class AppOperatorTests
         Check(accepted["success"]!.GetValue<bool>() && accepted["id"]!.GetValue<string>() == id && calls == 1,
             "A malformed client killed the local command server.");
         Check(failures.Count == 0, "The server reported unexpected transport failure.");
+    }
+
+    private static async Task DelayedReaderAsync()
+    {
+        string name = "sbop-" + Guid.NewGuid().ToString("N");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        var produced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        int calls = 0;
+        await using var server = new AppOperatorServer((request, ct) =>
+        {
+            Interlocked.Increment(ref calls);
+            var result = AppFileOperator.ExecuteAsync(request, () => [], (_, _, _) =>
+                throw new InvalidOperationException("Listing cannot send a file."), ct);
+            produced.TrySetResult();
+            return result;
+        }, failures.Enqueue, name);
+
+        async Task ListAsync(NamedPipeClientStream pipe)
+        {
+            var request = Command(AppFileOperator.List, new { });
+            await pipe.WriteAsync(Frame(request), token);
+            await produced.Task.WaitAsync(token);
+            // Model the PowerShell process not scheduling its first read until
+            // a short response has already fit in the server's write buffer.
+            await Task.Delay(TimeSpan.FromMilliseconds(100), token);
+            var reply = JsonNode.Parse(await AppOperatorServer.ReadMessageAsync(pipe, token))!.AsObject();
+            Check(reply["id"]!.GetValue<string>() == request.Id && reply["success"]!.GetValue<bool>() &&
+                reply["result"]!["recipients"]!.AsArray().Count == 0, "Delayed reader lost its file catalog.");
+        }
+
+        using (var paused = await ConnectCurrentUserAsync(name, token))
+        {
+            await ListAsync(paused);
+            // Keep the client open beyond the reply budget. Only expiry may
+            // force this reader off the pipe, and it must free the next slot.
+            int read = await paused.ReadAsync(new byte[1], token);
+            Check(read == 0 && failures.TryDequeue(out var error) && error is OperationCanceledException,
+                "The server dropped the response pipe before its delivery deadline.");
+        }
+        using (var next = await ConnectCurrentUserAsync(name, token))
+            await ListAsync(next);
+        Check(Volatile.Read(ref calls) == 2 && failures.IsEmpty, "A held reader blocked or repeated a command.");
     }
 
     private static async Task QueuedCancellationAsync()
