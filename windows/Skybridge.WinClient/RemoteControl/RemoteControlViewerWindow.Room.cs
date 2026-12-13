@@ -118,6 +118,7 @@ public sealed partial class RemoteControlViewerWindow
     private async Task<WebRtcDesktopDecision> ConfirmRoomShareAsync(WebRtcDesktopPrompt prompt,
         RemoteControlViewerAccount account, CancellationToken token)
     {
+        bool soundApproved = false;
         var result = await _dialogs.ShowAsync(() =>
         {
             token.ThrowIfCancellationRequested();
@@ -139,13 +140,36 @@ public sealed partial class RemoteControlViewerWindow
             };
             if (prompt.CanControl)
                 dialog.SecondaryButtonText = _text(prompt.ClipboardRequested ? "WebRtcAllowWithClipboard" : "WebRtcAllowInput");
+            if (prompt.SoundRequested)
+            {
+                var sound = new CheckBox
+                {
+                    Content = _text("RemoteHostSystemAudio.Text"),
+                    IsChecked = false
+                };
+                AutomationProperties.SetAutomationId(sound, "Skybridge.RemoteControl.RoomSoundConsent");
+                dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
+                void UpdateSoundConsent(object sender, RoutedEventArgs args)
+                {
+                    soundApproved = sound.IsChecked == true;
+                    dialog.IsPrimaryButtonEnabled = soundApproved;
+                    dialog.IsSecondaryButtonEnabled = soundApproved && prompt.CanControl;
+                }
+                sound.Checked += UpdateSoundConsent;
+                sound.Unchecked += UpdateSoundConsent;
+                content.Children.Add(sound);
+            }
             AutomationProperties.SetAutomationId(dialog, "Skybridge.RemoteControl.RoomApproval");
             return new MainWindow.NativeWindowDialog(dialog);
         }, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (_codes.DesktopPeer != prompt.Peer) throw new InvalidOperationException("The approved WebRTC peer changed.");
+        if (_currentAccount() != account || _codes.DesktopPeer != prompt.Peer)
+            throw new InvalidOperationException(_text("WebRtcPeerChanged"));
+        if (prompt.SoundRequested != soundApproved) return WebRtcDesktopDecision.Decline;
         return result switch
         {
+            WindowDialogResult.Primary when soundApproved => WebRtcDesktopDecision.ViewWithSound,
+            WindowDialogResult.Secondary when soundApproved && prompt.CanControl => WebRtcDesktopDecision.ControlWithSound,
             WindowDialogResult.Primary => WebRtcDesktopDecision.View,
             WindowDialogResult.Secondary when prompt.CanControl => WebRtcDesktopDecision.Control,
             _ => WebRtcDesktopDecision.Decline
@@ -158,6 +182,7 @@ public sealed partial class RemoteControlViewerWindow
         {
             if (_closing || _share?.Host.Access != access || _codes.DesktopPeer != peer) return;
             var status = _text(!access.AllowsInput ? "WebRtcSharingView" : clipboard ? "WebRtcSharingClipboard" : "WebRtcSharingControl");
+            if (_share.Host.SharesAudio) status += " · " + _text("RemoteHostAudioGranted");
             StatusText.Text = $"{status} · {peer.Name}";
             Title = status;
         }))

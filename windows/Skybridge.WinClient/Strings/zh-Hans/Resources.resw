@@ -1252,7 +1252,7 @@
   <data name="SettingsRemoteDesktopAudioRedirectLabel.Text" xml:space="preserve">
     <value>音频重定向</value>
   </data>
-  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>局域网连接需启用 UDP。每次共享系统声音前，需在被控设备上单独确认。</value></data>
+  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>局域网和 WebRTC 共享声音均需启用 UDP。每次共享前须在被控设备上单独确认。</value></data>
   <data name="RemoteHostSystemAudio.Text" xml:space="preserve"><value>同时共享本机系统声音（不含麦克风）</value></data>
   <data name="RemoteHostAudioGranted" xml:space="preserve"><value>已允许共享系统声音</value></data>
   <data name="RemoteUdpDisabled" xml:space="preserve"><value>请在远程桌面设置中启用 UDP 后再共享屏幕。</value></data>

@@ -21,6 +21,8 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     private readonly CancellationToken _token;
     private Pending? _waiting;
     private WebRtcDesktopLink? _desktop;
+    private readonly HashSet<Guid> _consumedMedia = [];
+    private readonly Func<CancellationToken, Task<DesktopMediaLease>>? _mediaLease;
     private readonly SettingsService _settings;
     internal bool HasFilePeer => !_token.IsCancellationRequested && _plane.IsConnected &&
         PairingApproved.IsCompletedSuccessfully && !_settings.RemoteFilePermission.IsCancellationRequested;
@@ -33,8 +35,26 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         {
             if (!HasDesktopPeer || selected != Recipient || _desktop is not null)
                 throw new InvalidOperationException("Select an idle, verified WebRTC desktop in the current room.");
-            _desktop = new(selected, _local, _token, requireCurrent, ReleaseDesktop, SendAsync);
+            _desktop = new(selected, _local, _token, requireCurrent, ReleaseDesktop, SendAsync, OpenAudio);
             return _desktop;
+        }
+    }
+
+    private WebRtcDesktopAudio OpenAudio(WebRtcDesktopLink link, string id, bool sending)
+    {
+        var permission = _settings.RemoteAudioPermission;
+        if (!permission.CanBeCanceled || permission.IsCancellationRequested || _mediaLease is null)
+            throw new InvalidOperationException("Remote sound requires UDP, local audio permission and an active media service.");
+        lock (_gate)
+        {
+            _token.ThrowIfCancellationRequested();
+            if (_disposed || !HasDesktopPeer || !ReferenceEquals(_desktop, link))
+                throw new InvalidOperationException("The paired room no longer owns this screen.");
+            if (!Guid.TryParseExact(id, "D", out var uuid) || uuid == Guid.Empty ||
+                _consumedMedia.Count >= 128 || !_consumedMedia.Add(uuid))
+                throw new InvalidDataException("A room can use up to 128 distinct desktop audio invitations.");
+            return new WebRtcDesktopAudio(link, id, sending, permission,
+                RealtimeMediaPacketCodec.DeriveRoomKeys(_keys, id, sending), _mediaLease);
         }
     }
 
@@ -73,8 +93,9 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     internal WindowsWebRtcFileSession(LiveWebRtcProductControlContext context, WebRtcAppSecureSessionKeys keys,
         RemoteControlPairingMaterial local, RemoteControlPairingMaterial paired, WebRtcPairingPolicy policy, ushort establishedSuite,
         CurrentPathWebRtcSignalingPayload localJoin, SettingsService settings, WindowsWebRtcReceiveOptions? receive = null, Action<Action>? authorizeCommit = null,
-        WebRtcRoomIdentity? room = null)
+        WebRtcRoomIdentity? room = null, Func<CancellationToken, Task<DesktopMediaLease>>? mediaLease = null)
     {
+        _mediaLease = mediaLease;
         if (context.SecureSessionState != WebRtcProductControlSecureSessionState.Established ||
             context.SessionIncarnation is not { } owner || context.PeerPublicKeyFingerprint != paired.ProtocolPublicKeyFingerprint ||
             RemoteControlHandshakeBinding.CanonicalDeviceId(context.PeerDeviceId) != paired.DeviceId)
@@ -406,8 +427,11 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
         _lifetime.Cancel(); _plane.MessageReceived -= Inbound; _input.Writer.TryComplete();
         await _file.WaitAsync().ConfigureAwait(false);
         _file.Release();

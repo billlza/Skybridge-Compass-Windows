@@ -131,7 +131,8 @@ internal sealed class WindowsLiveConnectionCodes(
                 waiting.CancelAfter(remaining);
             }
             Enter("signaling bind");
-            await using var ws = OpenSocket(lease?.SessionToken ?? lookup!.SessionToken);
+            var signalingCredential = lease?.SessionToken ?? lookup!.SessionToken;
+            await using var ws = OpenSocket(signalingCredential);
             await ws.ConnectAndBindAsync(setup.Token).ConfigureAwait(false);
             if (ws.BoundRole != (hosting ? "initiator" : "responder"))
                 throw new InvalidDataException("The server did not bind the requested room role.");
@@ -206,6 +207,7 @@ internal sealed class WindowsLiveConnectionCodes(
                     if (renewed.BoundRole != role) throw new InvalidDataException("The renewed signaling role changed.");
                     turn = await api.FetchTurnAsync(local.DeviceId, rotation.TurnToken, sessionToken).ConfigureAwait(false);
                     signaling = renewed;
+                    signalingCredential = rotation.SessionToken;
                 }
                 if (!turn.Covers(TimeSpan.FromSeconds(30)))
                     throw new InvalidDataException("The relay lease cannot cover connection setup.");
@@ -249,7 +251,8 @@ internal sealed class WindowsLiveConnectionCodes(
                     }
                     var policy = new WebRtcPairingPolicy(trust.Compared != null, trust.PreviouslyTrusted != null, compare,
                         (verifiedPeer, ct) => CommitFile(() => identity.RememberComparedWebRtcPeer(verifiedPeer, ct)));
-                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, localJoin, settings, receive, CommitFile, peer.RoomIdentity);
+                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, localJoin, settings, receive, CommitFile,
+                        peer.RoomIdentity, ct => api.FetchDesktopMediaAsync(room, role, signalingCredential, ct));
                     using var running = CancellationTokenSource.CreateLinkedTokenSource(token);
                     var lifetime = secure.RunAsync(running.Token);
                     try

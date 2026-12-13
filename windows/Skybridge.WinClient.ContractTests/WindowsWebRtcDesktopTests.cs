@@ -5,10 +5,13 @@ using Skybridge.WinClient.Services.RemoteControl;
 
 internal static partial class WindowsWebRtcFileSessionTests
 {
-    private enum Scenario { Ordinary, Idle, Files, SenderStopped, Once, Backlog, Cancel, Revoke, RetryRelease }
+    private enum Scenario { Ordinary, Idle, Files, SenderStopped, Once, Backlog, Cancel, Revoke, RetryRelease, Sound, ScreenOnly }
 
     internal static readonly (string Name, Func<Task> Run)[] DesktopCases =
     [
+        ("WebRTC sound binds the selected media profile, local role and exact credential lifetime", AudioWire),
+        ("WebRTC screen-only consent cannot open a system audio sender", () => Desktop(WebRtcDesktopDecision.View, scenario: Scenario.ScreenOnly)),
+        ("WebRTC sound survives two relay renewals without resetting its packet sequence and stops at withdrawal", () => Desktop(WebRtcDesktopDecision.ViewWithSound, scenario: Scenario.Sound)),
         ("WebRTC answers initiate only an idle remote channel on a connected DTLS client", WebRtcMediaAnswerTests.AnswerRole),
         ("WebRTC handoff rejects a stale owner, excess frames and over-budget bytes without partial delivery", HandshakeQueueLimits),
         ("WebRTC forwards complete frames immediately following either signed Finished exactly once", HandshakeHandoff),
@@ -250,10 +253,13 @@ internal static partial class WindowsWebRtcFileSessionTests
                 {
                     if (result is null && error is OperationCanceledException) closedOffer.TrySetResult();
                 }, scenario == Scenario.Files ? Publish : null);
+            await using var relay = scenario is Scenario.Sound or Scenario.ScreenOnly ? new TestMediaService() : null;
             await using var left = new WindowsWebRtcFileSession(ownerA, ka, alice, bob, Policy(true),
-                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice), localFiles.Service);
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice), localFiles.Service,
+                mediaLease: relay?.Provider("initiator"));
             await using var right = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, Policy(false),
-                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), peerFiles.Service, receive);
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), peerFiles.Service, receive,
+                mediaLease: relay?.Provider("responder"));
             Require(!left.HasDesktopPeer && !right.HasDesktopPeer, "An unauthenticated connection appeared in the picker.");
             var loopA = left.RunAsync(token); var loopB = right.RunAsync(token);
             try
@@ -298,6 +304,13 @@ internal static partial class WindowsWebRtcFileSessionTests
                 }
                 using var accept = right.OpenDesktop(right.Recipient, token.ThrowIfCancellationRequested);
                 Denied(left.Recipient);
+                if (relay is not null)
+                {
+                    await RoomSound(relay, send, accept, localFiles.Service, peerFiles.Service, scenario == Scenario.Sound, token);
+                    Require(left.HasFilePeer && right.HasFilePeer && !loopA.IsCompleted && !loopB.IsCompleted,
+                        "Sound retirement closed the file session.");
+                    return;
+                }
                 if (scenario == Scenario.SenderStopped)
                 {
                     var path = Path.Combine(root.FullName, "withdrawn.bin");

@@ -1252,7 +1252,7 @@
   <data name="SettingsRemoteDesktopAudioRedirectLabel.Text" xml:space="preserve">
     <value>オーディオリダイレクト</value>
   </data>
-  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>LAN では UDP が必要です。システム音声の共有には接続ごとにホストの許可が必要です。</value></data>
+  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>LAN と WebRTC の音声共有には UDP と、共有する端末での毎回の承認が必要です。</value></data>
   <data name="RemoteHostSystemAudio.Text" xml:space="preserve"><value>この端末のシステム音声も共有する（マイクを除く）</value></data>
   <data name="RemoteHostAudioGranted" xml:space="preserve"><value>システム音声を許可済み</value></data>
   <data name="RemoteUdpDisabled" xml:space="preserve"><value>画面を共有するにはリモートデスクトップの設定で UDP を有効にしてください。</value></data>

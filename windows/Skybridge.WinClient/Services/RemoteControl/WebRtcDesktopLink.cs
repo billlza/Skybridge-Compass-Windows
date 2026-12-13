@@ -12,6 +12,7 @@ internal sealed class WebRtcDesktopLink : IDisposable
     private readonly Action<WebRtcDesktopLink> _release;
     private readonly Func<WebRtcAppSecurePacketType, byte[], CancellationToken, Action, Task> _send;
     private readonly Action _requireCurrent;
+    private readonly Func<WebRtcDesktopLink, string, bool, WebRtcDesktopAudio>? _openAudio;
     private readonly object _gate = new();
     private int _queuedBytes;
     private ulong _lastControl, _lastVideo;
@@ -28,8 +29,10 @@ internal sealed class WebRtcDesktopLink : IDisposable
 
     internal WebRtcDesktopLink(WindowsWebRtcFileRecipient peer, RemoteControlPairingMaterial local,
         CancellationToken roomClosed, Action requireCurrent, Action<WebRtcDesktopLink> release,
-        Func<WebRtcAppSecurePacketType, byte[], CancellationToken, Action, Task> send)
+        Func<WebRtcAppSecurePacketType, byte[], CancellationToken, Action, Task> send,
+        Func<WebRtcDesktopLink, string, bool, WebRtcDesktopAudio>? openAudio = null)
     {
+        _openAudio = openAudio;
         Peer = peer;
         Local = local;
         RoomClosed = roomClosed;
@@ -81,6 +84,13 @@ internal sealed class WebRtcDesktopLink : IDisposable
             _queuedBytes -= queued.Payload.Length;
             queued.Dispose();
         }
+    }
+
+    internal WebRtcDesktopAudio OpenAudio(string id, bool sending)
+    {
+        RequireCurrent();
+        return _openAudio?.Invoke(this, id, sending)
+            ?? throw new NotSupportedException("This room has no local media service.");
     }
 
     private void RequireRoom()

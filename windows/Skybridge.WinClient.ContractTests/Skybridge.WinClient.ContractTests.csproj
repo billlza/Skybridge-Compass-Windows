@@ -152,6 +152,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\WindowsAccountDeviceMetadata.cs" Link="Services\WindowsAccountDeviceMetadata.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CrossNetworkConnectionCodePolicy.cs" Link="Services\CrossNetworkConnectionCodePolicy.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CurrentPathSignalingClient.cs" Link="Services\CurrentPathSignalingClient.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\DesktopMediaLease.cs" Link="Services\DesktopMediaLease.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\IceServerAddress.cs" Link="Services\IceServerAddress.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\AccountDeviceAuthentication.cs" Link="Services\AccountDeviceAuthentication.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\AccountDevicePresentation.cs" Link="Services\AccountDevicePresentation.cs" />
@@ -295,6 +296,7 @@
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\DesktopFrameDelivery.cs" Link="Services\RemoteControl\DesktopFrameDelivery.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\DesktopAudioPlayout.cs" Link="Services\RemoteControl\DesktopAudioPlayout.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\DesktopAudioReceiver.cs" Link="Services\RemoteControl\DesktopAudioReceiver.cs" />
+    <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\WebRtcDesktopAudio.cs" Link="Services\RemoteControl\WebRtcDesktopAudio.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteControlViewerSession.cs" Link="Services\RemoteControl\RemoteControlViewerSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteClipboardSession.cs" Link="Services\RemoteControl\RemoteClipboardSession.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\RemoteControl\RemoteClipboardPayload.cs" Link="Services\RemoteControl\RemoteClipboardPayload.cs" />
@@ -321,6 +323,7 @@
     <Compile Include="RemoteControlIdentityContractTests.cs" />
     <Compile Include="RemoteControlHostSessionTests.cs" />
     <Compile Include="WindowsWebRtcDesktopTests.cs" />
+    <Compile Include="WebRtcDesktopAudioTests.cs" />
     <Compile Include="RemoteControlViewerSessionTests.cs" />
     <Compile Include="RemoteClipboardTests.cs" />
     <Compile Include="WindowsPowerKeepAwakeTests.cs" />

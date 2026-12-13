@@ -77,6 +77,7 @@ internal abstract class WebRtcDesktopSession : IDisposable
         return true;
     }
 
+    protected void ReportStartupFailure(Exception error) => _ready.TrySetException(error);
     protected abstract Task ExchangeAsync(CancellationToken token);
 
     protected void Revoke()
@@ -139,22 +140,50 @@ internal sealed class WebRtcDesktopViewer : WebRtcDesktopSession, IRemoteDesktop
     private readonly Func<RemoteH264ScreenFrame, CancellationToken, Task> _receive;
     private readonly Action<RemoteControlAccess> _changed;
     private readonly RemoteClipboardRequest? _clipboard;
-    private readonly RemoteStreamConfiguration _config;
+    private RemoteStreamConfiguration _config;
+    private readonly DesktopAudioChoice? _sound;
+    private DesktopAudioReceiver? _receiver;
+    internal bool ReceivingAudio => Volatile.Read(ref _receiver)?.Receiving == true;
+    internal event Action? AudioActivityChanged;
     private readonly RemotePictureHistory _order = new();
     private (int Width, int Height) _size;
 
     internal WebRtcDesktopViewer(WebRtcDesktopLink link, RemoteControlSecurityIdentity identity,
         Func<RemoteH264ScreenFrame, CancellationToken, Task> receive, Action<RemoteControlAccess> changed,
-        RemoteClipboardRequest? clipboard, DesktopStreamPreferences? preferences = null) : base(link)
+        RemoteClipboardRequest? clipboard, DesktopStreamPreferences? preferences = null,
+        DesktopAudioChoice? sound = null) : base(link)
     {
         if (identity.DeviceId != link.Local.DeviceId) throw new InvalidDataException("The viewer no longer owns this WebRTC session.");
         _receive = receive;
         _changed = changed;
         _clipboard = clipboard;
+        _sound = sound;
         _config = WebRtcDesktopWire.Request(identity, clipboard is not null, preferences);
     }
 
     protected override async Task ExchangeAsync(CancellationToken token)
+    {
+        if (_sound is null)
+        {
+            await ViewAsync(token).ConfigureAwait(false);
+            return;
+        }
+        _sound.Permission.ThrowIfCancellationRequested();
+        using var relay = Link.OpenAudio(Guid.NewGuid().ToString("D").ToUpperInvariant(), sending: false);
+        if (_sound.Permission != relay.Permission)
+            throw new InvalidOperationException("The selected output belongs to a retired desktop audio permission.");
+        await relay.RunAsync(async active =>
+        {
+            using var output = new DesktopAudioReceiver(relay, _sound);
+            _config = output.Attach(_config);
+            output.ActivityChanged += () => AudioActivityChanged?.Invoke();
+            Volatile.Write(ref _receiver, output);
+            try { await output.RunAsync(ViewAsync, active, ReportStartupFailure).ConfigureAwait(false); }
+            finally { Volatile.Write(ref _receiver, null); }
+        }, token).ConfigureAwait(false);
+    }
+
+    private async Task ViewAsync(CancellationToken token)
     {
         if (_clipboard is not null) Clipboard.Request(_clipboard);
         using var setup = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -198,6 +227,7 @@ internal sealed class WebRtcDesktopViewer : WebRtcDesktopSession, IRemoteDesktop
                         continue;
                     }
                     approved = ack;
+                    _receiver?.Activate();
                     Commit(access, _clipboard is not null);
                     _changed(access);
                     setup.CancelAfter(TimeSpan.FromSeconds(15));

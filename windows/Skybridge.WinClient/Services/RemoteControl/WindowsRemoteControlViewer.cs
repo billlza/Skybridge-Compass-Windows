@@ -13,7 +13,8 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
     private readonly WindowsRemoteVideoPlayer _video;
     internal DesktopStreamPreferences Preferences { get; }
     internal bool ReceivesAudio { get; }
-    internal bool ReceivingAudio => _session is RemoteControlViewerSession { ReceivingAudio: true };
+    internal bool ReceivingAudio => _session is RemoteControlViewerSession { ReceivingAudio: true }
+        or WebRtcDesktopViewer { ReceivingAudio: true };
     internal event Action? AudioActivityChanged;
     private readonly IRemoteDesktopViewer _session;
     private readonly CancellationTokenSource _lifetime;
@@ -38,7 +39,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
     }
 
     internal WindowsRemoteControlViewer(WebRtcDesktopLink link, RemoteControlViewerAccount account,
-        RemoteClipboardRequest? clipboard, DesktopStreamPreferences preferences, CancellationToken token)
+        RemoteClipboardRequest? clipboard, DesktopStreamPreferences preferences, DesktopAudioChoice? sound, CancellationToken token)
     {
         try
         {
@@ -46,7 +47,11 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
             _video = new(preferences.FramesPerSecond);
             var identity = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId,
                 link.Local.DeviceId, link.Local.DeviceName);
-            _session = new WebRtcDesktopViewer(link, identity, _video.ReceiveAsync, access => AccessChanged?.Invoke(access), clipboard, preferences);
+            ReceivesAudio = sound is not null;
+            var room = new WebRtcDesktopViewer(link, identity, _video.ReceiveAsync,
+                access => AccessChanged?.Invoke(access), clipboard, preferences, sound);
+            room.AudioActivityChanged += () => AudioActivityChanged?.Invoke();
+            _session = room;
             SharesClipboard = clipboard is not null;
             _lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, link.RoomClosed);
             Completion = ObserveAsync(_session.RunAsync(_lifetime.Token));

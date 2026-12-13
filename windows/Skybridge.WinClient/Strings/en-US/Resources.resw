@@ -1289,7 +1289,7 @@
   <data name="SettingsRemoteDesktopAudioRedirectLabel.Text" xml:space="preserve">
     <value>Audio Redirection</value>
   </data>
-  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>Requires UDP on the LAN. The host approves system audio separately for each connection.</value></data>
+  <data name="SettingsRemoteDesktopAudioRedirectHint.Text" xml:space="preserve"><value>LAN and WebRTC audio require UDP and separate approval on the host for each session.</value></data>
   <data name="RemoteHostSystemAudio.Text" xml:space="preserve"><value>Also share system audio from this device (no microphone)</value></data>
   <data name="RemoteHostAudioGranted" xml:space="preserve"><value>System audio permitted</value></data>
   <data name="RemoteUdpDisabled" xml:space="preserve"><value>Enable UDP in Remote Desktop settings before sharing a WebRTC screen.</value></data>

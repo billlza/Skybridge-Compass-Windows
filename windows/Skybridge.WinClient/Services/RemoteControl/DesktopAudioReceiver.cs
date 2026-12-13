@@ -63,13 +63,14 @@ internal sealed record DesktopAudioChoice(
 
 internal sealed record DesktopAudioRoute(IPAddress Local, IPAddress Peer, DesktopAudioChoice Choice);
 
-/// One control connection and its own UDP socket. Only the authenticated
-/// host's address is eligible. Its sending port is not the viewer's port.
+/// One selected output per authenticated stream. A direct socket accepts only
+/// the control peer. A room uses the connected local-role relay instead.
 internal sealed class DesktopAudioReceiver : IDisposable
 {
     private readonly DesktopAudioChoice _choice;
-    private readonly Socket _socket;
-    private readonly IPAddress _peer;
+    private readonly Socket? _socket;
+    private readonly IPAddress? _peer;
+    private readonly WebRtcDesktopAudio? _relay;
     private readonly RealtimeMediaPacketKeys _keys;
     private readonly string _session;
     private readonly ManualResetEventSlim _activated = new();
@@ -91,12 +92,29 @@ internal sealed class DesktopAudioReceiver : IDisposable
     internal long Delivered => Interlocked.Read(ref _delivered);
     internal RemoteMediaEndpoint Endpoint { get; }
 
-    internal DesktopAudioReceiver(ProductSessionKeys keys, IPAddress local, IPAddress peer, DesktopAudioChoice choice)
+    private static void RequireOutput(DesktopAudioChoice choice)
     {
         ArgumentNullException.ThrowIfNull(choice.OpenOutput);
         WindowsOpusAudioEncoder.ValidateMode(choice.Mode);
         if (!choice.Permission.CanBeCanceled || choice.Permission.IsCancellationRequested)
             throw new InvalidOperationException("Enable desktop audio and UDP before requesting sound.");
+    }
+
+    internal DesktopAudioReceiver(WebRtcDesktopAudio relay, DesktopAudioChoice choice)
+    {
+        RequireOutput(choice);
+        if (choice.Permission != relay.Permission)
+            throw new InvalidOperationException("The audio setting changed after the device was selected.");
+        _choice = choice;
+        _relay = relay;
+        _session = relay.MediaId;
+        _keys = relay.Keys;
+        Endpoint = relay.Signal;
+    }
+
+    internal DesktopAudioReceiver(ProductSessionKeys keys, IPAddress local, IPAddress peer, DesktopAudioChoice choice)
+    {
+        RequireOutput(choice);
         if (local.AddressFamily != peer.AddressFamily || local.Equals(IPAddress.Any) || local.Equals(IPAddress.IPv6Any) ||
             peer.Equals(IPAddress.Any) || peer.Equals(IPAddress.IPv6Any) || local.IsIPv6Multicast || peer.IsIPv6Multicast)
             throw new InvalidDataException("Desktop audio requires a direct control interface and an authenticated IP peer.");
@@ -119,7 +137,7 @@ internal sealed class DesktopAudioReceiver : IDisposable
     internal RemoteStreamConfiguration Attach(RemoteStreamConfiguration request)
     {
         _choice.Permission.ThrowIfCancellationRequested();
-        if (request.ScreenFrameTransport != "sbrf-v1" || request.IsStop)
+        if (request.ScreenFrameTransport != (_relay is null ? "sbrf-v1" : WebRtcDesktopWire.Transport) || request.IsStop)
             throw new InvalidDataException("Desktop audio belongs to another session.");
         return request with
         {
@@ -209,7 +227,7 @@ internal sealed class DesktopAudioReceiver : IDisposable
         var pcm = new byte[WindowsOpusAudioEncoder.InterleavedSamples * sizeof(float)];
         var clock = Stopwatch.StartNew();
         var lastAudio = TimeSpan.Zero;
-        EndPoint source = new IPEndPoint(_peer, 0);
+        EndPoint? source = _peer is null ? null : new IPEndPoint(_peer, 0);
         try
         {
             while (true)
@@ -226,14 +244,24 @@ internal sealed class DesktopAudioReceiver : IDisposable
                     Interlocked.Increment(ref _delivered);
                     continue;
                 }
-                if (!_socket.Poll(queue.Buffered == 0 ? 50_000 : 5_000, SelectMode.SelectRead)) continue;
+                var waitMs = queue.Buffered == 0 ? 50 : 5;
                 int n;
-                try { n = _socket.ReceiveFrom(packet, SocketFlags.None, ref source); }
-                catch (SocketException error) when (error.SocketErrorCode == SocketError.WouldBlock) { continue; }
-                catch (SocketException error) when (error.SocketErrorCode == SocketError.MessageSize)
-                { Interlocked.Increment(ref _rejected); continue; }
-                if (n > limit || source is not IPEndPoint remote || !remote.Address.Equals(_peer))
-                { Interlocked.Increment(ref _rejected); continue; }
+                if (_relay is not null)
+                {
+                    n = _relay.ReadPacket(packet, waitMs, token);
+                    if (n == 0) continue;
+                }
+                else
+                {
+                    if (_socket is null || source is null) throw new InvalidOperationException("Missing direct audio path.");
+                    if (!_socket.Poll(waitMs * 1000, SelectMode.SelectRead)) continue;
+                    try { n = _socket.ReceiveFrom(packet, SocketFlags.None, ref source); }
+                    catch (SocketException error) when (error.SocketErrorCode == SocketError.WouldBlock) { continue; }
+                    catch (SocketException error) when (error.SocketErrorCode == SocketError.MessageSize)
+                    { Interlocked.Increment(ref _rejected); continue; }
+                    if (n > limit || source is not IPEndPoint remote || !remote.Address.Equals(_peer))
+                    { Interlocked.Increment(ref _rejected); continue; }
+                }
                 RealtimeMediaOpenedPacket opened;
                 try { opened = RealtimeMediaPacketCodec.Open(packet.AsSpan(0, n), _keys); }
                 catch (ProductSecureEnvelopeException) { Interlocked.Increment(ref _rejected); continue; }
@@ -258,8 +286,8 @@ internal sealed class DesktopAudioReceiver : IDisposable
             if (state == 3) return;
             if (Interlocked.CompareExchange(ref _state, 3, state) == state) break;
         }
-        _keys.Dispose();
+        if (_relay is null) _keys.Dispose();
         _activated.Dispose();
-        _socket.Dispose();
+        _socket?.Dispose();
     }
 }

@@ -32,7 +32,10 @@ internal sealed record RemoteMediaEndpoint(
     [property: JsonPropertyName("host")] string Host,
     [property: JsonPropertyName("port")] int Port,
     [property: JsonPropertyName("relayToken")] string? RelayToken = null,
-    [property: JsonPropertyName("expiresAt")] double? ExpiresAt = null);
+    [property: JsonPropertyName("expiresAt")] double? ExpiresAt = null)
+{
+    public override string ToString() => "Remote media endpoint (redacted)";
+}
 
 internal sealed record RemoteControlViewerAccount(string AccountDisplayName, string NebulaId);
 
@@ -72,6 +75,7 @@ internal sealed record RemoteStreamConfiguration
     public bool? NativeVideoTrackReady { get; init; }
     public bool? AudioRedirectionEnabled { get; init; }
     public string? AudioTransport { get; init; }
+    public string? PreferredAudioEncoding { get; init; }
     public string? AudioMode { get; init; }
     public string? MediaSessionId { get; init; }
     public RemoteMediaEndpoint? MediaAudioEndpoint { get; init; }
@@ -139,7 +143,7 @@ internal sealed record RemoteStreamConfiguration
         if (AudioRedirectionEnabled == true)
         {
             if (AudioTransport != "pqc-media-v1" || MediaSessionId != authenticatedSessionId ||
-                AudioSampleRate != 48_000 || AudioChannelCount != 2 ||
+                AudioSampleRate != 48_000 || AudioChannelCount != 2 || PreferredAudioEncoding is not (null or "opus") ||
                 AudioMode is not ("low-latency" or "high-fidelity"))
                 throw new InvalidDataException("Audio must use this authenticated session's 48 kHz stereo media transport.");
             if (MediaAudioEndpoint is null || MediaAudioEndpoint.Port is < 1 or > 65535 ||

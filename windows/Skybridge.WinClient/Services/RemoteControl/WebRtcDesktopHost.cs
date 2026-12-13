@@ -4,8 +4,9 @@ using System.Text.Json;
 
 namespace Skybridge.WinClient.Services.RemoteControl;
 
-internal enum WebRtcDesktopDecision { Decline, View, Control }
-internal sealed record WebRtcDesktopPrompt(WindowsWebRtcFileRecipient Peer, bool CanControl, bool ClipboardRequested);
+internal enum WebRtcDesktopDecision { Decline, View, Control, ViewWithSound, ControlWithSound }
+internal sealed record WebRtcDesktopPrompt(WindowsWebRtcFileRecipient Peer, bool CanControl, bool ClipboardRequested,
+    bool SoundRequested);
 
 /// A one-use invitation opened from the current account's screen picker.
 /// No capture factory runs before the host's separate, local approval.
@@ -17,6 +18,7 @@ internal sealed class WebRtcDesktopHost : WebRtcDesktopSession
     private readonly Action<RemoteControlAccess, bool> _present;
     private IRemoteControlHostStream? _stream;
     private ulong _sequence;
+    internal bool SharesAudio { get; private set; }
 
     internal WebRtcDesktopHost(WebRtcDesktopLink link, RemoteControlHostStreamFactory factory,
         Func<WebRtcDesktopPrompt, CancellationToken, Task<WebRtcDesktopDecision>> approve,
@@ -95,20 +97,43 @@ internal sealed class WebRtcDesktopHost : WebRtcDesktopSession
         if (request.IsStop) { PeerStopped = true; return; }
         bool canControl = request.KeyboardCodeNamespace == WebRtcDesktopWire.Keyboard &&
             (!request.ClipboardSyncEnabled || (_clipboard is not null && _clipboard.Hub.Allows(_clipboard)));
-        var decision = await ConfirmAsync(new(Link.Peer, canControl, request.ClipboardSyncEnabled),
-            request.StreamConfigurationTransaction, token).ConfigureAwait(false);
+        bool sound = request.AudioRedirectionEnabled == true;
+        // Reserve the UUID under the current room while approval is pending.
+        // Network and capture resources are acquired only after local consent.
+        using var audio = sound ? Link.OpenAudio(
+            request.MediaSessionId ?? throw new InvalidDataException("Missing approved audio identity."), sending: true) : null;
+        using var review = CancellationTokenSource.CreateLinkedTokenSource(token, audio?.Permission ?? CancellationToken.None);
+        var decision = await ConfirmAsync(new(Link.Peer, canControl, request.ClipboardSyncEnabled, sound),
+            request.StreamConfigurationTransaction, review.Token).ConfigureAwait(false);
         if (decision == WebRtcDesktopDecision.Decline) return;
-        if (decision != WebRtcDesktopDecision.View && (!canControl || decision != WebRtcDesktopDecision.Control))
+        review.Token.ThrowIfCancellationRequested();
+        var control = decision is WebRtcDesktopDecision.Control or WebRtcDesktopDecision.ControlWithSound;
+        var approvedSound = decision is WebRtcDesktopDecision.ViewWithSound or WebRtcDesktopDecision.ControlWithSound;
+        if (!Enum.IsDefined(decision) || (control && !canControl) || sound != approvedSound)
             throw new InvalidOperationException("The local decision is outside the requested access.");
-        bool control = decision == WebRtcDesktopDecision.Control;
+        if (audio is null)
+            await ShareAsync(request, control, null, token).ConfigureAwait(false);
+        else
+            await audio.RunAsync(active => ShareAsync(request, control, audio, active), token).ConfigureAwait(false);
+    }
+
+    private async Task ShareAsync(RemoteStreamConfiguration request, bool control, WebRtcDesktopAudio? audio, CancellationToken token)
+    {
         bool clipboard = control && request.ClipboardSyncEnabled;
         if (clipboard) Clipboard.Request(_clipboard ?? throw new InvalidOperationException("Desktop clipboard permission expired."));
         var ack = WebRtcDesktopWire.Accept(request, control);
         var access = ack.ControlAccess ?? throw new InvalidDataException("A screen grant is required.");
         Link.RequireQuiet();
         token.ThrowIfCancellationRequested();
-        _stream = _factory(request, SendPictureAsync, static (_, _) =>
-            ValueTask.FromException(new InvalidOperationException("An unnegotiated audio stream was started.")));
+        ValueTask SendAudio(WindowsOpusAudioFrame frame, CancellationToken capture)
+        {
+            capture.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
+            if (audio is null || Access != access || request.AudioMode is null)
+                throw new InvalidOperationException("An unapproved audio stream was started.");
+            return audio.SendAsync(frame, request.AudioMode, capture);
+        }
+        _stream = _factory(request, SendPictureAsync, SendAudio);
         Exception? failure = null;
         try
         {
@@ -122,13 +147,14 @@ internal sealed class WebRtcDesktopHost : WebRtcDesktopSession
             catch (OperationCanceledException error) when (preparation.IsCancellationRequested && !token.IsCancellationRequested)
             { throw new TimeoutException("The shared desktop was not ready in time.", error); }
             token.ThrowIfCancellationRequested();
+            SharesAudio = audio is not null;
             Commit(access, clipboard);
             _present(access, clipboard);
             _stream.Start();
             await ReceiveAsync(_stream, request, ack, token).ConfigureAwait(false);
         }
         catch (Exception error) { failure = error; }
-        finally { Revoke(); }
+        finally { Revoke(); SharesAudio = false; }
         try { await CleanupAsync().ConfigureAwait(false); }
         catch (Exception cleanup) when (failure is not null)
         { throw new AggregateException("WebRTC desktop and native resource cleanup both failed.", failure, cleanup); }

@@ -59,10 +59,23 @@ internal static class WebRtcDesktopWire
         if (request.IsStop) return;
         if (request.KeyboardCodeNamespace is not (null or Keyboard) || request.RemoteControlAccessVersion is not null ||
             request.SessionTerminationVersion is not null || request.FramePresentationAckVersion is not null ||
-            request.NativeVideoTrackReady == true || request.NativeAudioTrackEnabled == true ||
-            request.AudioRedirectionEnabled == true || request.MediaAudioEndpoint is not null ||
-            request.AudioTransport is not (null or "disabled"))
-            throw new NotSupportedException("This room supports H.264 on the authenticated control channel without system sound.");
+            request.NativeVideoTrackReady == true || request.NativeAudioTrackEnabled == true)
+            throw new NotSupportedException("This room requires the authenticated H.264 control channel.");
+        if (request.AudioRedirectionEnabled == true)
+        {
+            if (request.AudioTransport != "pqc-media-v1" || request.AudioMode is not ("low-latency" or "high-fidelity") ||
+                request.PreferredAudioEncoding is not (null or "opus") ||
+                request.AudioSampleRate != 48_000 || request.AudioChannelCount != 2 ||
+                request.MediaFallbackPolicy is not (null or "fail-fast") ||
+                !Guid.TryParseExact(request.MediaSessionId, "D", out var media) || media == Guid.Empty ||
+                request.MediaAudioEndpoint is not { Host: { Length: > 0 and <= 253 }, Port: >= 1 and <= 65535 } hint ||
+                !DesktopMediaLease.ValidHost(hint.Host) || hint.RelayToken?.Length > 4096 ||
+                (hint.ExpiresAt is { } expires && (!double.IsFinite(expires) || expires <= 0)))
+                throw new InvalidDataException("The desktop requires a fresh media identity and 48 kHz stereo Opus.");
+        }
+        else if (request.MediaAudioEndpoint is not null || request.AudioTransport is not (null or "disabled") ||
+            request.MediaSessionId is not null)
+            throw new InvalidDataException("A silent room cannot offer an audio endpoint.");
     }
 
     internal static RemoteStreamAcknowledgement Accept(RemoteStreamConfiguration request, bool control)
@@ -70,7 +83,7 @@ internal static class WebRtcDesktopWire
         if (request.IsStop || (control && request.KeyboardCodeNamespace != Keyboard))
             throw new InvalidOperationException("The current stream did not negotiate physical input.");
         return new(Now, request.StreamConfigurationTransaction, request.StreamRefreshToken,
-            false, Transport, null, new RemoteControlAccess(1, 1, control ? "controller" : "observer",
+            request.AudioRedirectionEnabled == true, Transport, null, new RemoteControlAccess(1, 1, control ? "controller" : "observer",
                 control ? Guid.NewGuid() : null), KeyboardCodeNamespace: control ? Keyboard : null);
     }
 
@@ -78,7 +91,7 @@ internal static class WebRtcDesktopWire
     {
         if (ack.Transaction != request.StreamConfigurationTransaction || ack.Transaction is null ||
             ack.Transaction.Id == Guid.Empty || ack.StreamRefreshToken != request.StreamRefreshToken ||
-            ack.ScreenFrameTransport != Transport || ack.AudioEndpointPresent ||
+            ack.ScreenFrameTransport != Transport || ack.AudioEndpointPresent != (request.AudioRedirectionEnabled == true) ||
             ack.FramePresentationAckVersion is not null || ack.SessionTerminationVersion is not null ||
             !double.IsFinite(ack.AcceptedAt) || ack.AcceptedAt <= 0 ||
             ack.KeyboardCodeNamespace is not (null or Keyboard))

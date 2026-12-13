@@ -184,24 +184,23 @@ public sealed partial class RemoteControlViewerWindow : Window
             var soundRequested = RequestSound.IsChecked == true;
             RequestSound.IsChecked = false;
             var preferences = _workspace.DesktopPreferences();
+            var sound = soundRequested ? await ChooseAudioAsync(account, token) : null;
+            if (soundRequested && sound is null)
+            {
+                StatusText.Text = _text("RemoteViewerChoose");
+                await StopConnectionAsync();
+                return;
+            }
+            token.ThrowIfCancellationRequested();
+            if (_currentAccount() != account || PeerPicker.SelectedItem is not PeerChoice current || current != peer)
+                throw new InvalidOperationException(_text("WebRtcPeerChanged"));
             WindowsRemoteControlViewer connection;
             if (peer is RoomChoice selected)
             {
-                token.ThrowIfCancellationRequested();
-                connection = new WindowsRemoteControlViewer(_codes.OpenDesktop(selected.Peer), account, clipboard, preferences, token);
+                connection = new WindowsRemoteControlViewer(_codes.OpenDesktop(selected.Peer), account, clipboard, preferences, sound, token);
             }
             else if (peer is LanChoice lan)
             {
-                var sound = soundRequested ? await ChooseAudioAsync(account, token) : null;
-                if (soundRequested && sound is null)
-                {
-                    StatusText.Text = _text("RemoteViewerChoose");
-                    await StopConnectionAsync();
-                    return;
-                }
-                token.ThrowIfCancellationRequested();
-                if (_currentAccount() != account || PeerPicker.SelectedItem is not LanChoice current || current != lan)
-                    throw new InvalidOperationException(_text("WebRtcPeerChanged"));
                 using var authority = await _workspace.PrepareViewerAuthenticationAsync(lan.Candidate, account, token);
                 connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, preferences, sound, token);
             }
@@ -359,7 +358,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         ShareRoomButton.Content = _text(Sharing ? "WebRtcStopSharing" : "WebRtcShareScreen");
         var clipboardEnabled = _workspace.RemoteClipboard?.Enabled == true;
         ShareClipboard.IsEnabled = idle && clipboardEnabled && PeerPicker.SelectedItem is PeerChoice;
-        RequestSound.Visibility = idle && PeerPicker.SelectedItem is LanChoice ? Visibility.Visible : Visibility.Collapsed;
+        RequestSound.Visibility = idle && PeerPicker.SelectedItem is PeerChoice ? Visibility.Visible : Visibility.Collapsed;
         RequestSound.IsEnabled = idle && !_workspace.RemoteAudioPermission.IsCancellationRequested;
         ToolTipService.SetToolTip(RequestSound, RequestSound.IsEnabled
             ? _text("RemoteViewerSound.Text") : _text("RemoteAudioDisabled"));

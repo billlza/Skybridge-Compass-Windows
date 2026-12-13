@@ -57,20 +57,38 @@ public static class RealtimeMediaPacketCodec
     {
         ArgumentNullException.ThrowIfNull(keys);
         var direction = (byte)((keys.Role == ProductHandshakeRole.Initiator) == sending ? 1 : 2);
-        var label = Encoding.UTF8.GetBytes("skybridge-media-v1\0" + keys.SessionId + "\0");
+        return DeriveKeys(keys.SessionId, keys.TranscriptHash.Span,
+            sending ? keys.SendKey.Span : keys.ReceiveKey.Span, direction);
+    }
+
+    internal static RealtimeMediaPacketKeys DeriveRoomKeys(WebRtcAppSecureSessionKeys keys, string mediaId, bool sending)
+    {
+        if (!Guid.TryParseExact(mediaId, "D", out var id) || id == Guid.Empty ||
+            keys.Role is not (WebRtcAppSecureRole.Initiator or WebRtcAppSecureRole.Responder))
+            throw new InvalidDataException("A current media UUID and authenticated role are required.");
+        var direction = (byte)((keys.Role == WebRtcAppSecureRole.Initiator) == sending ? 1 : 2);
+        // Preserve the exact UUID spelling for the media wire. Uniqueness is
+        // enforced by the owning room on its canonical Guid representation.
+        return DeriveKeys(mediaId, keys.TranscriptHash.Span,
+            sending ? keys.SendKey.Span : keys.ReceiveKey.Span, direction);
+    }
+
+    private static RealtimeMediaPacketKeys DeriveKeys(string session, ReadOnlySpan<byte> hash,
+        ReadOnlySpan<byte> secret, byte direction)
+    {
+        var label = Encoding.UTF8.GetBytes("skybridge-media-v1\0" + session + "\0");
         var info = new byte[label.Length + 6];
         label.CopyTo(info, 0);
         info[label.Length] = direction;
         // The separator and big-endian epoch 0 occupy the remaining five bytes.
-        var material = ProductHandshakeKeyDerivation.HkdfSha256(
-            sending ? keys.SendKey.Span : keys.ReceiveKey.Span, keys.TranscriptHash.Span, info, 36);
+        var material = ProductHandshakeKeyDerivation.HkdfSha256(secret, hash, info, 36);
         try
         {
             using var transcript = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             transcript.AppendData("SkyBridge-Media-Transcript-v1|"u8);
-            transcript.AppendData(keys.TranscriptHash.Span);
+            transcript.AppendData(hash);
             return new RealtimeMediaPacketKeys(material, direction,
-                BinaryPrimitives.ReadUInt64BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(keys.SessionId))),
+                BinaryPrimitives.ReadUInt64BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(session))),
                 BinaryPrimitives.ReadUInt64BigEndian(transcript.GetHashAndReset()));
         }
         finally { CryptographicOperations.ZeroMemory(material); }
@@ -152,6 +170,7 @@ public sealed class RealtimeMediaPacketSender : IDisposable
     private bool _disposed;
 
     public RealtimeMediaPacketSender(ProductSessionKeys keys) { _keys = RealtimeMediaPacketCodec.DeriveSendKeys(keys); }
+    internal RealtimeMediaPacketSender(RealtimeMediaPacketKeys sendingKeys) { _keys = sendingKeys; }
 
     public byte[] SealNext(ReadOnlySpan<byte> opusPayload, ulong timestampSamples, ushort flags)
     {
