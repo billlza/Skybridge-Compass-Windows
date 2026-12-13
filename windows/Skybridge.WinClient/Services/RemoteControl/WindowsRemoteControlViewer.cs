@@ -10,7 +10,8 @@ internal sealed record RemoteControlViewerOutcome(Exception? Failure, IReadOnlyL
 internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
 {
     private readonly TcpProductControlTransport? _transport;
-    private readonly WindowsRemoteVideoPlayer _video;
+    private WindowsRemoteVideoPlayer _video;
+    private readonly TaskCompletionSource<Exception> _videoFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal DesktopStreamPreferences Preferences { get; }
     internal bool ReceivesAudio { get; }
     internal bool ReceivingAudio => _session is RemoteControlViewerSession { ReceivingAudio: true }
@@ -27,10 +28,11 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
     {
         ReceivesAudio = audio is not null;
         Preferences = preferences;
-        _video = new(preferences.FramesPerSecond);
+        _video = new(preferences.FramesPerSecond, _videoFailure);
         _transport = transport;
         SharesClipboard = clipboard is not null;
-        var direct = new RemoteControlViewerSession(transport, keys, localIdentity, _video.ReceiveAsync,
+        var direct = new RemoteControlViewerSession(transport, keys, localIdentity,
+            (frame, token) => Volatile.Read(ref _video).ReceiveAsync(frame, token),
             access => AccessChanged?.Invoke(access), clipboard, preferences, audio);
         direct.AudioActivityChanged += () => AudioActivityChanged?.Invoke();
         _session = direct;
@@ -44,7 +46,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         try
         {
             Preferences = preferences;
-            _video = new(preferences.FramesPerSecond);
+            _video = new(preferences.FramesPerSecond, _videoFailure);
             var identity = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId,
                 link.Local.DeviceId, link.Local.DeviceName);
             ReceivesAudio = sound is not null;
@@ -112,6 +114,18 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         }
     }
 
+    // The presentation owner detaches the old player before calling this.
+    // The session acknowledges every change and fences all old video first.
+    internal async Task SetFocusedAsync(bool focused, CancellationToken token)
+    {
+        if (_session is not RemoteControlViewerSession direct)
+            throw new InvalidOperationException("Only a paired LAN desktop supports background viewing.");
+        await direct.SetFocusedAsync(focused, token);
+        if (focused) return;
+        var old = Interlocked.Exchange(ref _video, new(Preferences.FramesPerSecond, _videoFailure));
+        await old.DisposeAsync();
+    }
+
     internal Task SendInputAsync<T>(string type, T payload, RemoteControlAccess access, CancellationToken cancellationToken) =>
         _session.SendInputAsync(type, payload, access, cancellationToken);
 
@@ -121,8 +135,8 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         var cleanupFailures = new List<Exception>();
         try
         {
-            if (await Task.WhenAny(receiver, _video.Failure).ConfigureAwait(false) == _video.Failure)
-                throw await _video.Failure.ConfigureAwait(false);
+            if (await Task.WhenAny(receiver, _videoFailure.Task).ConfigureAwait(false) == _videoFailure.Task)
+                throw await _videoFailure.Task.ConfigureAwait(false);
             await receiver.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }

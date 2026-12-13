@@ -36,6 +36,7 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
     private readonly RemoteClipboardHub? _clipboardHub;
     private readonly RemoteClipboardSession _clipboard;
     private bool _clipboardRequested;
+    private bool _background;
     private readonly Func<CancellationToken>? _audioPermission;
     private readonly IPAddress? _localAddress;
     private CancellationToken _audioGrant;
@@ -379,6 +380,9 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
             await SendControlAsync(acknowledgement, cancellationToken).ConfigureAwait(false);
             if (_sequence == ulong.MaxValue) throw new InvalidDataException("Video sequence exhausted; reconnect the session.");
             _firstSequenceOfConfiguration = _sequence + 1;
+            _background = previous is not null && configuration.IsBackgroundOf(previous) &&
+                (_background || previous.TargetFrameRate > 2 || previous.AudioRedirectionEnabled == true ||
+                 previous.Width is null or > 1280 || previous.Height is null or > 720);
             _configuration = configuration;
             _lastConfiguration = normalized;
             _lastAcknowledgement = acknowledgement;
@@ -393,7 +397,7 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
 
     private void ActivateClipboard(RemoteControlAccess grant)
     {
-        if (_configuration is { IsStop: false, ClipboardSyncEnabled: true } && grant is { AllowsInput: true, Lease: { } lease })
+        if (!_background && _configuration is { IsStop: false, ClipboardSyncEnabled: true } && grant is { AllowsInput: true, Lease: { } lease })
         {
             _clipboard.Activate(lease);
             _access.ReportClipboard(_admissionId, lease);
@@ -468,7 +472,7 @@ internal sealed class RemoteControlHostSession : IAsyncDisposable
     internal ulong LastPresentedSequence => _lastPresentedSequence;
 
     private IRemoteControlHostStream RequireActiveStream() =>
-        _configuration is { IsStop: false } && _stream is { } stream
+        !_background && _configuration is { IsStop: false } && _stream is { } stream
             ? stream : throw new InvalidDataException("Input arrived before an acknowledged active stream.");
 
     private Task SendControlAsync(byte[] payload, CancellationToken cancellationToken) =>

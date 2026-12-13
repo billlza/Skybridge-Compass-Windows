@@ -76,6 +76,56 @@ internal sealed class DesktopAudioReceiver : IDisposable
     private readonly ManualResetEventSlim _activated = new();
     private readonly TaskCompletionSource _prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _state;
+    private sealed record OutputChange(bool Audible, TaskCompletionSource Completion);
+    private OutputChange? _change;
+
+    internal Task SetAudibleAsync(bool audible, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        _choice.Permission.ThrowIfCancellationRequested();
+        if (_relay is not null || !_activated.IsSet || Volatile.Read(ref _state) != 1)
+            throw new InvalidOperationException("Only an approved direct audio session can change focus.");
+        var next = new OutputChange(audible, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        if (Interlocked.CompareExchange(ref _change, next, null) is not null)
+            throw new InvalidOperationException("An output transition is already in progress.");
+        if (Volatile.Read(ref _state) != 1 && ReferenceEquals(Interlocked.CompareExchange(ref _change, null, next), next))
+            next.Completion.TrySetCanceled();
+        return next.Completion.Task.WaitAsync(token);
+    }
+
+    // Only the output thread opens and releases the selected endpoint. It keeps
+    // the same socket and playout history while the host runs in the background.
+    private void ApplyOutputChange(ref IDesktopAudioOutput? sink, DesktopAudioPlayout queue, CancellationToken token)
+    {
+        var change = Volatile.Read(ref _change);
+        if (change is null) return;
+        try
+        {
+            if (change.Audible == (sink is not null))
+                throw new InvalidOperationException("The output is already in the requested state.");
+            SetReceiving(false);
+            if (change.Audible)
+            {
+                token.ThrowIfCancellationRequested();
+                _choice.Permission.ThrowIfCancellationRequested();
+                sink = _choice.OpenOutput();
+            }
+            else
+            {
+                var current = sink ?? throw new InvalidOperationException("Missing active output.");
+                sink = null;
+                current.Dispose();
+            }
+            queue.DiscardBuffered();
+            Interlocked.Exchange(ref _change, null);
+            change.Completion.TrySetResult();
+        }
+        catch (Exception error)
+        {
+            change.Completion.TrySetException(error);
+            throw;
+        }
+    }
     private long _rejected, _delivered;
     private bool _receiving;
     internal bool Receiving => Volatile.Read(ref _receiving);
@@ -193,6 +243,7 @@ internal sealed class DesktopAudioReceiver : IDisposable
         {
             Volatile.Write(ref _receiving, false);
             Volatile.Write(ref _state, 2);
+            Interlocked.Exchange(ref _change, null)?.Completion.TrySetCanceled();
         }
     }
 
@@ -200,26 +251,26 @@ internal sealed class DesktopAudioReceiver : IDisposable
     {
         token.ThrowIfCancellationRequested();
         using var queue = new DesktopAudioPlayout(_choice.Mode);
-        var sink = _choice.OpenOutput();
+        IDesktopAudioOutput? sink = _choice.OpenOutput();
         Exception? failure = null;
         try
         {
             token.ThrowIfCancellationRequested();
             _prepared.TrySetResult();
             _activated.Wait(token);
-            Pump(sink, queue, token);
+            Pump(ref sink, queue, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { failure = error; throw; }
         finally
         {
-            try { sink.Dispose(); }
+            try { sink?.Dispose(); }
             catch (Exception close) when (failure is not null)
             { throw new AggregateException("Audio delivery and release both failed.", failure, close); }
         }
     }
 
-    private void Pump(IDesktopAudioOutput sink, DesktopAudioPlayout queue, CancellationToken token)
+    private void Pump(ref IDesktopAudioOutput? sink, DesktopAudioPlayout queue, CancellationToken token)
     {
         const int limit = RealtimeMediaPacketCodec.HeaderLength + RealtimeMediaPacketCodec.MaximumPayloadBytes +
             RealtimeMediaPacketCodec.TagLength;
@@ -233,11 +284,12 @@ internal sealed class DesktopAudioReceiver : IDisposable
             while (true)
             {
                 token.ThrowIfCancellationRequested();
+                ApplyOutputChange(ref sink, queue, token);
                 var now = clock.Elapsed;
                 // WASAPI may produce no packets while the host is quiet. The
                 // control channel owns the desktop lifetime, not an idle UDP path.
                 if (Receiving && now - lastAudio >= TimeSpan.FromSeconds(6)) SetReceiving(false);
-                if (queue.TryRead(now, pcm))
+                if (sink is not null && queue.TryRead(now, pcm))
                 {
                     token.ThrowIfCancellationRequested();
                     sink.Render(pcm, queue.Buffered > 0, token);
@@ -268,6 +320,11 @@ internal sealed class DesktopAudioReceiver : IDisposable
                 now = clock.Elapsed;
                 if (queue.Enqueue(opened, now))
                 {
+                    if (sink is null)
+                    {
+                        queue.DiscardBuffered();
+                        continue;
+                    }
                     lastAudio = now;
                     SetReceiving(true);
                 }

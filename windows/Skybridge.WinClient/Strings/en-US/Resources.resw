@@ -1829,6 +1829,11 @@
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>Refresh</value></data>
   <data name="RemoteViewerConnect.Content" xml:space="preserve"><value>Connect</value></data>
   <data name="RemoteViewerDisconnect.Content" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="RemoteHostAdd.Content" xml:space="preserve"><value>Add device</value></data>
+  <data name="RemoteHostSwitch" xml:space="preserve"><value>Switch to</value></data>
+  <data name="RemoteHostEnd.Content" xml:space="preserve"><value>Disconnect background host</value></data>
+  <data name="RemoteHostChanging" xml:space="preserve"><value>Switching hosts. Input is paused.</value></data>
+  <data name="RemoteHostBusy" xml:space="preserve"><value>Disconnect a desktop before continuing. You can keep two LAN hosts connected.</value></data>
   <data name="RemoteViewerChoose" xml:space="preserve"><value>Choose a paired device. The other person must approve your request to view their screen.</value></data>
   <data name="RemoteViewerScanning" xml:space="preserve"><value>Searching nearby devices…</value></data>
   <data name="RemoteViewerNoPeers" xml:space="preserve"><value>No remote desktops found on this network.</value></data>

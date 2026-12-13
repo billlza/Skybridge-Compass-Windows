@@ -14,7 +14,7 @@ public sealed partial class RemoteControlViewerWindow
     private Task _inputPump = Task.CompletedTask;
     private Exception? _inputFailure;
     private RemoteControlAccess? _inputGrant;
-    private readonly HashSet<ushort> _pressedKeys = [];
+    private readonly DesktopHeldInput _held = new();
     private bool _leftPressed, _rightPressed, _presenting;
     private double _pointerX, _pointerY;
     private readonly RemotePointerMotionFilter _pointerMotion = new();
@@ -72,7 +72,8 @@ public sealed partial class RemoteControlViewerWindow
         }
     }
 
-    private RemoteControlAccess? CurrentInputAccess => _presenting && _connection?.Access is { AllowsInput: true } access ? access : null;
+    private RemoteControlAccess? CurrentInputAccess => _presenting && _accountOwner?.IsCurrent == true &&
+        _connection?.Access is { AllowsInput: true } access && access == _inputGrant ? access : null;
     private static double InputTime => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d;
 
     private void Enqueue(InputCommand command)
@@ -93,8 +94,7 @@ public sealed partial class RemoteControlViewerWindow
             !WindowsRemoteInputPolicy.TryMapWindowsKey(new((ushort)args.KeyStatus.ScanCode, args.KeyStatus.IsExtendedKey), out var key) ||
             _connection?.CanSendKey(key) != true) return;
         SynchronizeModifiers(access, key);
-        if (down) _pressedKeys.Add(key);
-        else if (!_pressedKeys.Remove(key)) return;
+        if (!_held.Key(key, down) && !down) return;
         Enqueue(new KeyInput(access, new(down ? "keyDown" : "keyUp", key, InputTime)));
         args.Handled = true;
     }
@@ -112,7 +112,7 @@ public sealed partial class RemoteControlViewerWindow
         {
             if (modifier.Mac == currentKey) continue;
             var down = (InputKeyboardSource.GetKeyStateForCurrentThread(modifier.Virtual) & CoreVirtualKeyStates.Down) != 0;
-            var changed = down ? _pressedKeys.Add(modifier.Mac) : _pressedKeys.Remove(modifier.Mac);
+            var changed = _held.Key(modifier.Mac, down);
             if (changed) Enqueue(new KeyInput(access, new(down ? "keyDown" : "keyUp", modifier.Mac, InputTime)));
         }
     }
@@ -150,6 +150,7 @@ public sealed partial class RemoteControlViewerWindow
     private void Pointer(RemoteControlAccess access, string type)
     {
         if (type != "mouseMoved") _pointerMotion.Reset();
+        _held.Pointer(type);
         double time = InputTime;
         int? clicks = _clicks.Classify(type, _pointerX, _pointerY, time, _pointerSettings.DoubleClickMilliseconds);
         Enqueue(new PointerInput(access, new(type, _pointerX, _pointerY, time, clicks)));
@@ -218,9 +219,11 @@ public sealed partial class RemoteControlViewerWindow
     {
         if (CurrentInputAccess is { } access)
         {
-            foreach (var key in _pressedKeys) Enqueue(new KeyInput(access, new("keyUp", key, InputTime)));
-            if (_leftPressed) Pointer(access, "leftMouseUp");
-            if (_rightPressed) Pointer(access, "rightMouseUp");
+            foreach (var release in _held.TakeReleases())
+            {
+                if (release.Key is { } key) Enqueue(new KeyInput(access, new("keyUp", key, InputTime)));
+                else if (release.Button is { } button) Pointer(access, button);
+            }
         }
         ClearInputState();
     }
@@ -235,7 +238,7 @@ public sealed partial class RemoteControlViewerWindow
 
     private void ClearInputState()
     {
-        _pressedKeys.Clear();
+        _held.Clear();
         _leftPressed = false;
         _rightPressed = false;
         ResetPointerTracking();

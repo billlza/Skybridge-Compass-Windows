@@ -343,7 +343,7 @@ public sealed partial class MainWindow : Window
             var size = AppWindow.Size;
             var viewer = new RemoteControl.RemoteControlViewerWindow(_remoteControlWorkspace, ViewModel.DiscoveredPeers,
                 ViewModel.RefreshRemoteDesktopPeersAsync, RemoteControlText,
-                ReadCurrentDeviceAccount, _liveCodes, room,
+                ReadCurrentDeviceAccount, ReadFileAccountOwner(), _liveCodes, room,
                 new RectInt32(position.X, position.Y, size.Width, size.Height));
             _remoteControlViewer = viewer;
             viewer.Closed += (_, _) => { if (ReferenceEquals(_remoteControlViewer, viewer)) _remoteControlViewer = null; };

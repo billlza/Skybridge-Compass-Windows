@@ -16,6 +16,21 @@
             <Button x:Name="DisconnectButton" x:Uid="RemoteViewerDisconnect" Grid.Column="3" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDisconnectClicked"/>
         </Grid>
         <StackPanel Grid.Row="1" Margin="16,0,16,12" Spacing="6">
+            <Grid x:Name="HostBar" ColumnSpacing="8" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="CurrentHost" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <Button x:Name="AddHost" x:Uid="RemoteHostAdd" Grid.Column="1" Click="OnHostAction"
+                        AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.AddHost"/>
+                <Button x:Name="OtherHost" Grid.Column="2" MaxWidth="320" Click="OnHostAction"
+                        AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.SwitchHost"/>
+                <Button x:Name="EndOtherHost" x:Uid="RemoteHostEnd" Grid.Column="3" Click="OnHostAction"
+                        AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.CloseBackground"/>
+            </Grid>
+            <TextBlock x:Name="HostNotice" Visibility="Collapsed" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite"/>
             <StackPanel x:Name="RoomActions" Spacing="6" Visibility="Collapsed">
                 <TextBlock x:Uid="WebRtcScreenHint" TextWrapping="Wrap"/>
                 <Button x:Name="ShareRoomButton" Click="OnShareRoomClicked" HorizontalAlignment="Left"

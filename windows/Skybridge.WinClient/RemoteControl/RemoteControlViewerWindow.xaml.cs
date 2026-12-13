@@ -32,7 +32,8 @@ public sealed partial class RemoteControlViewerWindow : Window
 
     internal RemoteControlViewerWindow(WindowsDeviceWorkspace workspace,
         ObservableCollection<DiscoveredPeerView> peers, Func<Task<string>> refreshPeers, Func<string, string> text,
-        Func<RemoteControlViewerAccount?> currentAccount, WindowsLiveConnectionCodes codes,
+        Func<RemoteControlViewerAccount?> currentAccount, Services.Audio.AccountAudioAuthorization? owner,
+        WindowsLiveConnectionCodes codes,
         WindowsWebRtcFileRecipient? room, RectInt32 bounds)
     {
         _workspace = workspace;
@@ -40,6 +41,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         _refreshPeers = refreshPeers;
         _text = text;
         _currentAccount = currentAccount;
+        _accountOwner = owner;
         _codes = codes;
         _selection = room;
         _dialogs = new(action => DispatcherQueue.TryEnqueue(() => action()));
@@ -86,7 +88,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         var room = _selection ?? (selected as RoomChoice)?.Peer;
         _selection = null;
         _peers.Clear();
-        if (_codes.DesktopPeer is { } live && _currentAccount() is not null)
+        if (_background.Count == 0 && _codes.DesktopPeer is { } live && _currentAccount() is not null)
             _peers.Add(new RoomChoice(live));
         foreach (var peer in _sourcePeers)
         {
@@ -154,11 +156,42 @@ public sealed partial class RemoteControlViewerWindow : Window
 
     private async void OnConnectClicked(object sender, RoutedEventArgs args)
     {
-        if (Sharing || _connectOperation is { IsCompleted: false } || _connection is not null || PeerPicker.SelectedItem is not PeerChoice peer) return;
+        if (_changingHost || _closing || Sharing || _refreshing || _connectionLifetime is not null ||
+            _connectOperation is { IsCompleted: false } || _connection is not null || PeerPicker.SelectedItem is not PeerChoice peer) return;
+        if (_background.Count != 0)
+        {
+            if (peer is not LanChoice requested || _background.Count >= 2)
+            {
+                StatusText.Text = _text("RemoteHostBusy");
+                return;
+            }
+            var parked = _background[0];
+            var prior = parked.Choice.Candidate.Peer;
+            var offered = requested.Candidate.Peer;
+            bool sameDevice = string.Equals(prior.DeviceId, offered.DeviceId, StringComparison.OrdinalIgnoreCase);
+            bool sameSigner = string.Equals(prior.PublicKeyFingerprint, offered.PublicKeyFingerprint, StringComparison.OrdinalIgnoreCase);
+            if (sameDevice || sameSigner)
+            {
+                if (sameDevice && sameSigner) await ChangeHostAsync(parked);
+                else StatusText.Text = _text("WebRtcPeerChanged");
+                return;
+            }
+        }
+        HostNotice.Visibility = Visibility.Collapsed;
         _connectOperation = ConnectAsync(peer);
         try { await _connectOperation; }
-        catch (Exception failure) { if (!_closing) StatusText.Text = failure.Message; }
-        finally { if (!_closing) { RebuildPeers(); UpdateActions(); } }
+        catch (Exception failure) { if (!_closing) ShowHostFailure(failure); }
+        finally
+        {
+            if (!_closing)
+            {
+                RebuildPeers();
+                UpdateActions();
+                // Authentication, audio selection or the first frame can fail
+                // before an observer has a connection to retire.
+                if (_connection is null && _connectionLifetime is null) RestoreRemainingHost();
+            }
+        }
     }
 
     private async Task ConnectAsync(PeerChoice peer)
@@ -176,6 +209,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         StatusText.Text = _text("RemoteViewerAuthenticating");
         try
         {
+            RequireAccount();
             var account = _currentAccount() ?? throw new InvalidOperationException(_text("RemoteViewerSignInRequired"));
             var clipboard = ShareClipboard.IsChecked == true
                 ? _workspace.RemoteClipboard?.Request() ?? throw new InvalidOperationException(_text("RemoteViewerClipboardUnavailable.Text"))
@@ -202,33 +236,24 @@ public sealed partial class RemoteControlViewerWindow : Window
             else if (peer is LanChoice lan)
             {
                 using var authority = await _workspace.PrepareViewerAuthenticationAsync(lan.Candidate, account, token);
+                RequireAccount();
+                if (!_sourcePeers.Any(item => item.Candidate is { } candidate && SameEndpoint(candidate, lan.Candidate)))
+                    throw new InvalidOperationException(_text("WebRtcPeerChanged"));
                 connection = await WindowsRemoteControlViewer.ConnectAsync(authority, clipboard, preferences, sound, token);
+                _lanHost = lan;
             }
             else throw new InvalidOperationException("Select a verified desktop.");
             _connection = connection;
-            StartInput(connection, token);
-            _accessHandler = access => OnAccessChanged(connection, access);
-            connection.AccessChanged += _accessHandler;
-            _audioHandler = () => OnAudioChanged(connection);
-            connection.AudioActivityChanged += _audioHandler;
+            AttachForeground(connection, token);
             _observation = ObserveAsync(connection);
             StatusText.Text = _text("RemoteViewerWaitingApproval");
             _ = await connection.Ready.WaitAsync(token);
-            var player = await connection.Player.WaitAsync(token);
-            if (_closing || token.IsCancellationRequested || _connection != connection) return;
-            VideoElement.SetMediaPlayer(player);
-            player.Play();
-            _presenting = true;
-            PresentationButton.Visibility = Visibility.Visible;
-            SetFullScreen(preferences.FullScreen);
-            InputSurface.IsEnabled = true;
-            OnAccessChanged(connection, connection.Access ?? throw new InvalidOperationException("The host did not retain its approved viewing grant."));
-            DisconnectButton.IsEnabled = true;
+            await PresentForegroundAsync(connection, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception failure)
         {
-            if (!_closing) StatusText.Text = failure.Message;
+            if (!_closing) ShowHostFailure(failure);
             try { await StopConnectionAsync(); }
             catch (Exception cleanup) { throw new AggregateException("Remote connection and cleanup failed.", failure, cleanup); }
         }
@@ -257,7 +282,7 @@ public sealed partial class RemoteControlViewerWindow : Window
     {
         if (!DispatcherQueue.TryEnqueue(() =>
         {
-            if (_closing || _connection != owner || _stopOperation is not null) return;
+            if (_closing || _connection != owner || owner.Access != access || _stopOperation is not null) return;
             if (_inputGrant != access) { ClearInputState(); _inputGrant = access; }
             ShowStatus(owner, access);
         }) && !_closing)
@@ -285,7 +310,20 @@ public sealed partial class RemoteControlViewerWindow : Window
     private async Task ObserveAsync(WindowsRemoteControlViewer connection)
     {
         var outcome = await connection.Completion;
-        if (_closing || _connection != connection) return;
+        if (_closing) return;
+        if (_background.FirstOrDefault(item => item.Connection == connection) is { } inactive)
+        {
+            _background.Remove(inactive);
+            try
+            {
+                await connection.DisposeAsync();
+                StatusText.Text = inactive.Choice.Label + " · " + (outcome.Failure?.Message ?? _text("RemoteViewerDisconnected"));
+            }
+            catch (Exception error) { StatusText.Text = error.Message; }
+            finally { inactive.Lifetime.Dispose(); RebuildPeers(); UpdateActions(); }
+            return;
+        }
+        if (_connection != connection) return;
         InputSurface.IsEnabled = false;
         if (outcome.CleanupFailures.Count > 0)
             StatusText.Text = new AggregateException("Remote viewing cleanup failed.", outcome.CleanupFailures).Message;
@@ -299,23 +337,36 @@ public sealed partial class RemoteControlViewerWindow : Window
             RemoteStreamTermination.CaptureFailed => "RemoteViewerCaptureFailed",
             _ => "RemoteViewerDisconnected"
         });
-        try { await FinishConnectionAsync(connection); }
+        if (_background.Count != 0 && (outcome.Failure is not null || outcome.CleanupFailures.Count != 0 ||
+            _inputFailure is not null || outcome.EndReason == RemoteStreamTermination.PermissionRevoked))
+            RetainHostNotice(StatusText.Text);
+        try
+        {
+            await FinishConnectionAsync(connection);
+            RestoreRemainingHost();
+        }
         catch (Exception failure) { if (!_closing) StatusText.Text = failure.Message; }
     }
 
     private async void OnDisconnectClicked(object sender, RoutedEventArgs args)
     {
-        try { await StopConnectionAsync(); StatusText.Text = _text("RemoteViewerDisconnected"); }
+        if (_changingHost) return;
+        try { await StopConnectionAsync(); StatusText.Text = _text("RemoteViewerDisconnected"); RestoreRemainingHost(); }
         catch (Exception failure) { StatusText.Text = failure.Message; }
     }
 
     private async Task StopConnectionAsync()
     {
-        _connectionLifetime?.Cancel();
+        var lifetime = _connectionLifetime;
+        var observed = _observation;
+        lifetime?.Cancel();
         if (_connection is { } connection) await FinishConnectionAsync(connection);
-        await _observation;
-        _connectionLifetime?.Dispose();
-        _connectionLifetime = null;
+        await observed;
+        if (ReferenceEquals(lifetime, _connectionLifetime))
+        {
+            lifetime?.Dispose();
+            _connectionLifetime = null;
+        }
         if (!_closing) { RebuildPeers(); UpdateActions(); }
     }
 
@@ -330,15 +381,13 @@ public sealed partial class RemoteControlViewerWindow : Window
         _connectionLifetime?.Cancel();
         _inputs?.Writer.TryComplete();
         VideoElement.SetMediaPlayer(null);
-        connection.AccessChanged -= _accessHandler;
-        connection.AudioActivityChanged -= _audioHandler;
-        _audioHandler = null;
-        _accessHandler = null;
+        DetachForeground(connection);
         await connection.DisposeAsync();
         await _inputPump;
         _inputs = null;
         ClearInputState();
         _connection = null;
+        _lanHost = null;
         _connectionLifetime?.Dispose();
         _connectionLifetime = null;
         if (!_closing)
@@ -351,7 +400,9 @@ public sealed partial class RemoteControlViewerWindow : Window
     private void UpdateActions()
     {
         if (_closing) return;
-        var idle = !Sharing && _connection is null && !_refreshing && _connectOperation is not { IsCompleted: false };
+        var idle = !_changingHost && !Sharing && _connectionLifetime is null && _connection is null &&
+            !_refreshing && _connectOperation is not { IsCompleted: false };
+        RefreshHosts(idle);
         var room = PeerPicker.SelectedItem as RoomChoice;
         RoomActions.Visibility = (Sharing || room is not null && idle) ? Visibility.Visible : Visibility.Collapsed;
         ShareRoomButton.IsEnabled = Sharing || (idle && room is not null && _codes.DesktopPeer == room.Peer);
@@ -366,7 +417,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         PeerPicker.IsEnabled = idle;
         RefreshButton.IsEnabled = idle;
         ConnectButton.IsEnabled = idle && PeerPicker.SelectedItem is PeerChoice;
-        DisconnectButton.IsEnabled = _connection is not null || _connectionLifetime is not null;
+        DisconnectButton.IsEnabled = !_changingHost && (_connection is not null || _connectionLifetime is not null);
     }
 
     private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -395,6 +446,14 @@ public sealed partial class RemoteControlViewerWindow : Window
         catch (Exception failure) { failures.Add(failure); }
         try { if (_connectOperation is { } connect) await connect; }
         catch (Exception failure) { failures.Add(failure); }
+        try { await _hostOperation; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception failure) { failures.Add(failure); }
+        foreach (var item in _background.ToArray())
+        {
+            try { await StopBackgroundAsync(item); }
+            catch (Exception failure) { failures.Add(failure); }
+        }
         try { await StopConnectionAsync(); }
         catch (Exception failure) { failures.Add(failure); }
         if (failures.Count > 0) throw new AggregateException("The remote viewer could not finish shutting down.", failures);

@@ -44,7 +44,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
     private readonly Action<RemoteControlAccess> _accessChanged;
     private readonly object _accessGate = new();
     private readonly TaskCompletionSource<RemoteControlAccess> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly RemoteStreamConfiguration _configuration;
+    private RemoteStreamConfiguration _configuration;
     private readonly DesktopAudioReceiver? _audio;
     private RemoteControlAccess? _access;
     private bool _acknowledged;
@@ -55,6 +55,104 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
     private int _running;
     private bool _stopped;
     private bool _disposed;
+
+    private readonly RemoteStreamConfiguration _foreground;
+    private readonly CancellationTokenSource _focusFailed = new();
+    private FocusChange? _change;
+    private bool _focused = true;
+
+    private sealed class FocusChange(RemoteStreamConfiguration request, bool foreground)
+    {
+        internal readonly RemoteStreamConfiguration Request = request;
+        internal readonly bool Foreground = foreground;
+        internal readonly TaskCompletionSource Applied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal bool Confirmed;
+    }
+
+    // Use the original approved profile on every promotion. Unselected hosts
+    // remain authenticated and send a bounded preview without an audio route.
+    internal static RemoteStreamConfiguration FocusRequest(RemoteStreamConfiguration original, bool foreground)
+    {
+        var next = original with
+        {
+            StreamConfigurationTransaction = new(Guid.NewGuid()),
+            SentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d
+        };
+        return foreground ? next : next.BackgroundBudget();
+    }
+
+    internal async Task SetFocusedAsync(bool foreground, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        FocusChange change;
+        lock (_accessGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_acknowledged || _stopped || _access is null || _change is not null)
+                throw new InvalidOperationException("A live, settled desktop is required to change focus.");
+            if (foreground == _focused) return;
+            _focused = false;
+            _change = change = new(FocusRequest(_foreground, foreground), foreground);
+        }
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            _clipboard.Suspend();
+            if (!foreground && _audio is not null)
+                await _audio.SetAudibleAsync(false, deadline.Token).ConfigureAwait(false);
+            await SendControlAsync(RemoteControlWire.EncodeMessage("streamConfiguration", change.Request),
+                deadline.Token).ConfigureAwait(false);
+            // Promotion also waits for a fresh decoder refresh frame. A matching
+            // grant alone is insufficient to route input to an old picture.
+            await change.Applied.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
+            if (foreground && _audio is not null)
+                await _audio.SetAudibleAsync(true, deadline.Token).ConfigureAwait(false);
+            RemoteControlAccess current;
+            lock (_accessGate)
+            {
+                if (_stopped || _disposed || _access is null || _change != change || !change.Confirmed)
+                    throw new InvalidOperationException("The host ended the desktop during the focus change.");
+                current = _access;
+                _focused = foreground;
+                _change = null;
+            }
+            if (foreground)
+            {
+                UpdateClipboard(current);
+                _accessChanged(current);
+            }
+        }
+        catch (Exception error)
+        {
+            // A partially applied transaction cannot be rolled back locally.
+            // Retire just this connection, including its input and audio owners.
+            Task stop;
+            lock (_accessGate)
+            {
+                _focused = false;
+                stop = _disposed ? Task.CompletedTask : _focusFailed.CancelAsync();
+            }
+            await stop.ConfigureAwait(false);
+            if (error is OperationCanceledException && deadline.IsCancellationRequested && !token.IsCancellationRequested)
+                throw new TimeoutException("The host did not complete the stream change in time.", error);
+            throw;
+        }
+    }
+
+    private async Task PresentFocusedFrameAsync(RemoteH264ScreenFrame frame, CancellationToken token)
+    {
+        FocusChange? change;
+        lock (_accessGate)
+        {
+            change = _change;
+            if (!_focused && change is not { Foreground: true, Confirmed: true }) return;
+            if (change is not null && !change.Applied.Task.IsCompleted && !frame.IsKeyFrame)
+                throw new InvalidDataException("The resumed desktop did not start with a decoder refresh frame.");
+        }
+        await _receiveFrame(frame, token).ConfigureAwait(false);
+        change?.Applied.TrySetResult();
+    }
 
     internal RemoteControlViewerSession(IProductHandshakeTransport transport, ProductSessionKeys keys,
         RemoteControlSecurityIdentity localIdentity, Func<RemoteH264ScreenFrame, CancellationToken, Task> receiveFrame,
@@ -93,18 +191,19 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
                 throw;
             }
         }
+        _foreground = _configuration;
     }
 
     internal bool ReceivingAudio => _audio?.Receiving == true;
     internal event Action? AudioActivityChanged;
     public Task<RemoteControlAccess> Ready => _ready.Task;
-    public RemoteControlAccess? Access { get { lock (_accessGate) return _acknowledged && !_stopped ? _access : null; } }
+    public RemoteControlAccess? Access { get { lock (_accessGate) return _acknowledged && _focused && !_stopped ? _access : null; } }
 
     private bool WithClipboardAuthority(Guid lease, Action? apply)
     {
         lock (_accessGate)
         {
-            if (!_acknowledged || _disposed || _stopped || _access is not { AllowsInput: true } access ||
+            if (!_acknowledged || !_focused || _disposed || _stopped || _access is not { AllowsInput: true } access ||
                 access.Lease != lease) return false;
             apply?.Invoke();
             return true;
@@ -120,6 +219,8 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
 
     private async Task RunAndJoinAsync(CancellationToken cancellationToken)
     {
+        using var owner = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _focusFailed.Token);
+        cancellationToken = owner.Token;
         Task Control(CancellationToken token) => _clipboard.RunAsync(ReceiveAsync, token);
         try
         {
@@ -137,6 +238,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
             {
                 _access = null;
                 Volatile.Write(ref _stopped, true);
+                _change?.Applied.TrySetException(new IOException("Desktop closed during the stream change."));
             }
         }
     }
@@ -194,7 +296,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
                         _pictures.Accept(frame);
                         // The live media adapter owns bounded, keyframe-aware buffering.
                         // It must keep slow decoding from holding up host control messages.
-                        await _receiveFrame(frame, cancellationToken).ConfigureAwait(false);
+                        await PresentFocusedFrameAsync(frame, cancellationToken).ConfigureAwait(false);
                     }
                 }
                 finally { CryptographicOperations.ZeroMemory(opened.Payload); }
@@ -231,9 +333,12 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
         {
             case "streamConfigurationAck":
                 var acknowledgement = RemoteControlWire.Decode<RemoteStreamAcknowledgement>(message.Payload);
-                if (acknowledgement.Transaction != _configuration.StreamConfigurationTransaction ||
+                FocusChange? pending;
+                lock (_accessGate) pending = _change;
+                var expected = pending?.Request ?? _configuration;
+                if (acknowledgement.Transaction != expected.StreamConfigurationTransaction ||
                     acknowledgement.StreamRefreshToken is not null || acknowledgement.ScreenFrameTransport != "sbrf-v1" ||
-                    acknowledgement.AudioEndpointPresent != (_audio is not null) || acknowledgement.FramePresentationAckVersion is not null ||
+                    acknowledgement.AudioEndpointPresent != (expected.MediaAudioEndpoint is not null) || acknowledgement.FramePresentationAckVersion is not null ||
                     acknowledgement.KeyboardCodeNamespace is not null ||
                     !double.IsFinite(acknowledgement.AcceptedAt) || acknowledgement.AcceptedAt <= 0 ||
                     acknowledgement.ControlAccess is null ||
@@ -242,6 +347,18 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
                     (_acknowledged && _terminationVersion != acknowledgement.SessionTerminationVersion))
                     throw new InvalidDataException("The host acknowledgement does not match this viewer's stream transaction and capabilities.");
                 ApplyAccess(acknowledgement.ControlAccess);
+                if (pending is not null)
+                {
+                    lock (_accessGate)
+                    {
+                        if (_change != pending || pending.Confirmed)
+                            throw new InvalidDataException("The stream change was already retired.");
+                        _configuration = pending.Request;
+                        pending.Confirmed = true;
+                    }
+                    if (!pending.Foreground) pending.Applied.TrySetResult();
+                    break;
+                }
                 if (!_acknowledged)
                 {
                     _audio?.Activate();
@@ -257,7 +374,9 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
                 break;
             case "streamConfigurationRejected":
                 var rejection = RemoteControlWire.Decode<RemoteStreamRejection>(message.Payload);
-                if (rejection.Transaction != _configuration.StreamConfigurationTransaction)
+                RemoteStreamTransaction transaction;
+                lock (_accessGate) transaction = (_change?.Request ?? _configuration).StreamConfigurationTransaction;
+                if (rejection.Transaction != transaction)
                     throw new InvalidDataException("The host rejected an unknown stream transaction.");
                 throw new InvalidOperationException($"The host rejected remote viewing ({rejection.Code}): {rejection.Message}");
             default:
@@ -276,7 +395,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
             if (access == _access) return;
             _access = access;
         }
-        if (!_acknowledged) return;
+        if (Access is null) return;
         UpdateClipboard(access);
         _accessChanged(access);
     }
@@ -295,7 +414,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
             lock (_accessGate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_stopped || !_acknowledged || _access != expectedAccess || !expectedAccess.AllowsInput)
+                if (!_focused || _stopped || !_acknowledged || _access != expectedAccess || !expectedAccess.AllowsInput)
                     throw new RemoteControlViewerInputAuthorityChangedException();
                 var bytes = RemoteControlWire.EncodeMessage(type, payload, expectedAccess.Lease);
                 try { return _secure.Seal(bytes, RemoteControlSecurePacketType.Control); }
@@ -328,10 +447,44 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
                 throw new InvalidOperationException("Cancel and await the viewer receive loop before retiring its session keys.");
             _disposed = true;
             _access = null;
+            _focusFailed.Dispose();
             _secure.Dispose();
             _audio?.Dispose();
         }
     }
+}
+
+// Track the physical press order, including pointer buttons. Autorepeat
+// must not add another release or change the order of existing modifiers.
+internal sealed class DesktopHeldInput
+{
+    internal readonly record struct Release(ushort? Key, string? Button);
+    private readonly List<Release> _held = [];
+
+    internal bool Key(ushort code, bool down) => Update(new(code, null), down);
+    internal void Pointer(string type)
+    {
+        if (type is "leftMouseDown" or "leftMouseUp") Update(new(null, "leftMouseUp"), type == "leftMouseDown");
+        if (type is "rightMouseDown" or "rightMouseUp") Update(new(null, "rightMouseUp"), type == "rightMouseDown");
+    }
+
+    private bool Update(Release release, bool pressed)
+    {
+        if (!pressed) return _held.Remove(release);
+        if (_held.Contains(release)) return false;
+        _held.Add(release);
+        return true;
+    }
+
+    internal Release[] TakeReleases()
+    {
+        _held.Reverse();
+        var releases = _held.ToArray();
+        Clear();
+        return releases;
+    }
+
+    internal void Clear() => _held.Clear();
 }
 
 internal sealed class RemoteControlViewerInputAuthorityChangedException : InvalidOperationException

@@ -17,6 +17,7 @@ internal sealed class DesktopAudioPlayout : IDisposable
     private ulong? _next;
     private ulong? _lastTimestamp;
     private TimeSpan _due;
+    private bool _primeAfterFocus;
     internal int Buffered => _pending.Count;
     internal long LateOrDuplicate { get; private set; }
     internal long Concealed { get; private set; }
@@ -56,8 +57,11 @@ internal sealed class DesktopAudioPlayout : IDisposable
                 Discarded++;
                 _decoder.ResetState();
             }
-            if (_pending.Count == 0 && (_next is null || now - _due > PacketTime * _capacity))
+            if (_pending.Count == 0 && (_primeAfterFocus || _next is null || now - _due > PacketTime * _capacity))
+            {
                 _due = now + _delay;
+                _primeAfterFocus = false;
+            }
             _pending.Add(packet.Sequence, packet);
             retained = true;
             return true;
@@ -115,10 +119,31 @@ internal sealed class DesktopAudioPlayout : IDisposable
         finally { CryptographicOperations.ZeroMemory(data); }
     }
 
-    public void Dispose()
+    // Release native playback without resetting this session's media counters.
+    // Already authenticated packets must not sound when the host regains focus.
+    internal void DiscardBuffered()
+    {
+        if (_pending.Count != 0)
+        {
+            var last = _pending.Last();
+            _next = last.Key + 1;
+            _lastTimestamp = Math.Max(_lastTimestamp ?? 0UL, last.Value.TimestampSamples);
+            Discarded += _pending.Count;
+            ClearPending();
+        }
+        _primeAfterFocus = true;
+        _decoder.ResetState();
+    }
+
+    private void ClearPending()
     {
         foreach (var queued in _pending.Values) CryptographicOperations.ZeroMemory(queued.Payload);
         _pending.Clear();
+    }
+
+    public void Dispose()
+    {
+        ClearPending();
         _decoder.Dispose();
     }
 }

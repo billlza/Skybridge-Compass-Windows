@@ -23,7 +23,12 @@ public sealed partial class RemoteControlViewerWindow
 
     internal void SelectRoom(WindowsWebRtcFileRecipient peer)
     {
-        if (_closing || Sharing || _connectionLifetime is not null) return;
+        if (_changingHost || _background.Count != 0 || _connectionLifetime is not null)
+        {
+            StatusText.Text = _text("RemoteHostBusy");
+            return;
+        }
+        if (_closing || Sharing) return;
         _selection = peer;
         RebuildPeers();
     }
@@ -43,7 +48,8 @@ public sealed partial class RemoteControlViewerWindow
                 await StopSharingAsync();
                 return;
             }
-            if (_closing || _refreshing || _connectionLifetime is not null || PeerPicker.SelectedItem is not RoomChoice choice) return;
+            if (_closing || _changingHost || _background.Count != 0 || _refreshing ||
+                _connectionLifetime is not null || PeerPicker.SelectedItem is not RoomChoice choice) return;
             var transport = _workspace.RoomScreenPermission;
             if (transport.IsCancellationRequested) throw new InvalidOperationException(_text("RemoteUdpDisabled"));
             var account = _currentAccount() ?? throw new InvalidOperationException(_text("RemoteViewerSignInRequired"));

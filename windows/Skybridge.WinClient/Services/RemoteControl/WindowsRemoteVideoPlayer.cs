@@ -13,14 +13,15 @@ internal sealed class WindowsRemoteVideoPlayer : IAsyncDisposable
     private readonly RemoteControlVideoFrameBuffer _frames = new();
     private readonly RemoteControlVideoTimeline _timeline;
     private readonly uint _framesPerSecond;
-    internal WindowsRemoteVideoPlayer(int framesPerSecond)
+    internal WindowsRemoteVideoPlayer(int framesPerSecond, TaskCompletionSource<Exception>? failures = null)
     {
+        _failure = failures ?? new(TaskCreationOptions.RunContinuationsAsynchronously);
         _timeline = new RemoteControlVideoTimeline(framesPerSecond);
         _framesPerSecond = checked((uint)framesPerSecond);
     }
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TaskCompletionSource<MediaPlayer> _available = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<Exception> _failure = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<Exception> _failure;
     private readonly TaskCompletionSource _requestsDrained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _gate = new();
     private readonly SemaphoreSlim _sampleOrder = new(1, 1);

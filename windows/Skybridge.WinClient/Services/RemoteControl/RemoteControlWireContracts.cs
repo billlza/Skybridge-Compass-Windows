@@ -95,6 +95,37 @@ internal sealed record RemoteStreamConfiguration
     [JsonRequired] public double SentAt { get; init; }
     [JsonIgnore] public bool IsStop => TargetFrameRate <= 0 || ScreenFrameTransport == "stopped" || RefreshStrategy == "stop";
 
+    // A paired viewer can keep this exact authenticated desktop alive at
+    // low cost. No input, clipboard delivery or audio route runs in that tier.
+    internal RemoteStreamConfiguration BackgroundBudget()
+    {
+        int width = Width ?? 1280, height = Height ?? 720;
+        var scale = Math.Min(1d, Math.Min(1280d / width, 720d / height));
+        return this with
+        {
+            Width = Math.Max(2, (int)Math.Floor(width * scale)),
+            Height = Math.Max(2, (int)Math.Floor(height * scale)),
+            TargetFrameRate = Math.Min(2, TargetFrameRate),
+            AdaptiveResolutionEnabled = false,
+            AudioRedirectionEnabled = false, AudioMode = null, AudioTransport = "disabled",
+            MediaAudioEndpoint = null, MediaSessionId = null
+        };
+    }
+
+    internal bool IsBackgroundOf(RemoteStreamConfiguration previous)
+    {
+        if (IsStop || previous.IsStop || TargetFrameRate > 2 || previous.RemoteControlAccessVersion is null ||
+            !SupportedVideoFormats.SequenceEqual(previous.SupportedVideoFormats)) return false;
+        var expected = previous.BackgroundBudget() with
+        {
+            StreamConfigurationTransaction = StreamConfigurationTransaction,
+            SentAt = SentAt,
+            StreamRefreshToken = StreamRefreshToken,
+            SupportedVideoFormats = SupportedVideoFormats
+        };
+        return this == expected;
+    }
+
     public void Validate(IPAddress authenticatedPeer, string authenticatedSessionId, bool clipboardAvailable = false)
     {
         ValidateVideo("sbrf-v1");

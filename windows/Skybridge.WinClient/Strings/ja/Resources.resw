@@ -1785,6 +1785,11 @@
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>更新</value></data>
   <data name="RemoteViewerConnect.Content" xml:space="preserve"><value>接続</value></data>
   <data name="RemoteViewerDisconnect.Content" xml:space="preserve"><value>切断</value></data>
+  <data name="RemoteHostAdd.Content" xml:space="preserve"><value>端末を追加</value></data>
+  <data name="RemoteHostSwitch" xml:space="preserve"><value>切り替え</value></data>
+  <data name="RemoteHostEnd.Content" xml:space="preserve"><value>バックグラウンドの端末を切断</value></data>
+  <data name="RemoteHostChanging" xml:space="preserve"><value>切り替え中はキーとマウス入力を停止します</value></data>
+  <data name="RemoteHostBusy" xml:space="preserve"><value>続けるにはデスクトップを切断してください。LAN ホストは同時に 2 台まで接続できます。</value></data>
   <data name="RemoteViewerChoose" xml:space="preserve"><value>ペアリング済みの端末を選んでください。画面の閲覧には相手の許可が必要です。</value></data>
   <data name="RemoteViewerScanning" xml:space="preserve"><value>近くのデバイスを検索中…</value></data>
   <data name="RemoteViewerNoPeers" xml:space="preserve"><value>このネットワークにリモートデスクトップが見つかりません。</value></data>

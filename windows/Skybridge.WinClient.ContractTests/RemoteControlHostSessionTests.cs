@@ -14,6 +14,7 @@ internal static class RemoteControlHostSessionTests
         ("host stream validates format dimensions and authenticated audio target", ValidateConfigurations),
         ("host stream bounds preserve aspect ratio and real 2 FPS budget", ValidateOutputPolicy),
         ("host wire requires control fields and forbids duplicate JSON keys", ValidateWire),
+        ("host parks the clipboard and input while retaining the approved viewer and video sequence", BackgroundViewer),
         ("host acknowledges only prepared resources and retries configuration idempotently", AcknowledgementLifecycle),
         ("host rejects conflicting duplicate configurations", ConflictingConfiguration),
         ("host rejects input before acknowledgement and unknown pointer side effects", InputAdmission),
@@ -118,6 +119,40 @@ internal static class RemoteControlHostSessionTests
         Require(frame.Length == 41 && BinaryPrimitives.ReadUInt32BigEndian(frame) == 0x53425246 && frame[4] == 2 && frame[5] == 2, "SBRF format changed.");
         Require(BinaryPrimitives.ReadUInt64BigEndian(frame.AsSpan(16)) == 1_250_000 && BinaryPrimitives.ReadUInt64BigEndian(frame.AsSpan(24)) == 7, "SBRF timing or sequence changed.");
         return Task.CompletedTask;
+    }
+
+    private static async Task BackgroundViewer()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+        var token = deadline.Token;
+        var access = new RemoteControlHostAccessCoordinator();
+        var hub = new RemoteClipboardHub(new RemoteClipboardTests.Port(), true);
+        await using var host = new SessionFixture("focus", access, false, hub);
+        var full = Configuration() with { TargetFrameRate = 30, Width = 1920, Height = 1080,
+            RemoteControlAccessVersion = 1, ClipboardSyncEnabled = true, FramePresentationAckVersion = null };
+        await host.Send("streamConfiguration", full);
+        await host.ApprovalRequested.Task.WaitAsync(token);
+        await access.ApproveAsync(host.AdmissionId, true, token, true);
+        var grant = (await host.ReadAcknowledgement()).ControlAccess!;
+        await host.Send("streamConfiguration", full);
+        _ = await host.ReadAcknowledgement();
+        var original = host.LastStream!;
+        Require(hub.HasOwner && grant.AllowsInput, "Missing foreground grant.");
+        await host.Send("keyboardEvent", new RemoteKeyEvent("keyDown", 0, 1), grant.Lease);
+        var low = RemoteControlViewerSession.FocusRequest(full, false);
+        await host.Send("streamConfiguration", low);
+        var parked = await host.ReadAcknowledgement();
+        await host.Send("streamConfiguration", low);
+        Require(parked == await host.ReadAcknowledgement() && parked.ControlAccess == grant && original.DisposeCalls == 1 &&
+            original.FakeInput.Actions.SequenceEqual(["key:0:True", "release"]), "Parking did not release held input exactly once.");
+        Require(!hub.HasOwner, "The host still exported clipboard content to its background viewer.");
+        var high = RemoteControlViewerSession.FocusRequest(full, true);
+        await host.Send("streamConfiguration", high);
+        var resumed = await host.ReadAcknowledgement();
+        await host.Send("streamConfiguration", high);
+        Require(resumed == await host.ReadAcknowledgement() && resumed.Transaction == high.StreamConfigurationTransaction &&
+            resumed.ControlAccess == grant && hub.HasOwner && host.StreamCount == 3,
+            "The same approved, focused viewer did not reacquire clipboard ownership.");
     }
 
     private static async Task AcknowledgementLifecycle()

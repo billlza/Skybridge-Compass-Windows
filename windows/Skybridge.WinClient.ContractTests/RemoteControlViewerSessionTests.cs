@@ -17,6 +17,10 @@ internal static class RemoteControlViewerSessionTests
         ("desktop audio viewer binds 48 kHz stereo Opus to the approved session and authenticated host", AudioPlayback),
         ("desktop audio waits through a quiet endpoint without inventing frames or withdrawing access", QuietEndpoint),
         ("desktop audio cannot start with a missing output or inconsistent stream receipt", AudioNoFallback),
+        ("viewer focus drains held keys and buttons in reverse order and limits background pictures", HeldInput),
+        ("viewer focus retains two authenticated peers and fences input, clipboard and hidden pictures", SwitchFocus),
+        ("viewer focus rejects a receipt for the previous configuration", StaleFocus),
+        ("desktop audio focus retires output and resumes the approved media sequence without duplicates", AudioFocus),
         ("LAN desktop sends the selected profile without changing identity or access", SelectedProfile),
         ("viewer scales precise scrolling, accelerates motion and isolates click counts by button and grant", PointerOptions),
         ("viewer applies pointer gain once per movement and resets it with the grant", PointerGain),
@@ -51,6 +55,172 @@ internal static class RemoteControlViewerSessionTests
         var generator = new Random(1324 + n);
         for (var i = 0; i < samples.Length; i++) samples[i] = (short)generator.Next(-7000, 7000);
         return encoder.Encode(new(samples, (ulong)n * 960, false)).Payload;
+    }
+
+    private static Task HeldInput()
+    {
+        var held = new DesktopHeldInput();
+        Require(held.Key(0x38, true) && held.Key(0x20, true), "Press was not retained.");
+        held.Pointer("leftMouseDown");
+        held.Pointer("mouseMoved");
+        Require(!held.Key(0x38, true) && held.Key(0x20, false), "Autorepeat created another release.");
+        held.Pointer("rightMouseDown");
+        held.Key(3, true);
+        Require(held.TakeReleases().SequenceEqual(new DesktopHeldInput.Release[]
+        {
+            new(3, null), new(null, "rightMouseUp"), new(null, "leftMouseUp"), new(0x38, null)
+        }) && held.TakeReleases().Length == 0, "A pointer or key was stranded during host switching.");
+        var source = DesktopStreamPreferences.Default.VideoRequest();
+        foreach (var (width, height, rate, x, y, target) in new[]
+        {
+            (3840, 2160, 60, 1280, 720, 2),
+            (1920, 1200, 60, 1152, 720, 2),
+            (720, 1280, 30, 405, 720, 2),
+            (576, 320, 1, 576, 320, 1)
+        })
+        {
+            var sample = source with { Width = width, Height = height, TargetFrameRate = rate };
+            var slow = RemoteControlViewerSession.FocusRequest(sample, false);
+            Require(slow.Width == x && slow.Height == y && slow.TargetFrameRate == target &&
+                slow.StreamConfigurationTransaction != sample.StreamConfigurationTransaction,
+                "An inactive host received an unexpected picture budget.");
+        }
+        return Task.CompletedTask;
+    }
+
+    private static async Task SwitchFocus()
+    {
+        using var first = new Fixture(TimeSpan.FromSeconds(18));
+        using var second = new Fixture(TimeSpan.FromSeconds(18));
+        var clipboard = new RemoteClipboardHub(new RemoteClipboardTests.Port(), true);
+        var frames = new List<ulong>();
+        var a = new RemoteControlAccess(1, 1, "controller", Guid.NewGuid());
+        var b = new RemoteControlAccess(1, 1, "controller", Guid.NewGuid());
+        using var left = first.Session((frame, _) => { frames.Add(frame.Sequence); return Task.CompletedTask; },
+            clipboard: clipboard.Request());
+        var running = left.RunAsync(first.Token);
+        var original = await first.ReadConfiguration();
+        await first.Acknowledge(original, a);
+        await left.Ready.WaitAsync(first.Token);
+        Require(clipboard.HasOwner, "The focused host did not receive its clipboard grant.");
+        var parked = left.SetFocusedAsync(false, first.Token);
+        var low = await first.ReadConfiguration();
+        low.Validate(IPAddress.Loopback, first.SessionId, true);
+        Require(low.StreamConfigurationTransaction != original.StreamConfigurationTransaction &&
+            low.RemoteControlSecurityIdentity == original.RemoteControlSecurityIdentity &&
+            low.TargetFrameRate == 2 && low.Width is > 0 and <= 1280 && low.Height is > 0 and <= 720 &&
+            low.AdaptiveResolutionEnabled == false && low.ClipboardSyncEnabled && !parked.IsCompleted &&
+            !clipboard.HasOwner && left.Access is null, "The demotion did not fence its pending controls.");
+        await ThrowsAsync<InvalidOperationException>(() => left.SetFocusedAsync(true, first.Token));
+        await ThrowsAsync<RemoteControlViewerInputAuthorityChangedException>(() =>
+            left.SendInputAsync("keyboardEvent", new RemoteKeyEvent("keyDown", 1, 1), a, first.Token));
+        await first.Acknowledge(low, a);
+        await parked.WaitAsync(first.Token);
+        await first.Send(Frame(), RemoteControlSecurePacketType.Screen);
+        using var right = second.Session((_, _) => Task.CompletedTask, clipboard: clipboard.Request());
+        var other = right.RunAsync(second.Token);
+        var another = await second.ReadConfiguration();
+        await second.Acknowledge(another, b);
+        Require(await right.Ready.WaitAsync(second.Token) == b && clipboard.HasOwner && left.Access is null,
+            "Clipboard and input moved to different sessions.");
+        var switchBack = right.SetFocusedAsync(false, second.Token);
+        await second.Acknowledge(await second.ReadConfiguration(), b);
+        await switchBack.WaitAsync(second.Token);
+        Require(!clipboard.HasOwner && right.Access is null, "Old host kept a grant.");
+        var promoted = left.SetFocusedAsync(true, first.Token);
+        var high = await first.ReadConfiguration();
+        Require(high.Width == original.Width && high.Height == original.Height &&
+            high.TargetFrameRate == original.TargetFrameRate && high.RemoteControlSecurityIdentity == original.RemoteControlSecurityIdentity &&
+            high.StreamConfigurationTransaction != low.StreamConfigurationTransaction &&
+            high.StreamConfigurationTransaction != original.StreamConfigurationTransaction,
+            "The host lost its original stream budget or reused a transaction.");
+        await first.Acknowledge(high, a);
+        await first.Send(RemoteControlWire.EncodeMessage("controlAccess", new RemoteControlAccess(1, 2, "observer", null)),
+            RemoteControlSecurePacketType.Control);
+        await first.Send(Frame(2), RemoteControlSecurePacketType.Screen);
+        await promoted.WaitAsync(first.Token);
+        Require(frames.SequenceEqual([2UL]) && left.Access is { AllowsInput: false } &&
+            !clipboard.HasOwner, "A hidden frame or previous input grant survived promotion.");
+        await ThrowsAsync<RemoteControlViewerInputAuthorityChangedException>(() =>
+            left.SendInputAsync("keyboardEvent", new RemoteKeyEvent("keyDown", 1, 2), a, first.Token));
+        second.Cancel();
+        await ThrowsAsync<OperationCanceledException>(() => other);
+        Require(!running.IsCompleted && left.Access is not null, "Closing the background host took the foreground host with it.");
+        first.Cancel();
+        await ThrowsAsync<OperationCanceledException>(() => running);
+    }
+
+    private static async Task StaleFocus()
+    {
+        using var fixture = new Fixture();
+        using var session = fixture.Session((_, _) => Task.CompletedTask);
+        var run = session.RunAsync(fixture.Token);
+        var request = await fixture.ReadConfiguration();
+        var access = new RemoteControlAccess(1, 1, "controller", Guid.NewGuid());
+        await fixture.Acknowledge(request, access);
+        await session.Ready.WaitAsync(fixture.Token);
+        var transition = session.SetFocusedAsync(false, fixture.Token);
+        await fixture.ReadConfiguration();
+        await fixture.Acknowledge(request, access);
+        await ThrowsAsync<InvalidDataException>(() => run);
+        await ThrowsAsync<IOException>(() => transition);
+        Require(session.Access is null, "A stale configuration granted input.");
+    }
+
+    private static async Task AudioFocus()
+    {
+        using var fixture = new Fixture(TimeSpan.FromSeconds(15));
+        using var permission = new CancellationTokenSource();
+        var outputs = new List<ObservedOutput>();
+        using var session = fixture.Session((_, _) => Task.CompletedTask,
+            audio: new("low-latency", permission.Token, () =>
+            {
+                var sink = new ObservedOutput();
+                outputs.Add(sink);
+                return sink.Open();
+            }));
+        var run = session.RunAsync(fixture.Token);
+        var initial = await fixture.ReadConfiguration();
+        var access = new RemoteControlAccess(1, 1, "observer", null);
+        await fixture.Acknowledge(initial, access, audio: true);
+        await session.Ready.WaitAsync(fixture.Token);
+        var destination = new IPEndPoint(IPAddress.Loopback, initial.MediaAudioEndpoint!.Port);
+        using var host = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var encoder = new WindowsOpusAudioEncoder("low-latency");
+        var saved = Array.Empty<byte>();
+        async Task SendFour(int start)
+        {
+            for (int i = start; i < start + 4; ++i)
+            {
+                saved = fixture.Media.SealNext(EncodeNoise(encoder, i), (ulong)i * 960, 1);
+                await host.SendAsync(saved, destination, fixture.Token);
+            }
+        }
+        await SendFour(0);
+        await outputs[0].Ready.Task.WaitAsync(fixture.Token);
+        var mute = session.SetFocusedAsync(false, fixture.Token);
+        var quiet = await fixture.ReadConfiguration();
+        quiet.Validate(IPAddress.Loopback, fixture.SessionId);
+        Require(outputs.Count == 1 && outputs[0].Released && outputs[0].Renders == 4 && !session.ReceivingAudio &&
+            quiet.AudioRedirectionEnabled == false && quiet.MediaAudioEndpoint is null && quiet.AudioTransport == "disabled",
+            "The device or audio route outlived demotion.");
+        await fixture.Acknowledge(quiet, access);
+        await mute.WaitAsync(fixture.Token);
+        var play = session.SetFocusedAsync(true, fixture.Token);
+        var resumed = await fixture.ReadConfiguration();
+        resumed.Validate(IPAddress.Loopback, fixture.SessionId);
+        Require(resumed.MediaAudioEndpoint == initial.MediaAudioEndpoint && resumed.MediaSessionId == initial.MediaSessionId &&
+            outputs.Count == 1, "Promotion changed the approved media endpoint or opened audio before approval.");
+        await fixture.Acknowledge(resumed, access, audio: true);
+        await fixture.Send(Frame(2), RemoteControlSecurePacketType.Screen);
+        await play.WaitAsync(fixture.Token);
+        await host.SendAsync(saved, destination, fixture.Token);
+        await SendFour(4);
+        await outputs[1].Ready.Task.WaitAsync(fixture.Token);
+        await permission.CancelAsync();
+        await ThrowsAsync<InvalidOperationException>(() => run);
+        Require(outputs.Count == 2 && outputs[1].Released && outputs.Sum(item => item.Renders) == 8,
+            "Resuming the foreground host played old samples or kept an output.");
     }
 
     private static Task AudioQueue()
