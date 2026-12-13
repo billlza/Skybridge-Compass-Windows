@@ -18,6 +18,8 @@ internal static class WeatherPresentationPolicy
     public static int Background(int selection, bool weatherAvailable) =>
         selection == 0 && !weatherAvailable ? 1 : selection;
 
+    public static bool MotionAllowed(bool appAnimations, bool systemAnimations) => appAnimations && systemAnimations;
+
     public static bool ShouldAnimateScene(bool weatherEnabled, int background, bool visible, bool systemAnimationsEnabled) =>
         ShouldAnimate(weatherEnabled || background is >= 1 and <= 4, visible, systemAnimationsEnabled);
 

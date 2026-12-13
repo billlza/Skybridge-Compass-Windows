@@ -1447,13 +1447,8 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <!-- Animated weather backdrop (GPU cinematic weather scene), the bottom-most child of
-             the SHELL so it runs under the sidebar pane as well as under the top bar and every
-             feature panel. The Mac draws its weather scene behind the whole window and lays the
-             frosted GlassSidebar over it; here the renderer itself frosts the sidebar and top-bar
-             rects (the window hands them over after each layout pass; the pane and bar fills are
-             transparent), so it has to sit below the NavigationView rather than inside its
-             content. -->
+        <!-- The weather scene sits behind the whole window. The sidebar
+             and the individual toolbar capsules register their own surfaces. -->
         <local:WeatherBackdropDX
             x:Name="WeatherBackdrop"
             Grid.Column="0"
@@ -1497,13 +1492,7 @@
                  Profile card (element-matches the Mac sidebar header):
                  48x48 rounded app-icon square + app name "SkyBridge Compass"
                  (bold ~17) + bilingual tagline (gray ~12), then a thin divider.
-                 The Mac header also shows a device line ("Lza's MacBook Pro ·
-                 Apple M1 Max"); there is no bindable local-device-name on the
-                 Windows ViewModel and the constraints forbid fabricating one, so
-                 the device line is intentionally OMITTED rather than faked (see
-                 the account block below for the live session state). This is a
-                 Border/Grid block built without any Button element, so the gated
-                 button count is unaffected. -->
+                 The last line is populated from this device's summary. -->
             <NavigationView.PaneHeader>
                 <!-- Also a caption (drag) area, like the Mac window's top strip over the sidebar. -->
                 <StackPanel x:Name="SidebarHeader" Padding="16,56,16,6" Spacing="6" Background="Transparent">

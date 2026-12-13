@@ -1939,6 +1939,8 @@
   <data name="BackgroundTheme_deepSpace" xml:space="preserve"><value>深宇宙</value></data>
   <data name="BackgroundTheme_aurora" xml:space="preserve"><value>オーロラ</value></data>
   <data name="BackgroundTheme_classic" xml:space="preserve"><value>クラシック</value></data>
+  <data name="AppearanceAnimations" xml:space="preserve"><value>アニメーション</value></data>
+  <data name="AppearanceGlassEffects" xml:space="preserve"><value>ガラス効果</value></data>
   <data name="BackgroundChooseImage" xml:space="preserve"><value>背景画像を選択…</value></data>
   <data name="BackgroundLoadFailed" xml:space="preserve"><value>背景画像を読み込めませんでした</value></data>
   <data name="AppearanceSettingsLabel.Text" xml:space="preserve"><value>外観</value></data>

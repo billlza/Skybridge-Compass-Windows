@@ -224,6 +224,8 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     public bool UseDarkMode { get => _service.UseDarkMode; set => _service.UseDarkMode = value; }
     public string AppearanceMode { get => _service.AppearanceMode; set => _service.AppearanceMode = value; }
     public string BackgroundTheme { get => _service.BackgroundTheme; set => _service.BackgroundTheme = value; }
+    public bool EnableAnimations { get => _service.EnableAnimations; set => _service.EnableAnimations = value; }
+    public bool EnableGlassEffects { get => _service.EnableGlassEffects; set => _service.EnableGlassEffects = value; }
     public string? CustomBackgroundPath { get => _service.CustomBackgroundPath; set => _service.CustomBackgroundPath = value; }
     public int ScanInterval { get => _service.ScanInterval; set => _service.ScanInterval = value; }
     public bool ShowDeviceDetails { get => _service.ShowDeviceDetails; set => _service.ShowDeviceDetails = value; }

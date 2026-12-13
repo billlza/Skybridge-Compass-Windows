@@ -28,10 +28,12 @@
 
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
+            <SolidColorBrush x:Key="SkyBridgePlainSceneBrush" Color="#C80B1627" />
             <SolidColorBrush x:Key="SkyBridgeTopBarCapsuleBrush" Color="#46081016" />
             <SolidColorBrush x:Key="SkyBridgeContentGlassEdgeBrush" Color="Transparent" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="SkyBridgePlainSceneBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="SkyBridgeTopBarCapsuleBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="SkyBridgeContentGlassEdgeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
         </ResourceDictionary>

@@ -8,6 +8,10 @@ Use the same x64 package on Windows 10 21H2 or newer. Standard connections use M
 
 Go to **Settings → Advanced → Handshake mode** to select Automatic, Q-Periapt, X-Wing or ML-KEM-768. A specified mode limits new handshakes to that algorithm. Restart after changing the mode. An unavailable Q requirement stays saved. On an older system explicitly select a compatible mode to make new connections.
 
+## Adjust the desktop appearance
+
+Use the top bar's appearance menu to choose a background. **Animations** and **Glass effects** are independent. Pausing animations keeps the selected scene and still allows weather updates. Windows reduced motion takes priority over the app setting. Turning off glass removes refraction and uses a darker backing so text stays readable over a bright image.
+
 ## Connect from a phone on the same LAN
 
 Sign in and start file or audio reception on the intended adapter. On the discovery page, choose **Connect to this PC** in Nearby or **Connect over LAN** in the QR tab. Scan the code with SkyBridge on the phone. You can also copy the public connection information and paste it into the phone's direct connection form. Verify the device identity on both screens.

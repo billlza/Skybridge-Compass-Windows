@@ -443,6 +443,52 @@ function Test-ConnectionCodeInput($Window) {
     }
 }
 
+function Test-AppearanceEffects($Window, $SettingsPath) {
+    $nav = Get-NavigationItemByFeatureId -Window $Window -FeatureId 'FileTransfer'
+    $nav.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    [void](Assert-SelectedFeature -Window $Window -FeatureId 'FileTransfer')
+    $rail = 'Skybridge.FileTransfer.Tab.Transfer'
+    $theme = 'WorkspaceAction.TopBarActions.Theme'
+    foreach ($step in @(
+        @{id='Animations'; motion=$false; glass=$true;  material='refracted'},
+        @{id='GlassEffects'; motion=$false; glass=$false; material='material'},
+        @{id='Animations'; motion=$true;  glass=$false; material='material'},
+        @{id='GlassEffects'; motion=$true;  glass=$true;  material='refracted'}
+    )) {
+        Activate-TestWindow -Window $Window
+        $button = Assert-VisibleByAutomationId -Root $Window -AutomationId $theme
+        Invoke-OrClickElement -Element $button
+        # WinUI hosts the flyout outside the page. Only accept this process's menu.
+        $id = 'Skybridge.Appearance.' + $step.id
+        $condition = [System.Windows.Automation.AndCondition]::new(
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$Window.Current.ProcessId),
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id))
+        $deadline = [DateTime]::UtcNow.AddSeconds(8)
+        do {
+            $item = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+            if ($item -and !$item.Current.IsOffscreen) { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        Assert-True ($item -and !$item.Current.IsOffscreen -and $item.Current.IsEnabled -and $item.Current.Name.Trim().Length -gt 0) "Missing appearance switch $id."
+        Invoke-OrClickElement -Element $item
+        $deadline = [DateTime]::UtcNow.AddSeconds(8)
+        do {
+            $tab = Find-ByAutomationId -Root $Window -AutomationId $rail
+            $saved = Get-Content -Raw -LiteralPath $SettingsPath | ConvertFrom-Json
+            $ok = $tab -and !$tab.Current.IsOffscreen -and $tab.Current.ItemStatus -ceq $step.material -and
+                $saved.PSObject.Properties.Name -contains 'EnableAnimations' -and
+                $saved.PSObject.Properties.Name -contains 'EnableGlassEffects' -and
+                $saved.EnableAnimations -is [bool] -and $saved.EnableAnimations -eq $step.motion -and
+                $saved.EnableGlassEffects -is [bool] -and $saved.EnableGlassEffects -eq $step.glass -and
+                $saved.BackgroundTheme -ceq 'custom' -and $button.Current.ItemStatus -ceq 'custom'
+            if ($ok) { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        Assert-True $ok "The $id choice did not reach the rendered tab and persisted profile."
+        Write-Host "Appearance verified motion=$($step.motion) glass=$($step.glass) tab=$($tab.Current.ItemStatus)"
+    }
+}
+
 function Test-SidebarToggle($Window, $Folder) {
     $toggle = Wait-ForElementByAutomationId -Root $Window -AutomationId 'Skybridge.Navigation.ToggleSidebar' -TimeoutSeconds 5
     $pattern = $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
@@ -667,6 +713,7 @@ try {
     if (!$HistoryCounterexample) {
         Test-ConnectionCodeInput $window
         Test-AdvancedConnectionForm $window
+        Test-AppearanceEffects $window $settings
     }
 } finally {
     if ($null -ne $proc) {

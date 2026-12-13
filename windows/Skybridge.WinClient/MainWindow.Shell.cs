@@ -32,6 +32,7 @@ public sealed partial class MainWindow
         _notifications.NotificationAdded += OnNotificationAdded;
         ViewModel.PropertyChanged += OnShellStateChanged;
         ViewModel.Settings.PropertyChanged += OnShellSettingsChanged;
+        WeatherBackdrop.SetGlassEffects(ViewModel.Settings.EnableGlassEffects);
         _operatorSettings.PersistenceFailed += OnSettingsPersistenceFailed;
         _systemNotifications = new WindowsAppNotificationService(Title, () =>
         {
@@ -78,6 +79,8 @@ public sealed partial class MainWindow
             await _fileTransferWorkspace.SetHistoryEnabledAsync(ViewModel.Settings.KeepTransferHistory);
         if (_operatorSettings.RuntimeTruth.Trusted && (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModels.SettingsCoordinator.MaxConcurrentFileTransfers)))
             _fileTransferSlots.SetLimit(ViewModel.Settings.MaxConcurrentFileTransfers);
+        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModels.SettingsCoordinator.EnableGlassEffects))
+            WeatherBackdrop.SetGlassEffects(ViewModel.Settings.EnableGlassEffects);
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName is nameof(ViewModels.SettingsCoordinator.BackgroundTheme) or nameof(ViewModels.SettingsCoordinator.CustomBackgroundPath))
             await ApplyShellBackgroundAsync();
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModels.SettingsCoordinator.ShowSystemNotifications))
@@ -169,6 +172,15 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(custom, "Skybridge.Background.ChooseImage");
         custom.Click += OnChooseBackgroundImage;
         menu.Items.Add(custom);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var motion = new ToggleMenuFlyoutItem { Text = RemoteControlText("AppearanceAnimations"), IsChecked = ViewModel.Settings.EnableAnimations };
+        AutomationProperties.SetAutomationId(motion, "Skybridge.Appearance.Animations");
+        motion.Click += (_, _) => ViewModel.Settings.EnableAnimations = motion.IsChecked;
+        menu.Items.Add(motion);
+        var glass = new ToggleMenuFlyoutItem { Text = RemoteControlText("AppearanceGlassEffects"), IsChecked = ViewModel.Settings.EnableGlassEffects };
+        AutomationProperties.SetAutomationId(glass, "Skybridge.Appearance.GlassEffects");
+        glass.Click += (_, _) => ViewModel.Settings.EnableGlassEffects = glass.IsChecked;
+        menu.Items.Add(glass);
         menu.ShowAt(AppearanceButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
     }
 

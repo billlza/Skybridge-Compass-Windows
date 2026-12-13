@@ -1939,6 +1939,8 @@
   <data name="BackgroundTheme_deepSpace" xml:space="preserve"><value>深空探索</value></data>
   <data name="BackgroundTheme_aurora" xml:space="preserve"><value>极光幻境</value></data>
   <data name="BackgroundTheme_classic" xml:space="preserve"><value>经典模式</value></data>
+  <data name="AppearanceAnimations" xml:space="preserve"><value>动画</value></data>
+  <data name="AppearanceGlassEffects" xml:space="preserve"><value>玻璃效果</value></data>
   <data name="BackgroundChooseImage" xml:space="preserve"><value>选择自定义背景…</value></data>
   <data name="BackgroundLoadFailed" xml:space="preserve"><value>背景图片未能加载</value></data>
   <data name="AppearanceSettingsLabel.Text" xml:space="preserve"><value>界面外观</value></data>

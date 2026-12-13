@@ -766,10 +766,8 @@ public sealed partial class MainWindow : Window
         ApplyNonClientRegions();
     }
 
-    // Shell glass: the weather renderer frosts the sidebar and the top bar itself (with its swap
-    // chain attached, XAML acrylic is not available; see WeatherBackdropDX). It needs the two
-    // rects in its own dip space after every layout pass, whether or not the title bar could be
-    // customized, so this subscription is independent of ConfigureTitleBar.
+    // The renderer needs the sidebar bounds and each visible control in its
+    // own coordinate space, including when native caption customization fails.
     private void ConfigureShellGlass()
     {
         RootShell.Loaded += OnRootShellLoadedForGlass;

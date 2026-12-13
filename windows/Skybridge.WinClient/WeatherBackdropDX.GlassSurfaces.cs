@@ -33,6 +33,26 @@ public sealed partial class WeatherBackdropDX
     private GlassSurfaceConstants[] _glassSurfaces = new GlassSurfaceConstants[WeatherGlassGeometry.MaximumSurfaceCount];
     private GlassSurfaceConstants[] _nextGlassSurfaces = new GlassSurfaceConstants[WeatherGlassGeometry.MaximumSurfaceCount];
     private int _glassSurfaceCount;
+    private bool _glassEnabled = true;
+
+    internal void SetGlassEffects(bool enabled)
+    {
+        if (_glassEnabled == enabled) return;
+        _glassEnabled = enabled;
+        PlainSceneTint.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        if (enabled)
+        {
+            RefreshGlassSurfaces();
+        }
+        else
+        {
+            RestoreGlassSurfaceBackings();
+            _visibleGlassSurfaces.Clear();
+            _nextGlassScrollViewers.Clear();
+        }
+        // A paused scene still needs one frame with the new surface mask.
+        RequestFrame();
+    }
 
     internal void RegisterGlassSurface(Border border)
     {
@@ -52,6 +72,7 @@ public sealed partial class WeatherBackdropDX
     // visible outer panels; nested panels share their ancestor's glass material.
     internal void RefreshGlassSurfaces()
     {
+        if (!_glassEnabled) return;
         if (!_shaderReady || Panel.ActualWidth <= 0 || Panel.ActualHeight <= 0)
         {
             RestoreGlassSurfaceBackings();

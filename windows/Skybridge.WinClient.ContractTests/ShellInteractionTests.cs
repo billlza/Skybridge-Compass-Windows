@@ -16,6 +16,7 @@ internal static class ShellInteractionTests
         ("transfer history survives restart and respects clear and opt-out ordering", HistoryAsync),
         ("clearing a full transfer archive survives reopen and leaves received files intact", FullHistoryAsync),
         ("appearance menu and settings share persisted theme ownership", AppearanceAsync),
+        ("animation and glass switches survive a restart independently of the selected scene", EffectsAsync),
         ("legacy dark setting survives migration and invalid backgrounds are rejected", MigrationAsync)
     ];
 
@@ -287,6 +288,62 @@ internal static class ShellInteractionTests
             Check(restored.AppearanceMode == "light" && restored.BackgroundTheme == "aurora", "Appearance did not survive relaunch.");
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private static Task EffectsAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("skybridge-effects-");
+        try
+        {
+            var store = new SettingsStore(root.FullName);
+            File.WriteAllText(store.FilePath, """{"SchemaVersion":1,"BackgroundTheme":"aurora","EnableAnimations":false,"EnableGlassEffects":true}""");
+            using (var settings = new SettingsService(store))
+                Check(store.Save(settings.Snapshot).Succeeded, "Could not save appearance choices.");
+            using var read = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(store.FilePath));
+            Check(read.RootElement.TryGetProperty("EnableAnimations", out var motion) && motion.ValueKind == System.Text.Json.JsonValueKind.False &&
+                  read.RootElement.TryGetProperty("EnableGlassEffects", out var glass) && glass.ValueKind == System.Text.Json.JsonValueKind.True,
+                "Appearance settings discarded the animation and glass choices.");
+
+            string export = Path.Combine(root.FullName, "preferences.json");
+            using (var settings = new SettingsService(store))
+            {
+                Check(settings.BackgroundTheme == "aurora" && !settings.EnableAnimations && settings.EnableGlassEffects,
+                    "Loading a paused scene changed its material.");
+                var changed = new List<string?>();
+                settings.PropertyChanged += (_, change) => changed.Add(change.PropertyName);
+                settings.EnableAnimations = true;
+                settings.EnableGlassEffects = false;
+                settings.EnableGlassEffects = false;
+                Check(changed.SequenceEqual([nameof(settings.EnableAnimations), nameof(settings.EnableGlassEffects)]),
+                    "An appearance switch did not send exactly one notification.");
+                Check(settings.ExportTo(export), "Could not export the appearance preferences.");
+            }
+            using var restored = new SettingsService(store);
+            Check(restored.EnableAnimations && !restored.EnableGlassEffects && restored.BackgroundTheme == "aurora",
+                "Disabling glass changed motion or the wallpaper after restart.");
+            Check(restored.Reset() && restored.EnableAnimations && restored.EnableGlassEffects,
+                "Reset did not restore the default presentation.");
+            Check(restored.ImportFrom(export) && restored.EnableAnimations && !restored.EnableGlassEffects &&
+                restored.BackgroundTheme == "aurora", "Import changed the two user preferences.");
+            File.WriteAllText(export, """{"SchemaVersion":1,"EnableGlassEffects":"false"}""");
+            Check(!restored.ImportFrom(export) && !restored.EnableGlassEffects && restored.BackgroundTheme == "aurora",
+                "An invalid switch replaced the active settings.");
+            File.WriteAllText(export, """{"SchemaVersion":1,"AppearanceMode":"light","BackgroundTheme":"deepSpace"}""");
+            Check(restored.ImportFrom(export) && restored.EnableAnimations && restored.EnableGlassEffects &&
+                restored.AppearanceMode == "light" && restored.BackgroundTheme == "deepSpace",
+                "A legacy profile lost its appearance choices.");
+            foreach (bool app in new[] { true, false })
+                foreach (bool system in new[] { true, false })
+                {
+                    bool allowed = WeatherPresentationPolicy.MotionAllowed(app, system);
+                    Check(allowed == (app && system), "The user's or system's motion preference was ignored.");
+                    Check(WeatherPresentationPolicy.ShouldAnimateScene(false, 2, true, allowed) == allowed &&
+                        !WeatherPresentationPolicy.ShouldAnimateScene(true, 0, false, allowed),
+                        "A paused or hidden scene kept its rendering loop.");
+                }
+        }
+        finally { root.Delete(recursive: true); }
+        return Task.CompletedTask;
     }
 
     private static Task MigrationAsync()

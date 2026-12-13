@@ -176,6 +176,13 @@ public sealed partial class WeatherBackdropDX : UserControl
     {
         bool becomingVisible = surfaceActive && !_surfaceActive;
         _surfaceActive = surfaceActive;
+        if (_systemAnimationsEnabled && !systemAnimationsEnabled)
+        {
+            _pointerInside = false;
+            _pointerStrength = 0;
+            _pointerVelocityUV = Vector2.Zero;
+            _frameRequested = true;
+        }
         _systemAnimationsEnabled = systemAnimationsEnabled;
         _targetFramesPerSecond = Math.Clamp(framesPerSecond, 1, 60);
         if (becomingVisible) _frameRequested = true;
@@ -738,12 +745,14 @@ public sealed partial class WeatherBackdropDX : UserControl
             PointerVelY = _pointerVelocityUV.Y,
             GlassBlur = WeatherGlassGeometry.GlassBlurFraction(Panel.ActualWidth),
         };
-        (data.Glass0X, data.Glass0Y, data.Glass0W, data.Glass0H) = WeatherGlassGeometry.RectToUv(
-            _glassSidebarDip.X, _glassSidebarDip.Y, _glassSidebarDip.Width, _glassSidebarDip.Height, Panel.ActualWidth, Panel.ActualHeight);
-        (data.Glass1X, data.Glass1Y, data.Glass1W, data.Glass1H) = WeatherGlassGeometry.RectToUv(
-            _glassTopBarDip.X, _glassTopBarDip.Y, _glassTopBarDip.Width, _glassTopBarDip.Height, Panel.ActualWidth, Panel.ActualHeight);
-
-        data.GlassSurfaceCount = _glassSurfaceCount;
+        if (_glassEnabled)
+        {
+            (data.Glass0X, data.Glass0Y, data.Glass0W, data.Glass0H) = WeatherGlassGeometry.RectToUv(
+                _glassSidebarDip.X, _glassSidebarDip.Y, _glassSidebarDip.Width, _glassSidebarDip.Height, Panel.ActualWidth, Panel.ActualHeight);
+            (data.Glass1X, data.Glass1Y, data.Glass1W, data.Glass1H) = WeatherGlassGeometry.RectToUv(
+                _glassTopBarDip.X, _glassTopBarDip.Y, _glassTopBarDip.Width, _glassTopBarDip.Height, Panel.ActualWidth, Panel.ActualHeight);
+            data.GlassSurfaceCount = _glassSurfaceCount;
+        }
 
         WeatherConstants glassPass = data;
         glassPass.RenderPass = 0;
@@ -862,7 +871,7 @@ public sealed partial class WeatherBackdropDX : UserControl
 
     private void OnHostPointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
-        if (!IsAnimationEnabled) return;
+        if (!IsAnimationEnabled || !ShouldAnimate) return;
         // Position relative to THIS panel (so 0..1 maps to the backdrop, which spans the window).
         Windows.Foundation.Point pt = e.GetCurrentPoint(Panel).Position;
         double w = Panel.ActualWidth;
@@ -1027,7 +1036,8 @@ public sealed partial class WeatherBackdropDX : UserControl
             _commandList.SetPipelineState(_pipelineState);
             _commandList.SetGraphicsRootDescriptorTable(1, _srvHeap.GetGPUDescriptorHandleForHeapStart());
 
-            RenderGlassSource();   // pass 0, before the back buffer is touched
+            // Zero regions and zero surfaces never sample the frost texture.
+            if (_glassEnabled) RenderGlassSource();
         }
 
         // Present -> RenderTarget.

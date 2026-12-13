@@ -92,14 +92,15 @@ public sealed partial class MainWindow
             ViewModel.MonitorPreferencesChanged(args.PropertyName == nameof(ViewModel.Settings.EnableAutoRefresh));
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModel.Settings.CloseToTray))
             UpdateTrayPreference();
-        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModel.Settings.PerformanceMode) ||
-            args.PropertyName == nameof(ViewModel.Settings.ShowRealtimeFPS))
+        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewModel.Settings.EnableAnimations))
+            RefreshMotionPreference();
+        else if (args.PropertyName is nameof(ViewModel.Settings.PerformanceMode) or nameof(ViewModel.Settings.ShowRealtimeFPS))
             UpdateWeatherAnimationEnvironment();
     }
 
     private void OnLifetimeLoaded(object sender, RoutedEventArgs args) => UpdateWeatherAnimationEnvironment();
     private void OnLifetimeWindowChanged(AppWindow sender, AppWindowChangedEventArgs args) => UpdateWeatherAnimationEnvironment();
-    private void OnSystemAnimationChanged(UISettings sender, object args) => QueueLifetimeAction(UpdateWeatherAnimationEnvironment);
+    private void OnSystemAnimationChanged(UISettings sender, object args) => QueueLifetimeAction(RefreshMotionPreference);
     private void OnEnergySaverChanged(object? sender, object args) => QueueLifetimeAction(UpdateWeatherAnimationEnvironment);
 
     private void UpdateWeatherAnimationEnvironment()
@@ -109,7 +110,7 @@ public sealed partial class MainWindow
         int framesPerSecond = PowerManager.EnergySaverStatus == EnergySaverStatus.On || ViewModel.Settings.PerformanceMode == "powerSaving"
             ? 24 : ViewModel.Settings.PerformanceMode == "extreme" ? 60 : 30;
         ViewModel.SetMonitorVisible(visible && !_hostShutdownInProgress);
-        WeatherBackdrop.SetAnimationEnvironment(visible, _uiSettings.AnimationsEnabled, framesPerSecond);
+        WeatherBackdrop.SetAnimationEnvironment(visible, MotionAllowed, framesPerSecond);
         if (visible && !_hostShutdownInProgress && ViewModel.Settings.ShowRealtimeFPS)
         {
             if (_fpsTimer is null)

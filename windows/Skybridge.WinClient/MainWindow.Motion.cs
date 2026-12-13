@@ -19,6 +19,19 @@ public sealed partial class MainWindow
     private Storyboard? _fileTabTransition;
     private DiscoveryMode _paintedDiscoveryMode;
 
+    private bool MotionAllowed => Services.WeatherPresentationPolicy.MotionAllowed(
+        ViewModel.Settings.EnableAnimations, _uiSettings.AnimationsEnabled);
+
+    private void RefreshMotionPreference()
+    {
+        UpdateWeatherAnimationEnvironment();
+        if (MotionAllowed) return;
+        UpdateDiscoverySelection(ViewModel.SelectedDiscoveryMode, animate: false);
+        UpdateFileTabColors(animate: false);
+        SetDashboardCardHover(AccountDevicesDashboard, false);
+        SetDashboardCardHover(DashboardWeatherCard, false);
+    }
+
     private void ConfigureDesktopMotion()
     {
         _sidebarChangedToken = SidebarNavigation.RegisterPropertyChangedCallback(
@@ -28,7 +41,7 @@ public sealed partial class MainWindow
         _discoveryModeToken = DiscoveryModeRail.RegisterPropertyChangedCallback(FrameworkElement.TagProperty, (_, _) =>
         {
             if (DiscoveryModeRail.Tag is DiscoveryMode mode)
-                UpdateDiscoverySelection(mode, _uiSettings.AnimationsEnabled && DiscoveryModeRail.IsLoaded && ViewModel.IsDeviceDiscoverySelected);
+                UpdateDiscoverySelection(mode, MotionAllowed && DiscoveryModeRail.IsLoaded && ViewModel.IsDeviceDiscoverySelected);
         });
         UpdateDiscoverySelection(ViewModel.SelectedDiscoveryMode, animate: false);
         ViewModel.PropertyChanged += OnMotionStateChanged;
@@ -60,7 +73,7 @@ public sealed partial class MainWindow
     private void OnMotionStateChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ViewModel.SelectedFileTransferTab))
-            UpdateFileTabColors(_uiSettings.AnimationsEnabled && FileTransferTab.IsLoaded && ViewModel.IsFileTransferSelected);
+            UpdateFileTabColors(MotionAllowed && FileTransferTab.IsLoaded && ViewModel.IsFileTransferSelected);
     }
 
     private void UpdateDiscoverySelection(DiscoveryMode selected, bool animate)
@@ -145,7 +158,7 @@ public sealed partial class MainWindow
     private void SetDashboardCardHover(FrameworkElement card, bool hovered)
     {
         var visual = ElementCompositionPreview.GetElementVisual(card);
-        if (!_uiSettings.AnimationsEnabled)
+        if (!MotionAllowed)
         {
             visual.StopAnimation("Scale");
             visual.Scale = Vector3.One;

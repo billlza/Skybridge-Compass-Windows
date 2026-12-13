@@ -358,9 +358,11 @@ $macBaselineSignals = @(
             "settingsManager.showRealtimeFPS",
             "WeatherFrameRateIndicator(monitor: frameRateMonitor)",
             "NotificationBellView()",
-            "themeToggleButton"
+            "themeToggleButton",
+            "themeConfiguration.toggleAnimations()",
+            "themeConfiguration.toggleGlassEffects()"
         )
-        Anchors = @("TopBarStatusClient", "TopBarStatusSlot", "TopBarActions", "DeviceDiscoveryScan", "ManualConnectionClient", "DeviceDiscoveryManualConnectFinal")
+        Anchors = @("TopBarStatusClient", "TopBarStatusSlot", "TopBarActions", "DeviceDiscoveryScan", "ManualConnectionClient", "DeviceDiscoveryManualConnectFinal", "Skybridge.Appearance.Animations", "Skybridge.Appearance.GlassEffects")
     }
 )
 

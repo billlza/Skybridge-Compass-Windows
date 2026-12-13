@@ -1983,6 +1983,8 @@
   <data name="BackgroundTheme_deepSpace" xml:space="preserve"><value>Deep space</value></data>
   <data name="BackgroundTheme_aurora" xml:space="preserve"><value>Aurora</value></data>
   <data name="BackgroundTheme_classic" xml:space="preserve"><value>Classic</value></data>
+  <data name="AppearanceAnimations" xml:space="preserve"><value>Animations</value></data>
+  <data name="AppearanceGlassEffects" xml:space="preserve"><value>Glass effects</value></data>
   <data name="BackgroundChooseImage" xml:space="preserve"><value>Choose background image…</value></data>
   <data name="BackgroundLoadFailed" xml:space="preserve"><value>Background image could not be loaded</value></data>
   <data name="AppearanceSettingsLabel.Text" xml:space="preserve"><value>Appearance</value></data>

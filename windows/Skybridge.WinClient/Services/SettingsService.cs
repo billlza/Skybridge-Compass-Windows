@@ -32,6 +32,8 @@ public sealed class SkyBridgeSettings
     public bool CloseToTray { get; set; } = false;
     public string? AppearanceMode { get; set; }
     public string BackgroundTheme { get; set; } = "weather";
+    public bool EnableAnimations { get; set; } = true;
+    public bool EnableGlassEffects { get; set; } = true;
     public string? CustomBackgroundPath { get; set; }
     public bool UseDarkMode { get; set; } = true; // Legacy default; AppearanceMode preserves existing installs and allows system/light/dark.
     public int ScanInterval { get; set; } = 30;
@@ -426,6 +428,8 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
             if (darkChanged) RaiseChanged(nameof(UseDarkMode));
         }
     }
+    public bool EnableAnimations { get => _model.EnableAnimations; set => Set(_model.EnableAnimations, value, v => _model.EnableAnimations = v); }
+    public bool EnableGlassEffects { get => _model.EnableGlassEffects; set => Set(_model.EnableGlassEffects, value, v => _model.EnableGlassEffects = v); }
     public string BackgroundTheme
     {
         get => _model.BackgroundTheme;

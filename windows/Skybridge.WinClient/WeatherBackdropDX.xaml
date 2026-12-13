@@ -19,5 +19,11 @@
 
     <!-- SwapChainPanel is a built-in WinUI control; no extra xmlns required. The DX12 swap
          chain is bound to it via ISwapChainPanelNative.SetSwapChain in code-behind. -->
-    <SwapChainPanel x:Name="Panel" />
+    <Grid>
+        <SwapChainPanel x:Name="Panel" />
+        <!-- Keep the selected wallpaper visible behind light text even if
+             it is a white photo and all glass distortion is turned off. -->
+        <Border x:Name="PlainSceneTint" Visibility="Collapsed"
+                Background="{ThemeResource SkyBridgePlainSceneBrush}" />
+    </Grid>
 </UserControl>
