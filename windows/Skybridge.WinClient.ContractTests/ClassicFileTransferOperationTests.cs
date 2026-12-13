@@ -27,6 +27,7 @@ internal static class ClassicFileTransferOperationTests
         ("classic receiver rejects a changed whole file and removes its partial output", BadDigest),
         ("classic receiver cancellation retires its partial output without overwriting files", Cancellation),
         ("collision copies keep their Unicode file names within the forwarding budget", CollisionForwarding),
+        ("simultaneous publications with the same name keep both verified files and the original", ConcurrentPublication),
         ("classic Windows file names reject device paths and alternate streams", FileNames),
         ("classic receiver returns an authenticated rejection before creating an unsafe file", RejectedDestination),
         ("selected folder archive preserves nested entries and cancels before file creation", FolderArchive)
@@ -534,6 +535,42 @@ internal static class ClassicFileTransferOperationTests
         try { await receiving; throw new Exception("Cancelled transfer succeeded."); }
         catch (OperationCanceledException) { }
         Require(Directory.GetFileSystemEntries(fixture.Destination).Length == 0, "Cancelled receive leaked a partial file.");
+    }
+
+    private static async Task ConcurrentPublication()
+    {
+        var root = Directory.CreateTempSubdirectory("two-inbound-files-");
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var barrier = new Barrier(2);
+            for (var round = 0; round < 16; round++)
+            {
+                var folder = root.CreateSubdirectory(round.ToString(System.Globalization.CultureInfo.InvariantCulture)).FullName;
+                const string name = "同名 📎.bin";
+                var original = Path.Combine(folder, name);
+                File.WriteAllText(original, "original");
+                Task<string> Publish(int side)
+                {
+                    var path = Path.Combine(folder, $".{side}.part");
+                    File.WriteAllBytes(path, [(byte)side]);
+                    return Task.Factory.StartNew(() =>
+                    {
+                        barrier.SignalAndWait(deadline.Token);
+                        return ClassicFileTransferReceiver.CommitWithoutOverwrite(path, folder, name);
+                    }, deadline.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                }
+
+                var paths = await Task.WhenAll(Publish(1), Publish(2));
+                Require(paths[0] != paths[1] && Directory.GetFiles(folder).Length == 3,
+                    "Two successful publications returned the same destination or retained staging.");
+                Require(File.ReadAllText(original) == "original" &&
+                    File.ReadAllBytes(paths[0]).SequenceEqual(new byte[] { 1 }) &&
+                    File.ReadAllBytes(paths[1]).SequenceEqual(new byte[] { 2 }),
+                    "A successful publication lost its own file.");
+            }
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     internal static async Task CollisionForwarding()

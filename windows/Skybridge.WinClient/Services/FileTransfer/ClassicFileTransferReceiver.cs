@@ -1,5 +1,7 @@
-using System.Text;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Skybridge.WinClient.Services.FileTransfer;
 
@@ -255,6 +257,11 @@ internal static class ClassicFileTransferReceiver
         {
             var name = index == 0 ? fileName : CollisionName(fileName, index);
             var destination = Path.Combine(root, name);
+            if (moveHeld is null && !OperatingSystem.IsWindows())
+            {
+                if (PublishExclusive(partial, destination)) return destination;
+                continue;
+            }
             try
             {
                 if (moveHeld is null) File.Move(partial, destination, overwrite: false);
@@ -265,4 +272,36 @@ internal static class ClassicFileTransferReceiver
         }
         throw new IOException("The receive folder contains too many files with the same name.");
     }
+
+    // The portable file worker also runs on Unix. File.Move(..., false) there
+    // can check for absence before renaming over a concurrent delivery.
+    // Both endpoints are in the same folder. Only a name collision may retry.
+    private static bool PublishExclusive(string partial, string destination)
+    {
+        const int atFdcwd = -100;
+        const uint renameNoReplace = 1;
+        const uint renameExclusive = 4;
+        const int alreadyExists = 17; // EEXIST on Linux and Darwin
+        int result;
+        if (OperatingSystem.IsLinux())
+            result = RenameAt2(atFdcwd, partial, atFdcwd, destination, renameNoReplace);
+        else if (OperatingSystem.IsMacOS())
+            result = RenameExclusive(partial, destination, renameExclusive);
+        else
+            throw new PlatformNotSupportedException("Atomic file publication is unavailable on this system.");
+        if (result == 0) return true;
+        int error = Marshal.GetLastPInvokeError();
+        if (error == alreadyExists) return false;
+        throw new IOException("Could not publish the verified file without replacement.", new Win32Exception(error));
+    }
+
+    [DllImport("libc.so.6", EntryPoint = "renameat2", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern int RenameAt2(int oldFolder, [MarshalAs(UnmanagedType.LPUTF8Str)] string source,
+        int newFolder, [MarshalAs(UnmanagedType.LPUTF8Str)] string destination, uint flags);
+
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "renamex_np", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern int RenameExclusive([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination, uint flags);
 }
