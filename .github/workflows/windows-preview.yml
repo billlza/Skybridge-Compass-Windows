@@ -1,7 +1,7 @@
 name: Windows media preview
 
-# Exercise just the native preview when changing a media window on a work branch.
-# The full Windows release job runs the same check on its own runner.
+# On the temporary runner, exercise the disconnected output case separately.
+# Device playback remains the default for DesktopPreviewSmoke/Run.ps1.
 on:
   push:
     branches-ignore: [main, Bill/windows-portability]
@@ -36,41 +36,7 @@ jobs:
             $audio.WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
           }
           Get-Service AudioEndpointBuilder,Audiosrv | Select-Object Name,Status,StartType
-      - name: Verify the candidate audio driver against Windows kernel policy without installing it
-        if: github.ref == 'refs/heads/feature/desktop-feature-parity' && github.event_name == 'push'
+      - name: Check the no-output message and release files in native WinUI
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          Set-StrictMode -Version Latest
-          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') {
-              throw 'Driver validation is limited to the temporary Windows x64 runner.'
-          }
-          $dir = Join-Path $env:RUNNER_TEMP 'audio-catalog-check'
-          New-Item -ItemType Directory -Path $dir | Out-Null
-          $archive = Join-Path $dir 'Driver.zip'
-          Invoke-WebRequest -Uri 'https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip' -OutFile $archive -TimeoutSec 60
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne 'dd10560994de65a7e587fb8b93c0d7e9838292d9c3566a0976c2786d727292bd') {
-              throw 'Unexpected audio driver package.'
-          }
-          Expand-Archive -LiteralPath $archive -DestinationPath $dir
-          Set-Location -LiteralPath (Join-Path $dir 'Virtual Audio Driver')
-          $catalog = 'virtualaudiodriver.cat'
-          $driver = 'VirtualAudioDriver.sys'
-          $setup = 'VirtualAudioDriver.inf'
-          $tool = Get-ChildItem -Path ("{0}\Windows Kits\10\bin\10.*\x64\signtool.exe" -f [Environment]::GetFolderPath('ProgramFilesX86')) |
-              Sort-Object { [Version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
-          if (!$tool) { throw 'No SDK signing verifier found.' }
-          foreach ($path in $catalog,$driver) {
-              $signature = Get-AuthenticodeSignature -LiteralPath $path
-              Write-Host "Authenticode $path $($signature.Status) $($signature.SignerCertificate.Subject)"
-              if ($signature.Status -ne 'Valid') { throw "Invalid signature for $path" }
-          }
-          foreach ($member in $driver,$setup) {
-              & $tool.FullName verify /v /kp /c $catalog $member
-              if ($LASTEXITCODE -ne 0) { throw "Windows kernel policy rejected $member. No driver installed." }
-          }
-          Write-Host 'Verified package and kernel-mode catalog. No driver installed.'
-      - name: Exercise native preview controls and release files
-        shell: pwsh
-        run: |
-          ./Scripts/DesktopPreviewSmoke/Run.ps1 -Project 'Scripts/DesktopPreviewSmoke/DesktopPreviewSmoke.csproj' -Report 'artifacts/preview.log'
+          ./Scripts/DesktopPreviewSmoke/Run.ps1 -Project 'Scripts/DesktopPreviewSmoke/DesktopPreviewSmoke.csproj' -Report 'artifacts/preview-no-output.log' -Audio no-output

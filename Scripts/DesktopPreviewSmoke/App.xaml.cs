@@ -60,7 +60,17 @@ public sealed partial class App : Application
                 }
             }
 
-            await CheckMedia("audio", "opened silent PCM with playback paused and released it", async () =>
+            // These are separate contracts. No device error may satisfy playback.
+            bool expectNoOutput = Environment.GetEnvironmentVariable("SKYBRIDGE_PREVIEW_AUDIO") switch
+            {
+                "playback" => false,
+                "no-output" => true,
+                _ => throw new InvalidDataException("Choose a native audio preview scenario.")
+            };
+            string audioResult = expectNoOutput
+                ? "opened PCM, diagnosed zero audio outputs and released the file without playback"
+                : "opened paused PCM, advanced the audio clock and released it during playback";
+            await CheckMedia("audio", audioResult, async () =>
             {
                 var wave = Path.Combine(root.FullName, "silence.wav");
                 WriteSilence(wave);
@@ -74,11 +84,18 @@ public sealed partial class App : Application
                         source.Duration != TimeSpan.FromSeconds(1))
                         throw new InvalidDataException("The native PCM source did not expose one second of audio.");
                 }
-                try { await CheckWindow(host, wave, DraftMediaKind.Audio); }
+                if (expectNoOutput && devices.Any(device => device.IsEnabled))
+                    throw new InvalidDataException("The no-output case requires zero enabled renderers.");
+                try { await CheckWindow(host, wave, DraftMediaKind.Audio, expectNoOutput: expectNoOutput); }
                 catch (InvalidDataException error)
                 {
                     throw new InvalidDataException($"Native WAV ready, enabled audio outputs={devices.Count(d => d.IsEnabled)}. {error.Message}", error);
                 }
+                using var verification = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                var after = await DeviceInformation.FindAllAsync(DeviceClass.AudioRender).AsTask(verification.Token);
+                if (devices.Any(device => device.IsEnabled) == expectNoOutput ||
+                    after.Any(device => device.IsEnabled) == expectNoOutput)
+                    throw new InvalidDataException("The audio device state did not match the requested scenario.");
             });
             await CheckMedia("video", "advanced the silent video clock and released it during playback", async () =>
             {
@@ -122,7 +139,8 @@ public sealed partial class App : Application
         writer.Write("data"u8); writer.Write(frames * 2); writer.Write(new byte[frames * 2]);
     }
 
-    private static async Task CheckWindow(Window host, string path, DraftMediaKind expected, bool closeEarly = false)
+    private static async Task CheckWindow(Window host, string path, DraftMediaKind expected,
+        bool closeEarly = false, bool expectNoOutput = false)
     {
         var item = new DraftFile(path, false);
         if (!item.CanPreview) throw new InvalidDataException("No preview command for the selected media.");
@@ -139,7 +157,13 @@ public sealed partial class App : Application
             if (!closeEarly)
             {
                 var child = content.Children.Single();
-                if (expected == DraftMediaKind.Unsupported)
+                if (expectNoOutput)
+                {
+                    if (expected != DraftMediaKind.Audio || child is not TextBlock { Text: NoOutput } ||
+                        preview.FailureCode != "MediaFailed SourceNotSupported 0xc00d36fa")
+                        throw new InvalidDataException($"Unexpected no-output result {child.GetType().Name} {preview.FailureCode}.");
+                }
+                else if (expected == DraftMediaKind.Unsupported)
                 {
                     if (child is not TextBlock { Text: Unavailable }) throw new InvalidDataException("File error was hidden.");
                 }
@@ -157,15 +181,14 @@ public sealed partial class App : Application
                     var state = player.PlaybackSession.PlaybackState;
                     if (!element.AreTransportControlsEnabled || player.AutoPlay || state == MediaPlaybackState.Playing)
                         throw new InvalidDataException($"Controls={element.AreTransportControlsEnabled} auto={player.AutoPlay} state={state}.");
-                    if (expected == DraftMediaKind.Video)
+                    player.Play();
+                    var clock = Stopwatch.StartNew();
+                    while (player.PlaybackSession.Position < TimeSpan.FromMilliseconds(100))
                     {
-                        player.Play();
-                        var clock = Stopwatch.StartNew();
-                        while (player.PlaybackSession.Position < TimeSpan.FromMilliseconds(100))
-                        {
-                            if (clock.Elapsed > TimeSpan.FromSeconds(8)) throw new TimeoutException("Video playback did not start.");
-                            await Task.Delay(25);
-                        }
+                        if (preview.FailureCode is { } failure)
+                            throw new InvalidDataException($"{expected} failed after opening: {failure}");
+                        if (clock.Elapsed > TimeSpan.FromSeconds(8)) throw new TimeoutException($"{expected} playback did not start.");
+                        await Task.Delay(25);
                     }
                 }
             }
