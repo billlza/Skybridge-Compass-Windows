@@ -15,6 +15,7 @@ internal static partial class WindowsWebRtcFileSessionTests
     private static IReadOnlyList<(string Name, Func<Task> Run)> PortableCases =>
     [
         .. DesktopCases,
+        ("WebRTC sends no allocation to an untrusted TLS relay after a trusted local control", WebRtcIceTrustTests.RejectUntrustedRelay),
         ("bundled Apple-style video and data answer keeps valid RTX and removes RTX for an unnegotiated format", WebRtcMediaAnswerTests.InactiveBundledVideo),
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
         ("WebRTC preserves the bound ICE reader and directs disconnect only to the original room and peer", CurrentPathDescriptionReplayTests.DirectedDepartureAsync),

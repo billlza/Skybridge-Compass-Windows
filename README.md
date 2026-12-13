@@ -27,6 +27,12 @@ The app does not change the Windows mix format or master volume. Completion mean
 
 ## Desktop connections
 
+The WebRTC helper accepts the TURN addresses and temporary account supplied with
+the session. A TLS relay must present a certificate valid for its own name and
+trusted by the system. If a relay fails that check, fix its certificate or use
+another endpoint explicitly provided by the service. Keep the packaged WebRTC
+folder together when installing updates.
+
 For a paired **LAN desktop**, enable clipboard sync in Remote Desktop settings and sign in. In the viewer, select clipboard sharing before connecting. The host must separately approve sharing when giving control. Viewing alone cannot transfer clipboard content. Each grant starts with the next copy. A handoff ends the previous grant. Turning the setting off ends a connection that requested sharing.
 
 When the viewer and host both acknowledge desktop termination, the viewer identifies an intentional stop, withdrawal of permission or capture failure. The notice belongs to the last accepted stream on this secure connection. An older host can still share its screen without providing an end reason. A missing or unrelated notice cannot explain why a connection dropped.

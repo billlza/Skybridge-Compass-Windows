@@ -168,7 +168,18 @@ foreach ($id in $mediaPins.Keys) {
     $sourceUris[$key + "NuGet"] = "https://api.nuget.org/v3-flatcontainer/$($id.ToLowerInvariant())/index.json"
 }
 $webRtcHelperProject = [xml](Get-Content -Raw -LiteralPath $webRtcHelperProjectPath)
-$sipsorceryVersion = Get-PackageReferenceVersion -Project $webRtcHelperProject -PackageId "SIPSorcery"
+$transportRoot = Join-Path $RepoRoot 'windows/SIPSorcery'
+$transport = [xml](Get-Content -Raw -LiteralPath (Join-Path $transportRoot 'SIPSorcery.csproj'))
+$sipsorceryVersion = [string]$transport.Project.PropertyGroup.Version
+foreach ($consumer in @($webRtcHelperProject, $contractTestsProject)) {
+    $references = @($consumer.SelectNodes('//ProjectReference[@Include="../SIPSorcery/SIPSorcery.csproj"]'))
+    Assert-True -Condition ($references.Count -eq 1) -Message 'Both WebRTC consumers must build the authenticated ICE transport'
+    Assert-True -Condition ($null -eq $consumer.SelectSingleNode('//PackageReference[@Include="SIPSorcery"]')) -Message 'The stock transport must not mask the authenticated build'
+}
+Assert-True -Condition ((Get-PackageReferenceVersion -Project $transport -PackageId 'SIPSorceryMedia.Abstractions') -eq $sipsorceryVersion) -Message 'Media abstractions and transport source versions differ'
+$archiveHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $transportRoot 'source.zip')).Hash
+Assert-True -Condition ($archiveHash -ceq [string]$transport.Project.PropertyGroup.SourceArchiveHash) -Message 'Unexpected WebRTC source archive'
+Assert-True -Condition (Test-Path -LiteralPath (Join-Path $RepoRoot 'windows/Skybridge.WinClient/ThirdPartyNotices/SIPSorcery.txt')) -Message 'WebRTC license missing'
 $cargoManifest = Get-Content -Raw -LiteralPath $cargoManifestPath
 $globalJson = Get-Content -Raw -LiteralPath $globalJsonPath | ConvertFrom-Json
 $rustToolchain = Get-Content -Raw -LiteralPath $rustToolchainPath
@@ -431,6 +442,7 @@ if (-not [string]::IsNullOrWhiteSpace($EvidencePath)) {
             checkout = "v7.0.1"
             setupDotnet = "v6.1.0"
             sipsorcery = "10.0.22"
+            sipsorcerySourceSha256 = $archiveHash
             msquic = "v2.6.5"
             libdatachannel = "v0.25.0"
         }

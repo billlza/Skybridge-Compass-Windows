@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>SIPSorcery</AssemblyName>
+    <RootNamespace>SIPSorcery</RootNamespace>
+    <Version>10.0.22</Version>
+    <InformationalVersion>10.0.22+skybridge.tls.1</InformationalVersion>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <SourceArchiveHash>ACC88D35904AF0E9BD0DC021588AA6198A1A9725BEBB851E1B527FC9CC0689F3</SourceArchiveHash>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Polyfill" Version="11.4.5" PrivateAssets="all" />
+    <PackageReference Include="SIPSorceryMedia.Abstractions" Version="10.0.22" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageReference Include="CommunityToolkit.HighPerformance" Version="8.4.2" />
+    <PackageReference Include="Concentus" Version="2.2.3" />
+    <PackageReference Include="DnsClient" Version="1.8.0" />
+    <PackageReference Include="SIPSorcery.WebSocketSharp" Version="0.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
+  </ItemGroup>
+  <Target Name="LoadReviewedRtcSource" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_RtcSource>$(IntermediateOutputPath)rtc-source</_RtcSource>
+    </PropertyGroup>
+    <GetFileHash Files="$(MSBuildProjectDirectory)/source.zip" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_RtcHash" />
+    </GetFileHash>
+    <Error Condition="'$(_RtcHash)' != '$(SourceArchiveHash)'" Text="Unexpected WebRTC source archive. Verify the pinned source and certificate policy." />
+    <Unzip SourceFiles="$(MSBuildProjectDirectory)/source.zip" DestinationFolder="$(_RtcSource)" SkipUnchangedFiles="false" />
+    <ItemGroup>
+      <_RtcInputs Include="$(_RtcSource)/**/*.cs" />
+      <Compile Include="@(_RtcInputs)" />
+    </ItemGroup>
+    <Error Condition="'@(_RtcInputs->Count())' != '284'" Text="Unexpected WebRTC compile inputs." />
+  </Target>
+</Project>
