@@ -31,9 +31,12 @@ internal sealed class WorkspaceBusyCoordinator
     public event Action? CommandAvailabilityChanged;
 
     public Task RunAsync(WorkspaceErrorScope errorScope, Func<Task> action) =>
-        errorScope == WorkspaceErrorScope.SystemMonitor
-            ? RunMonitorAsync(action)
-            : RunExclusiveAsync(errorScope, action, scheduledDiscovery: false);
+        errorScope switch
+        {
+            WorkspaceErrorScope.SystemMonitor => RunMonitorAsync(action),
+            WorkspaceErrorScope.TopBar => RunInteractiveActionAsync(errorScope, action),
+            _ => RunExclusiveAsync(errorScope, action, scheduledDiscovery: false)
+        };
 
     public Task RunScheduledDiscoveryAsync(Func<Task> action) =>
         RunExclusiveAsync(WorkspaceErrorScope.DeviceDiscovery, action, scheduledDiscovery: true);

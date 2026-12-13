@@ -19,6 +19,9 @@ internal static class DeviceMessageTests
         ("device text rechecks permission and account at writer admission", WriterAdmission),
         ("device text expiry, revocation, queue bounds and storage failure stay visible", Expiry),
         ("device follow requires an explicit protected grant per account and signer", FollowPermissions),
+        ("device follow starts manual after replacing a pairing with the same signer", Reenrollment),
+        ("device trust repair retains the signer and forget retires only its sessions and permissions", Maintenance),
+        ("device trust migrates approved legacy scopes and rejects malformed enrollment records", LegacyPairing),
         ("device follow skips stale or ambiguous routes, bounds retry and retires old authorities", FollowSelection),
         ("direct clipboard accepts canonical inline bytes and rejects files, malformed and oversized payloads", ClipboardWire),
         ("device text simultaneous writers claim once and keep live intents during history compaction", Concurrent)
@@ -42,6 +45,24 @@ internal static class DeviceMessageTests
         private readonly ISessionProtector _protector = OperatingSystem.IsWindows()
             ? new DpapiSessionProtector() : new ClassicFileTransferOperationTests.IsolatedProtector();
         internal readonly Clock Clock = new();
+        private string IdentityPath(string name) => Path.Combine(_dir.FullName, name, "remote-control-identity.bin");
+        internal byte[] ProtectedIdentity(string name) => File.ReadAllBytes(IdentityPath(name));
+        internal void EditEnrollment(string name, Action<System.Text.Json.Nodes.JsonObject> change)
+        {
+            var before = _protector.Unprotect(ProtectedIdentity(name));
+            try
+            {
+                var document = System.Text.Json.Nodes.JsonNode.Parse(before)!.AsObject();
+                change(document);
+                var after = JsonSerializer.SerializeToUtf8Bytes(document);
+                try { File.WriteAllBytes(IdentityPath(name), _protector.Protect(after)); }
+                finally { CryptographicOperations.ZeroMemory(after); }
+            }
+            finally { CryptographicOperations.ZeroMemory(before); }
+        }
+        internal Task<RemoteControlIdentityStore> Identity(string name, ISessionFileCommitter? committer = null) =>
+            RemoteControlIdentityStore.LoadOrCreateAsync(Path.Combine(_dir.FullName, name), name,
+                _protector, committer ?? AtomicSessionFileCommitter.Instance, readMode: () => DesktopPqcMode.MlKem);
         internal DeviceMessageStore Open(string account = "sample-user", Action? check = null) =>
             new(_dir.FullName, account, _protector, check ?? (() => { }), Clock);
         internal DeviceMailbox Mailbox(AccountAudioAuthorization owner, MessagePeer peer, MessagePermission gate) =>
@@ -281,6 +302,149 @@ internal static class DeviceMessageTests
         Check(!box.Suspended);
         Check(box.Read() is { Allowed: true, Follow: FollowMode.Manual });
         return Task.CompletedTask;
+    }
+
+    private static async Task Reenrollment()
+    {
+        using var folder = new Folder();
+        var owner = Owner("reenrollment");
+        using var remote = await folder.Identity("remote");
+        using var first = await folder.Identity("original");
+        using var next = await folder.Identity("replacement");
+        Check(await first.ImportTrustedPeerAsync(remote.PublicMaterial));
+        Check(await next.ImportTrustedPeerAsync(remote.PublicMaterial));
+        var prior = folder.Mailbox(owner, new MessagePeer(first.RememberedPeers().Single()), new());
+        prior.SetPermission(true);
+        prior.SetFollow(FollowMode.ConnectWithClipboard);
+        prior.Enqueue("offline before reset");
+        var replacement = folder.Mailbox(owner, new MessagePeer(next.RememberedPeers().Single()), new());
+        if (replacement.ReadFollow() is not null)
+            throw new InvalidOperationException("A replacement pairing inherited clipboard permission.");
+        replacement.SetPermission(true);
+        Check(replacement.Read() is { Follow: FollowMode.Manual, Items.Count: 0 });
+    }
+
+    private sealed class InterruptedSave : ISessionFileCommitter
+    {
+        internal bool Block;
+        public void Commit(string temporary, string destination)
+        {
+            if (Block) throw new IOException("Cannot replace pairing document.");
+            AtomicSessionFileCommitter.Instance.Commit(temporary, destination);
+        }
+    }
+
+    private static async Task Maintenance()
+    {
+        using var folder = new Folder();
+        var owner = Owner("paired");
+        using var remote = await folder.Identity("remote");
+        using var other = await folder.Identity("other");
+        var writer = new InterruptedSave();
+        RemoteControlIdentityStore.RememberedPeer selected;
+        using (var identity = await folder.Identity("control", writer))
+        {
+            Check(await identity.ImportTrustedPeerAsync(remote.PublicMaterial));
+            Check(await identity.ImportTrustedPeerAsync(other.PublicMaterial));
+            var before = identity.RequireEnrollment(remote.PublicMaterial.DeviceId, remote.PublicMaterial.ProtocolPublicKeyFingerprint);
+            var control = identity.Retirement(before.Id, before.Fingerprint);
+            var unaffected = identity.Retirement(other.PublicMaterial.DeviceId, other.PublicMaterial.ProtocolPublicKeyFingerprint);
+            using var comparison = new RemoteControlIdentityStore.WebRtcReview(identity, before.Id, before.Fingerprint,
+                () => throw new InvalidOperationException("Active review retired before removal."));
+            Check(!comparison.Compared && comparison.PreviouslyTrusted);
+            Throws<UnauthorizedAccessException>(() => comparison.Remember(other.PublicMaterial, default));
+            comparison.Remember(remote.PublicMaterial, default);
+            selected = identity.RequireEnrollment(before.Id, before.Fingerprint);
+            Check(selected.Instance.HasValue && selected == (before with { WebRtc = true }));
+            var previous = folder.Mailbox(owner, new MessagePeer(selected), new());
+            previous.SetPermission(true);
+            previous.SetFollow(FollowMode.ConnectWithClipboard);
+            previous.Enqueue("before repair");
+            int changes = 0;
+            identity.RememberedPeersChanged += () => changes++;
+            var original = folder.ProtectedIdentity("control");
+            void Apply(RemoteControlIdentityStore.RememberedPeer snapshot, Action check) =>
+                identity.MaintainPairing(snapshot, RemoteControlIdentityStore.PairingAction.Forget, check, default);
+            Throws<UnauthorizedAccessException>(() => Apply(before, owner.RequireCurrent));
+            Throws<UnauthorizedAccessException>(() => Apply(selected with { Fingerprint = new string('d', 64) }, owner.RequireCurrent));
+            var admissions = 0;
+            Throws<OperationCanceledException>(() => Apply(selected, () =>
+            {
+                if (++admissions == 2) throw new OperationCanceledException("Owner changed before commit.");
+            }));
+            writer.Block = true;
+            Throws<IOException>(() => Apply(selected, owner.RequireCurrent));
+            Check(admissions == 2 && changes == 0 && !control.IsCancellationRequested && !unaffected.IsCancellationRequested);
+            Check(original.SequenceEqual(folder.ProtectedIdentity("control")));
+            Check(identity.RememberedPeers().Contains(selected));
+            writer.Block = false;
+            identity.MaintainPairing(selected, RemoteControlIdentityStore.PairingAction.Repair, owner.RequireCurrent, default);
+            Check(changes == 1 && !control.IsCancellationRequested && !unaffected.IsCancellationRequested);
+            Check(identity.RememberedPeers().Contains(selected));
+            comparison.RequireCurrent();
+        }
+        using (var identity = await folder.Identity("control"))
+        {
+            identity.RequireEnrollment(selected);
+            Check(identity.TrustedMaterials.Single(p => p.DeviceId == selected.Id).IsProtocolIdentityOnly);
+            Check(identity.FindWebRtcIdentity(selected.Id, selected.Fingerprint).Compared is { IsProtocolIdentityOnly: true });
+            Check(!identity.TrustedMaterials.Single(p => p.DeviceId != selected.Id).IsProtocolIdentityOnly);
+            var mailbox = folder.Mailbox(owner, new MessagePeer(selected), new());
+            Check(mailbox.Read() is { Follow: FollowMode.ConnectWithClipboard, Items.Count: 1 });
+            var connection = identity.TrustedPeers.Single(p => p.DeviceId == selected.Id).Retirement;
+            var otherConnection = identity.TrustedPeers.Single(p => p.DeviceId != selected.Id).Retirement;
+            Check(connection.CanBeCanceled && otherConnection.CanBeCanceled);
+            int disconnected = 0;
+            using var web = new RemoteControlIdentityStore.WebRtcReview(identity, selected.Id, selected.Fingerprint,
+                () => disconnected++);
+            Check(web.Compared && web.PreviouslyTrusted);
+            identity.MaintainPairing(selected, RemoteControlIdentityStore.PairingAction.Forget, owner.RequireCurrent, default);
+            Check(connection.IsCancellationRequested && !otherConnection.IsCancellationRequested && disconnected == 1);
+            Throws<OperationCanceledException>(web.RequireCurrent);
+            Check(identity.FindWebRtcIdentity(selected.Id, selected.Fingerprint) == (null, null));
+            Check(identity.FileTransferPeers.Single().DeviceId == other.PublicMaterial.DeviceId);
+            Check(await identity.ImportTrustedPeerAsync(remote.PublicMaterial));
+            Throws<OperationCanceledException>(() => web.Remember(remote.PublicMaterial, default));
+            var paired = identity.RequireEnrollment(selected.Id, selected.Fingerprint);
+            Check(!paired.WebRtc && paired.Instance.HasValue && paired.Instance != selected.Instance);
+            Throws<UnauthorizedAccessException>(() => identity.MaintainPairing(selected,
+                RemoteControlIdentityStore.PairingAction.Forget, owner.RequireCurrent, default));
+            var fresh = folder.Mailbox(owner, new MessagePeer(paired), new());
+            Check(fresh.ReadFollow() is null);
+            fresh.SetPermission(true);
+            Check(fresh.Read() is { Follow: FollowMode.Manual, Items.Count: 0 });
+        }
+        using var restored = await folder.Identity("control");
+        Check(!restored.RequireEnrollment(selected.Id, selected.Fingerprint).WebRtc);
+    }
+
+    private static async Task LegacyPairing()
+    {
+        using var folder = new Folder();
+        using var remote = await folder.Identity("remote");
+        using (var current = await folder.Identity("local"))
+            Check(await current.ImportTrustedPeerAsync(remote.PublicMaterial));
+        folder.EditEnrollment("local", document => Check(document.Remove("PairingInstances")));
+        using (var migrated = await folder.Identity("local"))
+        {
+            var old = migrated.RememberedPeers().Single();
+            Check(old.Instance is null);
+            Check(new MessagePeer(old).Digest == new MessagePeer(old.Id, old.Fingerprint).Digest);
+            migrated.MaintainPairing(old, RemoteControlIdentityStore.PairingAction.Repair, () => { }, default);
+            Check(migrated.RememberedPeers().Single() == old);
+        }
+        using (var opened = await folder.Identity("local"))
+        {
+            var old = opened.RememberedPeers().Single();
+            Check(old.Instance is null);
+            opened.MaintainPairing(old, RemoteControlIdentityStore.PairingAction.Forget, () => { }, default);
+            Check(await opened.ImportTrustedPeerAsync(remote.PublicMaterial));
+            Check(opened.RememberedPeers().Single().Instance.HasValue);
+        }
+        folder.EditEnrollment("local", document => document["PairingInstances"]![remote.PublicMaterial.DeviceId] = Guid.Empty);
+        try { using var invalid = await folder.Identity("local"); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("Invalid enrollment was accepted.");
     }
 
     private static Task FollowSelection()

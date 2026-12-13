@@ -464,8 +464,9 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
                 var local = identity.PublicMaterial;
                 var accountDevice = new RemoteControlSecurityIdentity(account.AccountDisplayName, account.NebulaId, local.DeviceId, local.DeviceName);
                 accountDevice.Validate();
+                var retirement = identity.Retirement(plan.Peer.DeviceId, plan.Peer.ProtocolPublicKeyFingerprint);
                 authority = new(route, new(plan.Peer.DeviceId, plan.Peer.ProtocolPublicKeyFingerprint),
-                    identity.CreateFileInitiator(plan), accountDevice, local);
+                    identity.CreateFileInitiator(plan), accountDevice, local, retirement);
             }
             var session = await LanProductControlSession.ConnectAsync(authority, localFileTransferPort, cancellationToken).ConfigureAwait(false);
             try
@@ -516,6 +517,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
                 throw new InvalidOperationException("Disconnect this device's existing connection before switching to USB.");
             if (_controlSessions.Count >= 8) throw new InvalidOperationException("Eight device sessions are already open.");
             var identity = await GetConnectionIdentityAsync(token).ConfigureAwait(false);
+            identity.RequireEnrollment(selected);
             identity.RequirePairedCablePeer(id, selected.Fingerprint);
             requireCurrent();
             var cable = await NativeUsbCable.AttachAsync(attachment, id, selected.Fingerprint, token).ConfigureAwait(false);
@@ -548,13 +550,38 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
             {
                 try
                 {
-                    if (session is not null && registered) await ReleaseUsbSessionAsync(session).ConfigureAwait(false);
+                    if (session is not null && registered) await ReleaseControlSessionAsync(session).ConfigureAwait(false);
                     else if (session is not null) await session.DisposeAsync().ConfigureAwait(false);
                     else cable.Dispose();
                 }
                 catch (Exception cleanup) { throw new AggregateException("USB connection and cleanup failed.", failure, cleanup); }
                 throw;
             }
+        }
+        finally { _controlOperations.Release(); }
+    }
+
+    internal async Task MaintainPairingAsync(Audio.AccountAudioAuthorization owner,
+        RemoteControlIdentityStore.RememberedPeer selected, RemoteControlIdentityStore.PairingAction action, CancellationToken token)
+    {
+        owner.RequireCurrent();
+        await _controlOperations.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var identity = await GetConnectionIdentityAsync(token).ConfigureAwait(false);
+            void RequireCurrent()
+            {
+                owner.RequireCurrent();
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (!ReferenceEquals(_identity, identity)) throw new UnauthorizedAccessException("Device identity changed.");
+            }
+            await Task.Run(() => identity.MaintainPairing(selected, action, RequireCurrent, token), token).ConfigureAwait(false);
+            if (action != RemoteControlIdentityStore.PairingAction.Forget) return;
+            RecentDevices.Forget(selected);
+            _messagePermissions.TryRemove(Messaging.DeviceMailbox.GrantScope(owner, new Messaging.MessagePeer(selected)), out _);
+            if (_controlSessions.TryGetValue(selected.Id, out var session) &&
+                session.PeerHandshakeIdentity.Fingerprint == selected.Fingerprint)
+                await ReleaseControlSessionAsync(session).ConfigureAwait(false);
         }
         finally { _controlOperations.Release(); }
     }
@@ -567,7 +594,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
         {
             lock (_stateGate)
                 if (!_controlSessions.TryGetValue(session.PeerDeviceId, out var current) || !ReferenceEquals(current, session)) return;
-            await ReleaseUsbSessionAsync(session).ConfigureAwait(false);
+            await ReleaseControlSessionAsync(session).ConfigureAwait(false);
         }
         finally { _controlOperations.Release(); }
     }
@@ -575,7 +602,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
     // Called only under _controlOperations. Keep the registered owner when a
     // native close is uncertain. A drained listener failure still reaches the
     // caller, but cannot strand an otherwise releasable USB connection.
-    private async Task ReleaseUsbSessionAsync(LanProductControlSession session)
+    private async Task ReleaseControlSessionAsync(LanProductControlSession session)
     {
         Exception? audioFailure = null;
         if (_audioReceiveHost is { } audio)
@@ -589,7 +616,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
         lock (_stateGate)
             if (_controlSessions.TryGetValue(session.PeerDeviceId, out var current) && ReferenceEquals(current, session))
                 _controlSessions.Remove(session.PeerDeviceId);
-        if (audioFailure is not null) throw new IOException("USB audio listener failed.", audioFailure);
+        if (audioFailure is not null) throw new IOException("Device audio listener failed.", audioFailure);
     }
 
     internal IReadOnlyList<LanFileRecipient> ConnectedFileRecipients(RemoteControlViewerAccount account)
@@ -656,6 +683,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
         localIdentity.Validate();
         var peer = new ProductHandshakePeerContext(RemoteControlHandshakeBinding.CanonicalDeviceId(candidate.Peer.DeviceId),
             candidate.Peer.PublicKeyFingerprint);
+        var retirement = identity.Retirement(peer.PeerDeviceId, peer.PeerPublicKeyFingerprint);
         // Wait for network I/O outside the workspace lifecycle lock.
         var crypto = await identity.PrepareTrustedInitiatorAsync(candidate.Peer.DeviceId, candidate.Peer.PublicKeyFingerprint,
             candidate.Routes.Control, cancellationToken).ConfigureAwait(false);
@@ -663,7 +691,8 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
-            return new(endpoint, peer, crypto, localIdentity, local);
+            retirement.ThrowIfCancellationRequested();
+            return new(endpoint, peer, crypto, localIdentity, local, retirement);
         }
         catch
         {

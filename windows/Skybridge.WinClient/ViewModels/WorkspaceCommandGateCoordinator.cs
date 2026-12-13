@@ -67,12 +67,12 @@ internal sealed class WorkspaceCommandGateCoordinator
 
     public bool CanOpenTopBarNotifications(WorkspaceCommandGateState state) =>
         _workspaceCommandStateClient.CanUseTopBarAction(
-            state.IsBusy,
+            state.InteractiveActionBusy ?? state.IsBusy,
             _topBarStatusClient.CanOpenNotifications());
 
     public bool CanToggleTopBarTheme(WorkspaceCommandGateState state) =>
         _workspaceCommandStateClient.CanUseTopBarAction(
-            state.IsBusy,
+            state.InteractiveActionBusy ?? state.IsBusy,
             _topBarStatusClient.CanToggleTheme());
 
     public bool CanUseDiscoveryBrowser(WorkspaceCommandGateState state) =>

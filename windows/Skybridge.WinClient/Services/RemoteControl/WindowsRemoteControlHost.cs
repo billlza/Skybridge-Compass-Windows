@@ -193,6 +193,8 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
             initialDeadline.CancelAfter(TimeSpan.FromSeconds(5));
             var firstFrame = await transport.ReadAsync(initialDeadline.Token).ConfigureAwait(false);
             var candidate = RemoteControlHandshakeBinding.ValidateAndResolveMessageA(firstFrame, _identity.PublicMaterial.DeviceId, _identity.TrustedPeers);
+            using var retirement = candidate.Retirement.Register(entry.Cancellation.Cancel);
+            cancellationToken.ThrowIfCancellationRequested();
             phase = "handshake";
             using var crypto = _identity.CreateCryptoProvider();
             using var handshake = await new ProductHandshakeCore(crypto, TimeSpan.FromSeconds(20))

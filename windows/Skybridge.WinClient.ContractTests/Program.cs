@@ -271,6 +271,13 @@ if (args.SequenceEqual(["--join-authority"]))
     return;
 }
 
+if (args.SequenceEqual(["--appearance-discovery"]))
+{
+    await VerifyAppearanceDuringDiscoveryAsync();
+    Console.WriteLine("PASS the live appearance action survives scheduled discovery and respects manual operations");
+    return;
+}
+
 if (args.SequenceEqual(["--file-transfer-regressions"]))
 {
     await VerifyFilePickerDuringDiscoveryAsync();
@@ -530,6 +537,7 @@ if (args.Length != 0 && !args.SequenceEqual(["--audio-account"]) && !args.Sequen
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("Scheduled discovery preserves monitor input and exclusive foreground gates", VerifyMonitorDiscoveryOverlapAsync),
+    ("The live appearance action survives scheduled discovery and respects manual operations", VerifyAppearanceDuringDiscoveryAsync),
     ("First file or folder selection survives background discovery and retains its foreground owner", VerifyFilePickerDuringDiscoveryAsync),
     ("First invitation action remains available throughout scheduled discovery and owns its failure status", VerifyCodeDuringDiscoveryAsync),
     ("Windows hardware monitor counters and sensor identity", HardwareMonitorTests.Calculations),
@@ -4088,6 +4096,42 @@ static string FindRepositoryRoot()
     }
 
     throw new DirectoryNotFoundException("Could not locate the Skybridge-Compass repository root.");
+}
+
+static async Task VerifyAppearanceDuringDiscoveryAsync()
+{
+    var coordinator = BuildBusyCoordinator(out _, out _);
+    int menus = 0;
+    var status = new TopBarStatusClient(new InMemoryTopBarNotificationCenterClient(),
+        new InMemoryTopBarThemePreferenceClient(), () => menus++);
+    var actions = new TopBarWorkspaceActions(coordinator, status, _ => { }, _ => { }, _ => { });
+    var end = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var browse = coordinator.RunScheduledDiscoveryAsync(() => end.Task);
+    try
+    {
+        for (var step = 1; step <= 4; step++)
+        {
+            await actions.ToggleThemeAsync();
+            if (menus != step || !coordinator.ScheduledDiscoveryActive || coordinator.InteractiveActionIsBusy)
+                throw new InvalidOperationException($"Scheduled discovery lost appearance request {step} or its own busy owner.");
+        }
+        var picker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var action = coordinator.RunFileSelectionAsync(() => picker.Task);
+        await actions.ToggleThemeAsync();
+        if (menus != 4 || !coordinator.InteractiveActionIsBusy)
+            throw new InvalidOperationException("A theme popup preempted an active file picker.");
+        picker.SetResult();
+        await action;
+    }
+    finally { end.SetResult(); await browse; }
+    var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var manual = coordinator.RunAsync(WorkspaceErrorScope.DeviceDiscovery, () => done.Task);
+    await actions.ToggleThemeAsync();
+    if (menus != 4) throw new InvalidOperationException("A theme popup interrupted manual discovery.");
+    done.SetResult();
+    await manual;
+    await actions.ToggleThemeAsync();
+    if (menus != 5) throw new InvalidOperationException("The appearance command did not recover after discovery.");
 }
 
 static async Task VerifyFilePickerDuringDiscoveryAsync()

@@ -2572,4 +2572,28 @@
   <data name="DeviceTextSuspended" xml:space="preserve">
     <value>授权变更未保存，当前已暂停共享。请检查存储并重新选择设置。</value>
   </data>
+  <data name="DeviceTrustManage" xml:space="preserve">
+    <value>管理</value>
+  </data>
+  <data name="DeviceTrustRepair" xml:space="preserve">
+    <value>修复 P2P 信任</value>
+  </data>
+  <data name="DeviceTrustForget" xml:space="preserve">
+    <value>彻底忘记设备</value>
+  </data>
+  <data name="DeviceTrustRepairBody" xml:space="preserve">
+    <value>保留已核对的签名身份和权限，清除缓存的密钥交换材料。下次连接需重新验证密钥。</value>
+  </data>
+  <data name="DeviceTrustForgetBody" xml:space="preserve">
+    <value>移除本机配对及 WebRTC 核对记录，停止与这台设备的连接。重新配对后，旧的随航授权和待发消息不会恢复。已保存的文件不受影响。</value>
+  </data>
+  <data name="DeviceTrustRepaired" xml:space="preserve">
+    <value>已清除密钥缓存。下次连接时将重新验证。</value>
+  </data>
+  <data name="DeviceTrustForgotten" xml:space="preserve">
+    <value>已移除本机配对。再次连接需要重新核对身份。</value>
+  </data>
+  <data name="DeviceTrustFailure" xml:space="preserve">
+    <value>未能确认信任记录更新和连接清理均已完成。请核对配对设备与活动会话。</value>
+  </data>
 </root>

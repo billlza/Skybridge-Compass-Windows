@@ -662,6 +662,14 @@ internal static class LanPibResponderTests
             Require(reopened.FileTransferPeers.Single().ProtocolPublicKeyFingerprint == fp && reopened.TrustedPeers.Count == 0 &&
                 reopened.FindWebRtcIdentity(PeerId, fp).Compared == null,
                 "File-only pairing did not retain its permission boundary across restart.");
+            var selected = reopened.RememberedPeers().Single();
+            var active = reopened.FileTransferPeers.Single().Retirement;
+            reopened.MaintainPairing(selected, RemoteControlIdentityStore.PairingAction.Repair, () => { }, default);
+            Require(reopened.RememberedPeers().Single() == selected && !active.IsCancellationRequested &&
+                reopened.TrustedPeers.Count == 0, "Repair changed a file-only approval.");
+            reopened.MaintainPairing(selected, RemoteControlIdentityStore.PairingAction.Forget, () => { }, default);
+            Require(active.IsCancellationRequested && reopened.FileTransferPeers.Count == 0 &&
+                reopened.RememberedPeers().Count == 0, "Forget retained a file-only session.");
             Console.WriteLine("PASS native signed LAN file-only PIB rejects mismatch and reopens without controller authority");
         }
         finally { directory.Delete(true); }

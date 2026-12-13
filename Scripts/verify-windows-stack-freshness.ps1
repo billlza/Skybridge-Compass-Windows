@@ -157,6 +157,15 @@ foreach ($consumer in @($contractTestsProject, $runtimeSmoke, $smokeServices, $c
     $consumerVersion = Get-PackageReferenceVersion -Project $consumer -PackageId 'BouncyCastle.Cryptography'
     Assert-True -Condition ($consumerVersion -eq $portablePqc) -Message 'The signed handshake and its acceptance gates must use the same portable PQC provider.'
 }
+$messageDatabase = Get-PackageReferenceVersion -Project $project -PackageId 'Microsoft.Data.Sqlite'
+foreach ($consumer in @($project, $contractTestsProject, $smokeServices, $commandGateProject)) {
+    $consumerVersion = Get-PackageReferenceVersion -Project $consumer -PackageId 'Microsoft.Data.Sqlite'
+    Assert-True -Condition ($consumerVersion -eq $messageDatabase) -Message 'The device history provider must match in the app, contracts and WinUI smoke projects.'
+    $schemas = @($consumer.SelectNodes("/Project/ItemGroup/EmbeddedResource") | Where-Object {
+        $_.LogicalName -ceq 'SkyBridge.Messages.Schema' -and $_.Include.Replace('\', '/').EndsWith('Services/Messaging/schema.sql', [StringComparison]::Ordinal)
+    })
+    Assert-True -Condition ($schemas.Count -eq 1) -Message 'Every device history consumer must embed the message schema exactly once.'
+}
 foreach ($id in $mediaPins.Keys) {
     $version = Get-PackageReferenceVersion -Project $project -PackageId $id
     Assert-True -Condition ($version -eq $mediaPins[$id]) -Message "$id product pin differs from the approved version: product=$version approved=$($mediaPins[$id])"

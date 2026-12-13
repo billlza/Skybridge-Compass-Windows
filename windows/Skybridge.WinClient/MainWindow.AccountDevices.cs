@@ -59,7 +59,7 @@ public sealed partial class MainWindow
         {
             var peers = await _remoteControlWorkspace.ReadRememberedPeersAsync(CancellationToken.None);
             if (!Current()) return;
-            foreach (var peer in peers) AddMessageAction(peer);
+            foreach (var peer in peers) AddPairedActions(peer);
             var recent = _remoteControlWorkspace.RecentDevices.Read(ViewModel.AccountSession.ReadAudioAuthorization(), peers);
             RecentPeersText.Text = recent.Count == 0 ? RemoteControlText("DiscoveryNoRecentPeers") :
                 string.Join(Environment.NewLine, recent.Select(peer => $"{peer.Name} · {peer.ConnectedAt.ToLocalTime():g} · {peer.Fingerprint}"));

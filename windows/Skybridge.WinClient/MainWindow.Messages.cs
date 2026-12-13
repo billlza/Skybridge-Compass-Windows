@@ -11,13 +11,89 @@ namespace Skybridge.WinClient;
 
 public sealed partial class MainWindow
 {
-    private void AddMessageAction(RemoteControlIdentityStore.RememberedPeer peer)
+    private void AddPairedActions(RemoteControlIdentityStore.RememberedPeer peer)
     {
-        if (!peer.LanFiles && !peer.RemoteControl) return;
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        string name = $"{peer.Name} · {peer.Fingerprint[..12]}";
+        if (peer.LanFiles || peer.RemoteControl) row.Children.Add(MessageButton(peer, name));
+        else row.Children.Add(new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+        var menu = new MenuFlyout();
+        var manage = new Button { Content = RemoteControlText("DeviceTrustManage"), Flyout = menu };
+        AutomationProperties.SetName(manage, $"{RemoteControlText("DeviceTrustManage")} {name}");
+        foreach (var action in new[] { RemoteControlIdentityStore.PairingAction.Repair, RemoteControlIdentityStore.PairingAction.Forget })
+        {
+            bool forget = action == RemoteControlIdentityStore.PairingAction.Forget;
+            var item = new MenuFlyoutItem { Text = RemoteControlText(forget ? "DeviceTrustForget" : "DeviceTrustRepair") };
+            item.Click += async (_, _) => await MaintainPairingAsync(peer, action, manage);
+            menu.Items.Add(item);
+        }
+        Grid.SetColumn(manage, 1);
+        row.Children.Add(manage);
+        MessageActions.Children.Add(row);
+    }
+
+    private async Task MaintainPairingAsync(RemoteControlIdentityStore.RememberedPeer peer,
+        RemoteControlIdentityStore.PairingAction action, Button source)
+    {
+        if (!source.IsEnabled || _hostShutdownInProgress || ReadFileAccountOwner() is not { } epoch) return;
+        source.IsEnabled = false;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_shellLifetime.Token);
+        var token = lifetime.Token;
+        void Changed(object? sender, AccountIdentity identity)
+        {
+            if (!ReferenceEquals(epoch, ReadFileAccountOwner())) lifetime.Cancel();
+        }
+        ViewModel.AccountSession.IdentityChanged += Changed;
+        try
+        {
+            bool forget = action == RemoteControlIdentityStore.PairingAction.Forget;
+            string title = RemoteControlText(forget ? "DeviceTrustForget" : "DeviceTrustRepair");
+            string body = RemoteControlText(forget ? "DeviceTrustForgetBody" : "DeviceTrustRepairBody");
+            var confirmed = await _dialogs.ShowAsync(() => new NativeWindowDialog(new ContentDialog
+            {
+                XamlRoot = RootShell.XamlRoot, Title = title,
+                Content = new TextBlock
+                {
+                    Text = $"{body}\n\n{peer.Name}\n{peer.Id}\n{peer.Fingerprint}",
+                    TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
+                },
+                PrimaryButtonText = title, CloseButtonText = RemoteControlText("FileTransferLiveCancel"),
+                DefaultButton = ContentDialogButton.Close
+            }), token);
+            if (confirmed != WindowDialogResult.Primary || !ReferenceEquals(epoch, ReadFileAccountOwner())) return;
+            await _remoteControlWorkspace.MaintainPairingAsync(epoch, peer, action, token);
+            token.ThrowIfCancellationRequested();
+            string status = RemoteControlText(forget ? "DeviceTrustForgotten" : "DeviceTrustRepaired");
+            await _dialogs.ShowAsync(() => new NativeWindowDialog(new ContentDialog
+            {
+                XamlRoot = RootShell.XamlRoot, Title = title, Content = status,
+                CloseButtonText = RemoteControlText("DeviceTextDone")
+            }), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception error) when (DeviceMailbox.IsStoreFailure(error) || error is AggregateException or OperationCanceledException)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                MessageError.Text = RemoteControlText("DeviceTrustFailure");
+                MessageError.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            ViewModel.AccountSession.IdentityChanged -= Changed;
+            source.IsEnabled = true;
+        }
+    }
+
+    private Button MessageButton(RemoteControlIdentityStore.RememberedPeer peer, string name)
+    {
         var button = new Button
         {
             HorizontalAlignment = HorizontalAlignment.Left,
-            Content = $"{RemoteControlText("DeviceTextOpen")} · {peer.Name} · {peer.Fingerprint[..12]}"
+            Content = new TextBlock { Text = $"{RemoteControlText("DeviceTextOpen")} · {name}", TextWrapping = TextWrapping.Wrap }
         };
         AutomationProperties.SetName(button, $"{RemoteControlText("DeviceTextOpen")} {peer.Name} {peer.Fingerprint[..12]}");
         button.Click += async (_, _) =>
@@ -57,7 +133,7 @@ public sealed partial class MainWindow
                 button.IsEnabled = true;
             }
         };
-        MessageActions.Children.Add(button);
+        return button;
     }
 
     private sealed class ConversationView : IDisposable

@@ -48,6 +48,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         _webRtcCompared = ReadTrustedMaterials(document with { TrustedMaterials = document.WebRtcComparedPeers ?? [] }, PublicMaterial);
         _filePaired = ReadTrustedMaterials(document with { TrustedMaterials = document.LanFilePeers ?? [] }, PublicMaterial);
         foreach (var peer in _webRtcCompared.Concat(_filePaired)) CheckKnownSigner(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
+        _instances = ReadInstances(document);
     }
 
     private static List<RemoteControlPairingMaterial> ReadTrustedMaterials(IdentityDocument document, RemoteControlPairingMaterial local)
@@ -66,7 +67,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
 
     public RemoteControlPairingMaterial PublicMaterial { get; private set; }
 
-    internal sealed record RememberedPeer(string Id, string Name, string Fingerprint, bool RemoteControl, bool LanFiles, bool WebRtc);
+    internal sealed record RememberedPeer(string Id, string Name, string Fingerprint, bool RemoteControl, bool LanFiles, bool WebRtc, Guid? Instance = null);
     internal event Action? RememberedPeersChanged;
 
     internal IReadOnlyList<RememberedPeer> RememberedPeers()
@@ -79,7 +80,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
                 .OrderBy(p => p.DeviceName, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.DeviceId, StringComparer.Ordinal)
                 .Select(peer => new RememberedPeer(peer.DeviceId, peer.DeviceName, peer.ProtocolPublicKeyFingerprint,
                     _trusted.Any(peer.HasSameProtocolIdentity), _filePaired.Any(peer.HasSameProtocolIdentity),
-                    _webRtcCompared.Any(peer.HasSameProtocolIdentity))).ToArray();
+                    _webRtcCompared.Any(peer.HasSameProtocolIdentity), _instances[peer.DeviceId])).ToArray();
         }
     }
 
@@ -103,7 +104,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             lock (_gate)
             {
                 ThrowIfDisposed();
-                return _trusted.Select(peer => new RemoteControlTrustedPeer(peer.DeviceId, peer.ProtocolPublicKeyFingerprint)).ToArray();
+                return _trusted.Select(SessionPeer).ToArray();
             }
         }
     }
@@ -404,10 +405,11 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
         Action? requireCommit = null, IReadOnlyCollection<RemoteControlPairingMaterial>? compared = null,
         IReadOnlyCollection<RemoteControlPairingMaterial>? filePeers = null)
     {
+        var instances = NextInstances(trusted.Concat(compared ?? _webRtcCompared).Concat(filePeers ?? _filePaired));
         var expanded = _qSession is null ? _dormantQKey?.ToArray() : QPeriaptKeyEncoding.ExportPrivate(RequirePolicyKey());
         var document = new IdentityDocument(expanded is null ? 1 : 2, PublicMaterial.DeviceId, PublicMaterial.DeviceName,
             _signingPrivateKey, _kemDecapsulationKey, trusted.Select(peer => peer.ToJson()).ToArray(), expanded, expanded is not null,
-            (compared ?? _webRtcCompared).Select(peer => peer.ToJson()).ToArray(), (filePeers ?? _filePaired).Select(peer => peer.ToJson()).ToArray());
+            (compared ?? _webRtcCompared).Select(peer => peer.ToJson()).ToArray(), (filePeers ?? _filePaired).Select(peer => peer.ToJson()).ToArray(), instances);
         byte[] plaintext;
         try { plaintext = JsonSerializer.SerializeToUtf8Bytes(document, PersistenceJson); }
         finally { if (expanded is not null) CryptographicOperations.ZeroMemory(expanded); }
@@ -431,6 +433,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             // cancellation cannot retract a durable trust commit.
             requireCommit?.Invoke();
             _committer.Commit(temporaryPath, _path);
+            _instances = instances;
             temporaryPath = null;
         }
         catch (Exception failure)
@@ -527,6 +530,7 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
 
     public void Dispose()
     {
+        CancellationTokenSource[] lifetimes;
         lock (_gate)
         {
             if (_disposed) { return; }
@@ -536,11 +540,22 @@ public sealed partial class RemoteControlIdentityStore : IDisposable
             if (_xWingSeed is not null) CryptographicOperations.ZeroMemory(_xWingSeed);
             _qKey?.Dispose();
             _disposed = true;
+            lifetimes = _lifetimes.Values.ToArray();
+            _lifetimes.Clear();
             _fileLease.Dispose();
         }
+        List<Exception>? failures = null;
+        foreach (var lifetime in lifetimes)
+        {
+            try { lifetime.Cancel(); }
+            catch (AggregateException error) { (failures ??= []).Add(error); }
+            finally { lifetime.Dispose(); }
+        }
+        if (failures is not null) throw new AggregateException("Failed to retire paired sessions.", failures);
     }
 
     private sealed record IdentityDocument(int SchemaVersion, string DeviceId, string DeviceName,
         byte[] SigningPrivateKey, byte[] KemDecapsulationKey, string[] TrustedMaterials,
-        byte[]? QPeriaptPrivateKey = null, bool QPeriaptEnrolled = false, string[]? WebRtcComparedPeers = null, string[]? LanFilePeers = null);
+        byte[]? QPeriaptPrivateKey = null, bool QPeriaptEnrolled = false, string[]? WebRtcComparedPeers = null, string[]? LanFilePeers = null,
+        Dictionary<string, Guid?>? PairingInstances = null);
 }

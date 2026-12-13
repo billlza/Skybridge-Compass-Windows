@@ -13,7 +13,7 @@ internal sealed partial class WindowsDeviceWorkspace
     {
         epoch.RequireCurrent();
         var identity = await GetConnectionIdentityAsync(token).ConfigureAwait(false);
-        return Mailbox(identity, epoch, new MessagePeer(selected.Id, selected.Fingerprint));
+        return Mailbox(identity, epoch, new MessagePeer(selected));
     }
 
     private DeviceMailbox Mailbox(RemoteControlIdentityStore identity, AccountAudioAuthorization owner, MessagePeer peer)
@@ -23,7 +23,7 @@ internal sealed partial class WindowsDeviceWorkspace
             ObjectDisposedException.ThrowIf(_disposed, this);
             owner.RequireCurrent();
             if (!ReferenceEquals(identity, _identity)) throw new UnauthorizedAccessException("Retired device workspace.");
-            var approved = identity.RememberedPeers().SingleOrDefault(p => p.Id == peer.Id &&
+            var approved = identity.RememberedPeers().SingleOrDefault(p => p.Id == peer.Id && p.Instance == peer.Instance &&
                 p.Fingerprint.Equals(peer.Fingerprint, StringComparison.OrdinalIgnoreCase) && (p.LanFiles || p.RemoteControl));
             if (approved is null) throw new UnauthorizedAccessException("Device approval is no longer current.");
             return approved.RemoteControl;
@@ -40,8 +40,8 @@ internal sealed partial class WindowsDeviceWorkspace
     {
         if (!session.IsReady) return;
         var identity = _identity ?? throw new InvalidOperationException("Missing authenticated device identity.");
-        session.AttachMessages(Mailbox(identity, epoch, new MessagePeer(session.PeerDeviceId,
-            session.PeerHandshakeIdentity.Fingerprint)));
+        session.AttachMessages(Mailbox(identity, epoch, new MessagePeer(identity.RequireEnrollment(
+            session.PeerDeviceId, session.PeerHandshakeIdentity.Fingerprint))));
     }
 
     internal async Task<IReadOnlyList<FollowApproval>> ReadFollowApprovalsAsync(
@@ -57,7 +57,7 @@ internal sealed partial class WindowsDeviceWorkspace
         foreach (var peer in peers.Where(p => p.LanFiles || p.RemoteControl))
         {
             token.ThrowIfCancellationRequested();
-            var paired = new MessagePeer(peer.Id, peer.Fingerprint);
+            var paired = new MessagePeer(peer);
             if (!hints.Contains(DeviceMessageStore.FollowHint(paired))) continue;
             var mailbox = Mailbox(identity, owner, paired);
             if (mailbox.ReadFollow() is { } approval) result.Add(approval);

@@ -23,7 +23,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
 
     private WindowsRemoteControlViewer(TcpProductControlTransport transport, ProductSessionKeys keys,
         RemoteControlSecurityIdentity localIdentity, RemoteClipboardRequest? clipboard, DesktopStreamPreferences preferences,
-        DesktopAudioRoute? audio, CancellationToken cancellationToken)
+        DesktopAudioRoute? audio, CancellationToken cancellationToken, CancellationToken retirement)
     {
         ReceivesAudio = audio is not null;
         Preferences = preferences;
@@ -34,7 +34,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
             access => AccessChanged?.Invoke(access), clipboard, preferences, audio);
         direct.AudioActivityChanged += () => AudioActivityChanged?.Invoke();
         _session = direct;
-        _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, retirement);
         Completion = ObserveAsync(_session.RunAsync(_lifetime.Token));
     }
 
@@ -76,7 +76,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
         var endpoint = authority.Endpoint;
         if (endpoint.Service != SkyBridgeProtocolConstants.RemoteDesktopDnsSdService || string.IsNullOrWhiteSpace(endpoint.HostName) || endpoint.Port == 0)
             throw new InvalidDataException("Remote viewing requires a resolved remote-desktop service endpoint.");
-        using var connectDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var connectDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, authority.Retirement);
         connectDeadline.CancelAfter(preferences.ConnectionTimeout);
         var client = new TcpClient();
         TcpProductControlTransport? transport = null;
@@ -96,7 +96,7 @@ internal sealed class WindowsRemoteControlViewer : IAsyncDisposable
                 audio = new(local.Address, host.Address, sound);
             }
             var viewer = new WindowsRemoteControlViewer(transport, authenticated.Keys, authority.LocalIdentity, clipboard,
-                preferences, audio, cancellationToken);
+                preferences, audio, cancellationToken, authority.Retirement);
             transport = null;
             return viewer;
         }

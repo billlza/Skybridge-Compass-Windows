@@ -55,6 +55,16 @@ internal sealed class MessagePeer
     internal string Id { get; }
     internal string Fingerprint { get; }
     internal string Digest { get; }
+    internal Guid? Instance { get; }
+
+    internal MessagePeer(RemoteControl.RemoteControlIdentityStore.RememberedPeer selected)
+        : this(selected.Id, selected.Fingerprint)
+    {
+        if (selected.Instance is not { } instance) return;
+        if (instance == Guid.Empty) throw new InvalidDataException("Invalid device pairing instance.");
+        Instance = instance;
+        Digest = DeviceText.Digest("device-text/peer/2", Id, Fingerprint, instance.ToString("D"));
+    }
 
     internal MessagePeer(string id, string fingerprint)
     {

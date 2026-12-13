@@ -29,7 +29,7 @@ public sealed partial class RemoteControlIdentityStore
             {
                 ThrowIfDisposed();
                 return _trusted.Concat(_filePaired).DistinctBy(p => p.DeviceId)
-                    .Select(p => new RemoteControlTrustedPeer(p.DeviceId, p.ProtocolPublicKeyFingerprint)).ToArray();
+                    .Select(SessionPeer).ToArray();
             }
         }
     }

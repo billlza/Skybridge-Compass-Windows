@@ -2616,4 +2616,28 @@
   <data name="DeviceTextSuspended" xml:space="preserve">
     <value>The permission change was not saved. Sharing is paused. Check storage, then choose the setting again.</value>
   </data>
+  <data name="DeviceTrustManage" xml:space="preserve">
+    <value>Manage</value>
+  </data>
+  <data name="DeviceTrustRepair" xml:space="preserve">
+    <value>Repair P2P trust</value>
+  </data>
+  <data name="DeviceTrustForget" xml:space="preserve">
+    <value>Forget device completely</value>
+  </data>
+  <data name="DeviceTrustRepairBody" xml:space="preserve">
+    <value>Keep the verified signing identity and permissions. Clear cached key exchange material and verify fresh keys on the next connection.</value>
+  </data>
+  <data name="DeviceTrustForgetBody" xml:space="preserve">
+    <value>Remove this local pairing and its WebRTC verification, and disconnect this device. Pairing again will not restore automatic connections, clipboard access or queued messages. Saved files stay on disk.</value>
+  </data>
+  <data name="DeviceTrustRepaired" xml:space="preserve">
+    <value>Key cache cleared. Keys will be verified on the next connection.</value>
+  </data>
+  <data name="DeviceTrustForgotten" xml:space="preserve">
+    <value>Pairing removed. Verify the device again before reconnecting.</value>
+  </data>
+  <data name="DeviceTrustFailure" xml:space="preserve">
+    <value>Could not confirm the trust update and connection cleanup. Check the paired devices and active sessions.</value>
+  </data>
 </root>

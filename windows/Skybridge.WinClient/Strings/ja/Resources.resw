@@ -2572,4 +2572,28 @@
   <data name="DeviceTextSuspended" xml:space="preserve">
     <value>許可の変更を保存できないため共有を停止しました。ストレージを確認し、再度設定してください。</value>
   </data>
+  <data name="DeviceTrustManage" xml:space="preserve">
+    <value>管理</value>
+  </data>
+  <data name="DeviceTrustRepair" xml:space="preserve">
+    <value>P2P の信頼を修復</value>
+  </data>
+  <data name="DeviceTrustForget" xml:space="preserve">
+    <value>デバイスを完全に削除</value>
+  </data>
+  <data name="DeviceTrustRepairBody" xml:space="preserve">
+    <value>確認済みの署名と権限を維持し、鍵交換キャッシュのみ消去します。次回の接続で鍵を再検証します。</value>
+  </data>
+  <data name="DeviceTrustForgetBody" xml:space="preserve">
+    <value>この端末のペアリングと WebRTC の照合記録を削除し、接続を切ります。再ペアリングしても自動接続、クリップボード共有、送信待ちのメッセージは復元されません。保存したファイルは残ります。</value>
+  </data>
+  <data name="DeviceTrustRepaired" xml:space="preserve">
+    <value>鍵キャッシュを消去しました。次回接続時に再検証します。</value>
+  </data>
+  <data name="DeviceTrustForgotten" xml:space="preserve">
+    <value>ペアリングを削除しました。次回は再照合してください。</value>
+  </data>
+  <data name="DeviceTrustFailure" xml:space="preserve">
+    <value>信頼情報の更新と接続の終了を確認できません。ペアリング一覧と接続中のセッションを確認してください。</value>
+  </data>
 </root>

@@ -70,7 +70,7 @@ internal sealed partial class LanProductControlSession : IAsyncDisposable
         IPAddress? remoteAddress, CancellationToken cancellationToken,
         ProductHandshakeProtocolIdentity localHandshakeIdentity, ProductHandshakeProtocolIdentity peerHandshakeIdentity,
         ReadOnlyMemory<byte> initiatorExtensions, IUsbSessionLink? cable = null,
-        ushort negotiatedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65)
+        ushort negotiatedSuite = WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, CancellationToken retirement = default)
     {
         ArgumentNullException.ThrowIfNull(localHandshakeIdentity);
         ArgumentNullException.ThrowIfNull(peerHandshakeIdentity);
@@ -91,7 +91,7 @@ internal sealed partial class LanProductControlSession : IAsyncDisposable
         _cable = cable;
         NegotiatedSuite = negotiatedSuite;
         RemoteAddress = remoteAddress;
-        _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, retirement);
         Lifetime = _lifetime.Token;
         _audio = new(() => IsReady, Lifetime);
         _receiver = ReceiveAsync();
@@ -176,7 +176,7 @@ internal sealed partial class LanProductControlSession : IAsyncDisposable
             session = new(transport, handshake.Keys, authority.Peer,
                 LanProductControlMessages.LocalIdentity(authority, localFileTransferPort, DateTimeOffset.UtcNow),
                 endpoint, remoteAddress, cancellationToken, handshake.LocalProtocolIdentity, handshake.PeerProtocolIdentity,
-                handshake.ExportInitiatorExtensions(), negotiatedSuite: handshake.SuiteWireId);
+                handshake.ExportInitiatorExtensions(), negotiatedSuite: handshake.SuiteWireId, retirement: authority.Retirement);
             transport = null;
             await session.CompleteAdmissionAsync(cancellationToken).ConfigureAwait(false);
             return session;
@@ -199,6 +199,7 @@ internal sealed partial class LanProductControlSession : IAsyncDisposable
         RemoteControl.RemoteControlSecurityIdentity account, Action requireCurrent, CancellationToken token)
     {
         var peer = plan.Peer;
+        var retirement = identity.Retirement(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
         using var crypto = identity.CreateFileInitiator(plan);
         var expected = new ProductHandshakePeerContext(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
         var transport = new TcpProductControlTransport(await cable.OpenAsync(null, token).ConfigureAwait(false));
@@ -214,7 +215,7 @@ internal sealed partial class LanProductControlSession : IAsyncDisposable
             identity.RequirePairedCablePeer(peer.DeviceId, peer.ProtocolPublicKeyFingerprint);
             var local = LanProductControlMessages.LocalIdentity(account, identity.PublicMaterial, null, DateTimeOffset.UtcNow);
             session = new(transport, handshake.Keys, expected, local, null, null, token,
-                handshake.LocalProtocolIdentity, handshake.PeerProtocolIdentity, handshake.ExportInitiatorExtensions(), cable, handshake.SuiteWireId);
+                handshake.LocalProtocolIdentity, handshake.PeerProtocolIdentity, handshake.ExportInitiatorExtensions(), cable, handshake.SuiteWireId, retirement);
             await session.CompleteAdmissionAsync(token).ConfigureAwait(false);
             requireCurrent();
             identity.RequirePairedCablePeer(session.PeerDeviceId, session.PeerHandshakeIdentity.Fingerprint);

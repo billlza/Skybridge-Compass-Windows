@@ -502,7 +502,10 @@ function Test-AppearanceEffects($Window, $SettingsPath) {
     )) {
         Activate-TestWindow -Window $Window
         $button = Assert-VisibleByAutomationId -Root $Window -AutomationId $theme
-        Invoke-OrClickElement -Element $button
+        $target = $button.Current
+        Write-Host "Opening appearance for $($step.id) enabled=$($target.IsEnabled) background=$($target.ItemStatus)."
+        Assert-True ($target.IsEnabled -and ![string]::IsNullOrWhiteSpace($target.Name)) 'The visible appearance button must remain enabled and named.'
+        $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         # WinUI hosts the flyout outside the page. Only accept this process's menu.
         $id = 'Skybridge.Appearance.' + $step.id
         $item = Wait-AppearanceSwitch $Window $id $true

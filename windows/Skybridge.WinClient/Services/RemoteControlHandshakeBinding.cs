@@ -9,11 +9,17 @@ using System.Text;
 namespace Skybridge.WinClient.Services;
 
 public sealed record RemoteControlTrustedPeer(
-    string DeviceId, string ProtocolPublicKeyFingerprint, IReadOnlyList<string>? KnownDeviceIds = null);
+    string DeviceId, string ProtocolPublicKeyFingerprint, IReadOnlyList<string>? KnownDeviceIds = null)
+{
+    internal System.Threading.CancellationToken Retirement { get; init; }
+}
 
 /// <summary>A trusted lookup candidate; authentication still requires the shared handshake's signature and Finished checks.</summary>
 public sealed record RemoteControlHandshakeCandidate(
-    ProductHandshakePeerContext Peer, ReadOnlyMemory<byte> MessageAFrame, RemoteControlHandshakeSoa Soa);
+    ProductHandshakePeerContext Peer, ReadOnlyMemory<byte> MessageAFrame, RemoteControlHandshakeSoa Soa)
+{
+    internal System.Threading.CancellationToken Retirement { get; init; }
+}
 
 public sealed class RemoteControlHandshakeSoa
 {
@@ -108,7 +114,12 @@ public static partial class RemoteControlHandshakeBinding
         {
             throw new InvalidDataException("Remote-control MessageA protocol identity conflicts with its trusted SOA peer.");
         }
-        return new RemoteControlHandshakeCandidate(new ProductHandshakePeerContext(canonicalPeers[0], pins[0]), frame.ToArray(), soa);
+        var retirement = matches[0].Retirement;
+        if (matches.Any(p => p.Retirement != retirement))
+            throw new InvalidDataException("Multiple local enrollments matched the same peer.");
+        retirement.ThrowIfCancellationRequested();
+        return new RemoteControlHandshakeCandidate(new ProductHandshakePeerContext(canonicalPeers[0], pins[0]), frame.ToArray(), soa)
+            { Retirement = retirement };
     }
 
     public static byte[] PeerId(string deviceId) =>

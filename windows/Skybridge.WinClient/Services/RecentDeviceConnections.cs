@@ -28,6 +28,15 @@ internal sealed class RecentDeviceConnections
             TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
+    internal void Forget(RemoteControlIdentityStore.RememberedPeer selected)
+    {
+        int removed;
+        lock (_gate)
+            removed = _visits.RemoveAll(v => v.Device.DeviceId == selected.Id &&
+                string.Equals(v.Device.Fingerprint, selected.Fingerprint, StringComparison.OrdinalIgnoreCase));
+        if (removed != 0) Changed?.Invoke();
+    }
+
     internal IReadOnlyList<RecentDeviceConnection> Read(AccountAudioAuthorization? account,
         IReadOnlyList<RemoteControlIdentityStore.RememberedPeer> remembered)
     {

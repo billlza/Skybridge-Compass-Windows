@@ -49,6 +49,7 @@ try {
     New-Item -ItemType Directory -Path $tempRoot | Out-Null
 
     $programXml = [System.Security.SecurityElement]::Escape($testProgram)
+    $clientDirXml = [System.Security.SecurityElement]::Escape((Resolve-Path -LiteralPath (Join-Path $RepoRoot "windows/Skybridge.WinClient")).Path)
     $compileItems = @("    <Compile Include=""$programXml"" />")
     foreach ($sourceFile in $sourceFiles) {
         $sourceFileXml = [System.Security.SecurityElement]::Escape($sourceFile)
@@ -76,6 +77,8 @@ $compileItemText
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" PrivateAssets="all" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <EmbeddedResource Include="$clientDirXml/Services/Messaging/schema.sql" LogicalName="SkyBridge.Messages.Schema" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
     <PackageReference Include="Concentus" Version="2.2.3" />
@@ -344,6 +347,15 @@ AssertResolvedAction(
     WorkspaceActionGateId.CanToggleTopBarTheme,
     true,
     "top bar Theme");
+
+var background = topBarReadyState with { IsBusy = true, InteractiveActionBusy = false };
+var topBarDuringScan = new WorkspaceCommandAvailability(coordinator, () => background);
+AssertEqual(true, topBarDuringScan.CanToggleTopBarTheme(), "automatic discovery keeps appearance enabled");
+AssertEqual(true, topBarDuringScan.CanOpenTopBarNotifications(), "automatic discovery keeps notifications enabled");
+AssertEqual(true, coordinator.BuildActionGateSnapshot(background).CanToggleTopBarTheme, "appearance render during automatic discovery");
+AssertEqual(false, coordinator.CanToggleTopBarTheme(background with { InteractiveActionBusy = true }), "appearance must not interrupt a picker");
+AssertEqual(false, coordinator.CanOpenTopBarNotifications(background with { InteractiveActionBusy = true }), "notifications must not interrupt a picker");
+AssertEqual(false, coordinator.CanToggleTopBarTheme(topBarReadyState with { IsBusy = true }), "manual discovery still owns its action");
 
 var topBarBlockedState = BuildCommandState(liveReady: true);
 topBarStatusClient.CanOpenNotificationsValue = false;

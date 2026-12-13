@@ -129,21 +129,21 @@ internal static class LanProductControlResponder
             var trustedPeers = readTrusted() ?? throw new InvalidOperationException("MAIN pairing authority is unavailable.");
             if (trustedPeers.Count is < 1 or > 64)
                 throw new InvalidOperationException("MAIN admission requires a bounded existing trusted peer set.");
-            var trusted = trustedPeers.Select(peer => new RemoteControlTrustedPeer(peer.DeviceId,
-                peer.ProtocolPublicKeyFingerprint, peer.KnownDeviceIds?.ToArray())).ToArray();
+            var trusted = trustedPeers.Select(peer => peer with { KnownDeviceIds = peer.KnownDeviceIds?.ToArray() }).ToArray();
             // This resolves a candidate only. Signature verification and both FIN1
             // checks must finish before transferring the sole reader to MAIN.
             var candidate = RemoteControlHandshakeBinding.ValidateAndResolveMessageA(firstFrame, localPairing.DeviceId, trusted);
+            using var authorization = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, candidate.Retirement);
             using (var handshake = await HandshakeAndReleaseCryptoAsync(createCrypto, handshakeTransport,
-                candidate, cancellationToken).ConfigureAwait(false))
+                candidate, authorization.Token).ConfigureAwait(false))
             {
                 session = new(transport, handshake.Keys, candidate.Peer, localIdentity, controlEndpoint: null,
                     remoteAddress, cancellationToken, handshake.LocalProtocolIdentity, handshake.PeerProtocolIdentity,
-                    handshake.ExportInitiatorExtensions(), negotiatedSuite: handshake.SuiteWireId);
+                    handshake.ExportInitiatorExtensions(), negotiatedSuite: handshake.SuiteWireId, retirement: candidate.Retirement);
                 transport = null;
             }
-            await session.CompleteAdmissionAsync(cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
+            await session.CompleteAdmissionAsync(authorization.Token).ConfigureAwait(false);
+            authorization.Token.ThrowIfCancellationRequested();
             return new LanIncomingControlResult.Main(session);
         }
         catch (Exception failure)

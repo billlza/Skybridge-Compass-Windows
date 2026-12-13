@@ -237,7 +237,7 @@ internal sealed class WindowsLiveConnectionCodes(
                     sessionToken.ThrowIfCancellationRequested();
                     setupLink.Dispose();
                     (hosting ? connecting : setup).CancelAfter(Timeout.InfiniteTimeSpan);
-                    var trust = identity.FindWebRtcIdentity(remoteId, fingerprint);
+                    using var trust = new RemoteControlIdentityStore.WebRtcReview(identity, remoteId, fingerprint, op.Stop.Cancel);
                     using var keys = store.RequireEstablishedKeys(established, out var establishedSuite);
                     void CommitFile(Action commit)
                     {
@@ -245,12 +245,12 @@ internal sealed class WindowsLiveConnectionCodes(
                         {
                             token.ThrowIfCancellationRequested();
                             if (!ReferenceEquals(_current, op)) throw new OperationCanceledException(token);
-                            identity.FindWebRtcIdentity(remoteId, fingerprint);
+                            trust.RequireCurrent();
                             commit();
                         }
                     }
-                    var policy = new WebRtcPairingPolicy(trust.Compared != null, trust.PreviouslyTrusted != null, compare,
-                        (verifiedPeer, ct) => CommitFile(() => identity.RememberComparedWebRtcPeer(verifiedPeer, ct)));
+                    var policy = new WebRtcPairingPolicy(trust.Compared, trust.PreviouslyTrusted, compare,
+                        (verifiedPeer, ct) => CommitFile(() => trust.Remember(verifiedPeer, ct)));
                     await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, localJoin, settings, receive, CommitFile,
                         peer.RoomIdentity, ct => api.FetchDesktopMediaAsync(room, role, signalingCredential, ct));
                     using var running = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -272,6 +272,7 @@ internal sealed class WindowsLiveConnectionCodes(
                         {
                             token.ThrowIfCancellationRequested();
                             if (!ReferenceEquals(_current, op)) throw new OperationCanceledException(token);
+                            trust.RequireCurrent();
                             op.Identity = identity;
                             _fileSession = secure;
                         }
