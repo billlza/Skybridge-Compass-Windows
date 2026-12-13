@@ -1,10 +1,5 @@
 namespace Skybridge.WinClient.Services.FileTransfer;
 
-internal sealed record DraftFile(string Path, bool IsFolder)
-{
-    public string Name => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Path));
-}
-
 // Accessed under the file workspace state lock. A verified receipt retires one file.
 // A partial batch keeps its authenticated recipient even as the user adds more files.
 internal sealed class FileSelectionDraft

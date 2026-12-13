@@ -12,6 +12,7 @@ internal static class ShellInteractionTests
         ("late transfer snapshots cannot rearm cleared, muted or newer notifications", DelayedTransferNotificationsAsync),
         ("recent connections omit active, remembered and other-account peers", RecentDevicesAsync),
         ("file batches append distinct selections and retain their authenticated recipient until cleared", DraftAsync),
+        ("media preview follows the 24 Mac file extensions without changing a pending transfer", PreviewAsync),
         ("transfer history survives restart and respects clear and opt-out ordering", HistoryAsync),
         ("clearing a full transfer archive survives reopen and leaves received files intact", FullHistoryAsync),
         ("appearance menu and settings share persisted theme ownership", AppearanceAsync),
@@ -39,6 +40,40 @@ internal static class ShellInteractionTests
             "Equal display names merged distinct devices or a remembered peer was duplicated.");
         owner.Revoke();
         Check(recent.Read(owner, []).Count == 0, "A revoked account exposed a recent peer.");
+        return Task.CompletedTask;
+    }
+
+    private static Task PreviewAsync()
+    {
+        var draft = new FileSelectionDraft();
+        string Local(string name) => Path.GetFullPath(name);
+        foreach (var (kind, group) in new[]
+        {
+            (DraftMediaKind.Image, "jpg jpeg png gif bmp tiff tif heic heif webp"),
+            (DraftMediaKind.Video, "mp4 mov avi mkv wmv flv m4v"),
+            (DraftMediaKind.Audio, "mp3 wav aac flac m4a aiff aif")
+        })
+        {
+            foreach (var extension in group.Split(' '))
+            {
+                var path = Local("待传送." + extension.ToUpperInvariant());
+                Check(draft.TryAdd([path], false), "Failed to stage a supported media file.");
+                var item = draft.Files.Last();
+                Check(item.MediaKind == kind && item.CanPreview && !new DraftFile(path, true).CanPreview,
+                    "A folder acquired a preview, or the selected item lost its media type.");
+            }
+        }
+        var original = draft.Files;
+        draft.Bind("peer", "signer");
+        draft.MarkDeliveryUnconfirmed(original[0]);
+        foreach (var name in new[] { ".jpg", "photo.jpeg.exe", "archive.zip", "list.m3u8", "note", "video.mp4.txt" })
+            Check(!new DraftFile(Local(name), false).CanPreview, "Unrelated file received media controls.");
+        Check(original.Count == 24 && draft.Files.All(file => file.CanPreview) &&
+            draft.Files.Zip(original).All(pair => ReferenceEquals(pair.First, pair.Second)) &&
+            draft.NeedsReceiptCheck && !draft.Accepts("other", "signer"), "Preview eligibility mutated a pending transfer.");
+        draft.Remove(original[0]);
+        Check(draft.TryAdd([original[0].Path], false) && !ReferenceEquals(draft.Files.Last(), original[0]),
+            "Re-adding a path revived its retired selection.");
         return Task.CompletedTask;
     }
 

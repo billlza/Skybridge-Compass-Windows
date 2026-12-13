@@ -85,6 +85,7 @@ public sealed partial class MainWindow
     {
         if (_hostShutdownInProgress) return;
         var (files, sending) = _fileTransferWorkspace.DraftSnapshot();
+        RetireFilePreviews(sending ? null : files);
         DraftPanel.Visibility = files.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         DraftFiles.ItemsSource = files;
         DraftFiles.IsEnabled = DraftClear.IsEnabled = DraftSend.IsEnabled = !sending;

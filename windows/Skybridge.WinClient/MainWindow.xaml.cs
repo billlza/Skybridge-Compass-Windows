@@ -216,6 +216,7 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        RetireFilePreviews();
         DisposeDesktopMotion();
         DisposeWindowLifetime();
         AppWindow.Closing -= OnWindowClosing;
@@ -281,6 +282,7 @@ public sealed partial class MainWindow : Window
         _hostShutdownInProgress = true;
         try
         {
+            RetireFilePreviews();
             if (_fileOperator is { } files)
             {
                 await files.DisposeAsync();

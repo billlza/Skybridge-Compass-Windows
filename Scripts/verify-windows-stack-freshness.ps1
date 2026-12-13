@@ -128,6 +128,11 @@ $windowsPackageTypes = @($project.SelectNodes("/Project/PropertyGroup/WindowsPac
     ForEach-Object { $_.InnerText.Trim() })
 $windowsAppSdkVersion = Get-PackageReferenceVersion -Project $project -PackageId "Microsoft.WindowsAppSDK"
 $buildToolsVersion = Get-PackageReferenceVersion -Project $project -PackageId "Microsoft.Windows.SDK.BuildTools"
+$previewProject = [xml](Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'Scripts/DesktopPreviewSmoke/DesktopPreviewSmoke.csproj'))
+foreach ($id in @('Microsoft.WindowsAppSDK','Microsoft.Windows.SDK.BuildTools')) {
+    $previewVersion = Get-PackageReferenceVersion -Project $previewProject -PackageId $id
+    Assert-True -Condition ($previewVersion -eq (Get-PackageReferenceVersion -Project $project -PackageId $id)) -Message "The preview host must use the client version of $id"
+}
 $qrCoderVersion = Get-PackageReferenceVersion -Project $project -PackageId "QRCoder"
 $vorticeDirect3D12Version = Get-PackageReferenceVersion -Project $project -PackageId "Vortice.Direct3D12"
 $vorticeDxgiVersion = Get-PackageReferenceVersion -Project $project -PackageId "Vortice.DXGI"

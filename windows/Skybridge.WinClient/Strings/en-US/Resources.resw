@@ -2158,6 +2158,9 @@
   <data name="FileTransferDraftCheckReceipt" xml:space="preserve"><value>Check whether the recipient already received this file.</value></data>
   <data name="FileTransferDraftResend" xml:space="preserve"><value>Send again</value></data>
   <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>Selected files</value></data>
+  <data name="FileTransferDraftPreview.Content" xml:space="preserve"><value>Preview</value></data>
+  <data name="FileTransferDraftPreviewError" xml:space="preserve"><value>Unable to preview this file. Check that it is readable and that this computer supports the format.</value></data>
+  <data name="FileTransferDraftSizeUnavailable" xml:space="preserve"><value>Size unavailable</value></data>
   <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>Remove</value></data>
   <data name="FileTransferDraftPause.Content" xml:space="preserve"><value>Pause</value></data>
   <data name="FileTransferContinue" xml:space="preserve"><value>Continue…</value></data>

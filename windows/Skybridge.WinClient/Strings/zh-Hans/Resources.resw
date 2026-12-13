@@ -2114,6 +2114,9 @@
   <data name="FileTransferDraftCheckReceipt" xml:space="preserve"><value>请先核对接收方是否已收到这个文件。</value></data>
   <data name="FileTransferDraftResend" xml:space="preserve"><value>再次发送</value></data>
   <data name="FileTransferDraftHeading.Text" xml:space="preserve"><value>待发送文件</value></data>
+  <data name="FileTransferDraftPreview.Content" xml:space="preserve"><value>预览</value></data>
+  <data name="FileTransferDraftPreviewError" xml:space="preserve"><value>无法预览此文件。请检查文件是否可读，以及系统是否支持该格式。</value></data>
+  <data name="FileTransferDraftSizeUnavailable" xml:space="preserve"><value>无法读取大小</value></data>
   <data name="FileTransferDraftRemove.Content" xml:space="preserve"><value>移除</value></data>
   <data name="FileTransferDraftPause.Content" xml:space="preserve"><value>暂停</value></data>
   <data name="FileTransferContinue" xml:space="preserve"><value>继续传输…</value></data>

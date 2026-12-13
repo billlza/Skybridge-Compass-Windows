@@ -48,6 +48,8 @@ foreach ($signal in @(
     "name: Windows Portability",
     'dotnet $contractAssembly --native-webrtc-file-transfer $releaseHelper',
     'dotnet $contractAssembly --native-desktop-power',
+    'Scripts/DesktopPreviewSmoke/DesktopPreviewSmoke.csproj',
+    'Native file preview verification failed',
     'msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e',
     'dotnet $contractAssembly --audio-alac-product',
     '--audio-alac-package $state',

@@ -1043,9 +1043,15 @@
              EnhancedHistoryRowView's own ultraThinMaterial card. No inline Button.
              =================================================================== -->
         <DataTemplate x:Key="PendingFileItemTemplate">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="{Binding Name}" ToolTipService.ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                <Button Grid.Column="1" x:Uid="FileTransferDraftRemove" Content="Remove" Click="OnEditDraft" AutomationProperties.AutomationId="Skybridge.FileTransfer.Draft.Remove" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" ToolTipService.ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock DataContextChanged="OnDraftSizeChanged" Style="{ThemeResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" Opacity="0.75" />
+                </StackPanel>
+                <Button Grid.Column="1" x:Uid="FileTransferDraftPreview" Content="Preview" Click="OnPreviewDraft"
+                        Visibility="{Binding CanPreview, Converter={StaticResource BoolToVisibilityConverter}}"
+                        AutomationProperties.HelpText="{Binding Name}" AutomationProperties.AutomationId="Skybridge.FileTransfer.Draft.Preview" />
+                <Button Grid.Column="2" x:Uid="FileTransferDraftRemove" Content="Remove" Click="OnEditDraft" AutomationProperties.AutomationId="Skybridge.FileTransfer.Draft.Remove" />
             </Grid>
         </DataTemplate>
 
