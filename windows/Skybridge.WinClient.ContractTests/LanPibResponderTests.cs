@@ -12,6 +12,7 @@ internal static class LanPibResponderTests
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
         ("file PIB displays both pages' comparison before signed confirm and cannot commit on one vote", EarlyComparison),
+        ("PIB delayed preview after pin rejection cannot satisfy the next comparison", RetryAfterRejectedPreview),
         ("PIB delayed candidate sends cannot revive a confirmed or pending decision", LateSend),
         ("PIB matching confirmation drains only its own read-only preview", IndependentDisplays),
         ("PIB owning listener cancellation retires the comparison without granting trust", PreviewCanceled),
@@ -186,6 +187,51 @@ internal static class LanPibResponderTests
         Require(!pending.IsCompleted && f.Commits == 0 && f.Trusted.Length == 0, "The other peer alone granted trust.");
         vote.SetResult(true);
         Require((await pending).Accepted && f.Commits == 1 && f.Approvals == 1 && f.Previews == 1, "The exact signed decision was not consumed once.");
+    }
+
+    private static async Task RetryAfterRejectedPreview()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = limit.Token;
+        var f = new Fixture();
+        var screen = new LanFileFirstPairTests.Operator();
+        var first = f.Candidate();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Preview = async (request, token) =>
+        {
+            if (request.Candidate == first)
+            {
+                blocked.SetResult();
+                await resume.Task.WaitAsync(token);
+            }
+            await screen.ShowCodeAsync(request, token);
+        };
+        f.Show = screen.ShowAsync;
+        f.Responder.CandidateSent(first, ct);
+        await blocked.Task.WaitAsync(ct);
+        try
+        {
+            LanPibValidation.RequireCandidateBindings(f.Request, first, new string('c', 64), LanPibCanonical.Milliseconds(f.Clock.Reference));
+            throw new InvalidOperationException("An unexpected signing pin was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message == "PIB candidate differs from its request, target or expected signing pin.")
+        {
+            var dismiss = screen.DismissRejectedAsync(ct);
+            Require(!dismiss.IsCompleted, "A delayed display was abandoned.");
+            resume.SetResult();
+            await dismiss;
+        }
+        Require(f.Approvals == 0 && f.Commits == 0, "An ignored comparison changed trust.");
+        var retry = f.NewRequest(0);
+        var current = f.Responder.CreateCandidate(retry, ct);
+        Require(current.TransactionId != first.TransactionId && retry.RequesterDeviceId == f.Request.RequesterDeviceId,
+            "Expected a new transaction for the same peer.");
+        f.Responder.CandidateSent(current, ct);
+        await screen.CompareAsync(LanPibCanonical.SasCode(retry, current), ct);
+        await Reject(() => f.Responder.ConfirmAsync(Fixture.MakeConfirm(retry, current, f.Clock.Reference), ct), "userRejected");
+        Require(screen.Decisions == 1 && f.Approvals == 1 && f.Previews == 2 && f.Commits == 0 && f.Trusted.Length == 0,
+            "The replacement preview crossed an authorization boundary.");
     }
 
     private static async Task LateSend()

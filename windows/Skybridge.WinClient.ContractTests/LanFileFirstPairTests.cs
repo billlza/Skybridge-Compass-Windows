@@ -2,29 +2,66 @@ using System.Net;
 using System.Net.Sockets;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using System.Threading.Channels;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.FileTransfer;
 using Skybridge.WinClient.Services.RemoteControl;
 
 internal static class LanFileFirstPairTests
 {
-    private sealed class Operator : ILanPibApprovalPresenter
+    internal sealed class Operator : ILanPibApprovalPresenter
     {
-        internal bool Accept;
-        internal TaskCompletionSource<string> Digits = NewDigits();
-        internal static TaskCompletionSource<string> NewDigits() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal int Decisions;
-        public Task ShowCodeAsync(LanPibApprovalRequest request, CancellationToken token)
+        private sealed class Preview(LanPibApprovalRequest request)
         {
-            request.RequireCurrent(); token.ThrowIfCancellationRequested();
-            Digits.TrySetResult(request.SasCode);
-            return Task.Delay(Timeout.Infinite, token);
+            internal LanPibApprovalRequest Request { get; } = request;
+            internal readonly TaskCompletionSource Dismiss = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            internal readonly TaskCompletionSource Removed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
+
+        private readonly Channel<Preview> _shown = Channel.CreateBounded<Preview>(1);
+        private Preview? _comparison;
+        internal bool Accept;
+        internal int Decisions;
+
+        public async Task ShowCodeAsync(LanPibApprovalRequest request, CancellationToken token)
+        {
+            request.RequireCurrent();
+            token.ThrowIfCancellationRequested();
+            var view = new Preview(request);
+            if (!_shown.Writer.TryWrite(view))
+                throw new InvalidOperationException("A pairing preview was still waiting for an operator.");
+            try { await view.Dismiss.Task.WaitAsync(token); }
+            finally { view.Removed.SetResult(); }
+        }
+
+        internal async Task CompareAsync(string digits, CancellationToken token)
+        {
+            var view = await _shown.Reader.ReadAsync(token);
+            view.Request.RequireCurrent();
+            if (view.Request.SasCode != digits || Interlocked.CompareExchange(ref _comparison, view, null) != null)
+                throw new InvalidOperationException("The screens did not show the same transaction.");
+        }
+
+        internal async Task DismissRejectedAsync(CancellationToken token)
+        {
+            // The client can reject the candidate before the responder's
+            // presentation task even starts. Dismiss this read-only view
+            // and wait for its removal before attempting the next pairing.
+            var view = await _shown.Reader.ReadAsync(token);
+            view.Request.RequireCurrent();
+            view.Dismiss.SetResult();
+            await view.Removed.Task.WaitAsync(token);
+        }
+
         public Task<bool> ShowAsync(LanPibApprovalRequest request, CancellationToken token)
         {
-            request.RequireCurrent(); token.ThrowIfCancellationRequested();
-            if (!Digits.Task.IsCompletedSuccessfully || Digits.Task.Result != request.SasCode)
-                throw new InvalidOperationException("Signed approval did not match the preview.");
+            request.RequireCurrent();
+            token.ThrowIfCancellationRequested();
+            var view = Interlocked.Exchange(ref _comparison, null);
+            if (view is null || !view.Removed.Task.IsCompletedSuccessfully ||
+                view.Request.Request.TransactionId != request.Request.TransactionId ||
+                view.Request.Candidate != request.Candidate || view.Request.SasCode != request.SasCode)
+                throw new InvalidOperationException("Signed approval did not match the retired preview.");
             Decisions++;
             return Task.FromResult(Accept);
         }
@@ -105,7 +142,8 @@ internal static class LanFileFirstPairTests
             int comparisons = 0;
             async Task<bool> Compare(string name, string code, CancellationToken token)
             {
-                Require(name == host.DeviceName && code == await approval.Digits.Task.WaitAsync(token), "The screens did not show the same transaction.");
+                Require(name == host.DeviceName, "The pairing screen named a different device.");
+                await approval.CompareAsync(code, token);
                 Require(left.FileTransferPeers.Count == 0 && right.FileTransferPeers.Count == 0, "A preview or local match prematurely committed a peer.");
                 Require(approval.Decisions == comparisons, "An unsigned candidate requested a receiving decision.");
                 comparisons++; return true;
@@ -143,15 +181,22 @@ internal static class LanFileFirstPairTests
                     (_, _, _) => Task.FromResult(true), ct.ThrowIfCancellationRequested, ct));
                 Require(left.FileTransferPeers.Count == 0 && right.FileTransferPeers.Count == 0, "A changed final ACK signer created trust.");
             }
-            approval.Digits = Operator.NewDigits();
             await MustFail(() => caller.ConnectControlAsync(selected, account, senderPort, ct, Compare, ct.ThrowIfCancellationRequested));
             Require(left.FileTransferPeers.Count == 0 && right.FileTransferPeers.Count == 0 && !ready.Task.IsCompleted,
                 "A receiving operator's refusal granted trust or opened MAIN.");
-            approval.Accept = true; approval.Digits = Operator.NewDigits();
             var impersonator = selected with { Peer = selected.Peer with { PublicKeyFingerprint = new string('c',64) } };
-            await MustFail(() => caller.ConnectControlAsync(impersonator, account, senderPort, ct, Compare, ct.ThrowIfCancellationRequested));
-            Require(left.FileTransferPeers.Count == 0 && right.FileTransferPeers.Count == 0, "A signer substitution created trust.");
-            approval.Digits = Operator.NewDigits();
+            try
+            {
+                await caller.ConnectControlAsync(impersonator, account, senderPort, ct, Compare, ct.ThrowIfCancellationRequested);
+                throw new InvalidOperationException("A different signer established a file session.");
+            }
+            catch (InvalidDataException error) when (error.Message == "PIB candidate differs from its request, target or expected signing pin.")
+            {
+                await approval.DismissRejectedAsync(ct);
+            }
+            Require(comparisons == 1 && approval.Decisions == 1 && left.FileTransferPeers.Count == 0 &&
+                right.FileTransferPeers.Count == 0 && !ready.Task.IsCompleted, "A signer substitution reached approval or created trust.");
+            approval.Accept = true;
             var outgoing = await caller.ConnectControlAsync(selected, account, senderPort, ct, Compare, ct.ThrowIfCancellationRequested);
             var incoming = await ready.Task.WaitAsync(ct);
             var expected = left.PublicMaterial.HasQPeriaptKey && host.HasQPeriaptKey
