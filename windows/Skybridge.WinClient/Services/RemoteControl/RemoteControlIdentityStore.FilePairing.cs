@@ -13,7 +13,7 @@ public sealed partial class RemoteControlIdentityStore
     // Discovery identifies a candidate and a route. Only the two signed decisions
     // authorize the initial signer. Later connections fetch fresh signed KEM material.
     internal async Task<PairedHandshakePlan> PrepareLanFilePeerAsync(string deviceId, string fingerprint, DiscoveryPeerEndpoint route,
-        Func<string, string, CancellationToken, Task<bool>> compare, Action requireCurrent, CancellationToken token)
+        Func<string, string, CancellationToken, Task<bool>>? compare, Action requireCurrent, CancellationToken token)
     {
         RequireCurrentMode();
         if (route.Service != SkyBridgeProtocolConstants.TcpControlDnsSdService || route.Provenance != "resolved-dns-sd-endpoint" ||
@@ -31,6 +31,7 @@ public sealed partial class RemoteControlIdentityStore
         }
         if (peer is null)
         {
+            if (compare is null) throw new UnauthorizedAccessException("Automatic connections cannot pair a new device.");
             using var transaction = CancellationTokenSource.CreateLinkedTokenSource(token);
             transaction.CancelAfter(TimeSpan.FromMinutes(5));
             peer = await PairSignerAsync(deviceId, fingerprint, route, compare, requireCurrent, transaction.Token).ConfigureAwait(false);

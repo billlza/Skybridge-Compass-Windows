@@ -180,6 +180,59 @@ internal sealed class DeviceMessageStore
         return true;
     }
 
+    // Separate purpose-bound records also work on version-one databases.
+    // Enabling automatic MAIN never implicitly approves clipboard transfer.
+    private static string GrantKey(MessagePeer peer, string purpose) =>
+        DeviceText.Digest("paired-permission/1", peer.Digest, purpose);
+
+    // This index only avoids opening every paired conversation. A match still
+    // needs both the protected grant and a fresh local trust decision.
+    internal static string FollowHint(MessagePeer peer) => GrantKey(peer, "follow");
+    internal HashSet<string> GrantHints() => Transaction((tx, _) =>
+    {
+        using var cmd = Command(tx, "SELECT peer FROM grants");
+        using var reader = cmd.ExecuteReader();
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read()) keys.Add(reader.GetString(0));
+        return keys;
+    });
+
+    private bool HasGrant(SqliteTransaction tx, MessagePeer peer, string purpose)
+    {
+        using var cmd = Command(tx, "SELECT proof FROM grants WHERE peer=$peer", ("$peer", GrantKey(peer, purpose)));
+        if (cmd.ExecuteScalar() is not byte[] proof) return false;
+        if (Open(peer, purpose, proof) is not null) throw new InvalidDataException("Invalid paired permission.");
+        return true;
+    }
+
+    private void Grant(SqliteTransaction tx, MessagePeer peer, string purpose, bool enable)
+    {
+        var key = GrantKey(peer, purpose);
+        if (enable)
+            Write(tx, "INSERT OR REPLACE INTO grants(peer,proof) VALUES($peer,$proof)",
+                ("$peer", key), ("$proof", Protect(peer, purpose, null)));
+        else Write(tx, "DELETE FROM grants WHERE peer=$peer", ("$peer", key));
+    }
+
+    private FollowMode ReadMode(SqliteTransaction tx, MessagePeer peer, bool allowed)
+    {
+        if (!allowed || !HasGrant(tx, peer, "follow")) return FollowMode.Manual;
+        return HasGrant(tx, peer, "follow/clipboard") ? FollowMode.ConnectWithClipboard : FollowMode.Connect;
+    }
+
+    internal FollowMode ReadFollow(MessagePeer peer, bool fullTrust) =>
+        Transaction((tx, _) => ReadMode(tx, peer, Allowed(tx, peer, fullTrust)));
+
+    internal void SetFollow(MessagePeer peer, bool fullTrust, FollowMode mode) => Transaction((tx, _) =>
+    {
+        if (!Enum.IsDefined(mode)) throw new InvalidDataException("Unknown auto-connect choice.");
+        if (mode != FollowMode.Manual && !Allowed(tx, peer, fullTrust))
+            throw new UnauthorizedAccessException("Device approval is required for automatic messages.");
+        Grant(tx, peer, "follow", mode != FollowMode.Manual);
+        Grant(tx, peer, "follow/clipboard", mode == FollowMode.ConnectWithClipboard);
+        return Write(tx, "UPDATE changes SET revision=revision+1");
+    });
+
     // A file-only pairing must not silently gain messaging access. It needs its own
     // local approval. Forgetting the peer also prevents the transport from binding.
     internal void SetPermission(MessagePeer peer, bool allow) => Transaction((tx, _) =>
@@ -189,6 +242,8 @@ internal sealed class DeviceMessageStore
                 ("$peer", peer.Digest), ("$proof", Protect(peer, "allow", null)));
         else
         {
+            Grant(tx, peer, "follow", false);
+            Grant(tx, peer, "follow/clipboard", false);
             Write(tx, "DELETE FROM grants WHERE peer=$peer", ("$peer", peer.Digest));
             Write(tx, "UPDATE inbox SET state=5,attempt=NULL,due=0 WHERE peer=$peer AND state IN (1,2)", ("$peer", peer.Digest));
         }
@@ -201,6 +256,7 @@ internal sealed class DeviceMessageStore
             var revision = Number(tx, "SELECT revision FROM changes");
             if (revision == after) return null;
             var allowed = Allowed(tx, peer, fullTrust);
+            var follow = ReadMode(tx, peer, allowed);
             var rows = new List<ConversationRow>();
             using var cmd = Command(tx, "SELECT id,state,body FROM inbox WHERE peer=$peer ORDER BY seq LIMIT 501", ("$peer", peer.Digest));
             using var cursor = cmd.ExecuteReader();
@@ -211,7 +267,7 @@ internal sealed class DeviceMessageStore
                 if (!Enum.IsDefined(state) || rows.Count == 500) throw new InvalidDataException("Invalid conversation history.");
                 rows.Add(new(Decode(peer, id, state == DeviceTextState.Received, (byte[])cursor[2]), state));
             }
-            return new(allowed, revision, rows);
+            return new(allowed, follow, revision, rows);
         });
 
     private void Insert(SqliteTransaction tx, MessagePeer peer, DeviceText text, DeviceTextState state, long now)

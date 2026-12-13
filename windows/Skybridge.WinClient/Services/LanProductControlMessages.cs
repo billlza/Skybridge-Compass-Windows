@@ -18,7 +18,7 @@ internal sealed record LanProductHeartbeat(double SentAt, string? DeviceId = nul
 internal sealed record LanProductPing(ulong Id);
 internal sealed record LanPeerDisconnecting(double SentAt, string? DeviceId = null, string? Reason = null);
 
-internal enum LanControlMessageKind { Identity, Heartbeat, Ping, Pong, Disconnecting, DeviceText, TextReceipt }
+internal enum LanControlMessageKind { Identity, Heartbeat, Ping, Pong, Disconnecting, DeviceText, TextReceipt, Clipboard }
 internal sealed record LanControlMessage(LanControlMessageKind Kind, JsonElement Payload);
 
 /// <summary>The existing single-discriminator AppMessage JSON used by compatible LAN peers.</summary>
@@ -70,12 +70,13 @@ internal static class LanProductControlMessages
             "ping" => LanControlMessageKind.Ping,
             "pong" => LanControlMessageKind.Pong,
             "peerDisconnecting" => LanControlMessageKind.Disconnecting,
+            "clipboard" => LanControlMessageKind.Clipboard,
             "textMessage" => LanControlMessageKind.DeviceText,
             "textMessageReceipt" => LanControlMessageKind.TextReceipt,
             _ => throw new InvalidDataException($"Unnegotiated AppMessage kind: {message.Name}.")
         };
         var payload = message.Value;
-        if (kind is LanControlMessageKind.DeviceText or LanControlMessageKind.TextReceipt &&
+        if (kind is LanControlMessageKind.DeviceText or LanControlMessageKind.TextReceipt or LanControlMessageKind.Clipboard &&
             payload.TryGetProperty("_0", out var legacy))
         {
             // Older Swift enum encoders wrapped the single associated value in _0.
@@ -160,6 +161,7 @@ internal static class LanProductControlMessages
         LanControlMessageKind.Ping => "ping",
         LanControlMessageKind.Pong => "pong",
         LanControlMessageKind.Disconnecting => "peerDisconnecting",
+        LanControlMessageKind.Clipboard => "clipboard",
         LanControlMessageKind.DeviceText => "textMessage",
         LanControlMessageKind.TextReceipt => "textMessageReceipt",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))

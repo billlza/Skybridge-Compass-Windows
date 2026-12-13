@@ -138,6 +138,7 @@ public sealed partial class MainWindow : Window
         ConfigureWindowLifetime();
         ConfigureAccountDevices();
         ConfigureAudioReception();
+        ConfigureFollow();
         SizeAndCenter();
         _operatorServer = new AppOperatorServer(DispatchOperatorAsync,
             error => WindowsRuntimeLog.Write(WindowsLogLevel.Error, "AppOperator", error.GetType().Name));
@@ -295,6 +296,7 @@ public sealed partial class MainWindow : Window
                 _operatorServer = null;
             }
             if (_remoteControlViewer is { } viewer) await viewer.CloseForShutdownAsync();
+            await StopFollowAsync();
             await StopAudioReceptionAsync();
             await StopAccountDevicesAsync();
             await _liveCodes.DisposeAsync();

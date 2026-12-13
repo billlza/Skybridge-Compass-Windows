@@ -2554,4 +2554,22 @@
   <data name="DeviceTextCapacity" xml:space="preserve">
     <value>送信待ちキューが満杯です。接続して未送信のメッセージを送ってください。</value>
   </data>
+  <data name="DeviceTextFollow" xml:space="preserve">
+    <value>フォロー自動接続</value>
+  </data>
+  <data name="DeviceTextManual" xml:space="preserve">
+    <value>手動で接続</value>
+  </data>
+  <data name="DeviceTextConnect" xml:space="preserve">
+    <value>自動で接続</value>
+  </data>
+  <data name="DeviceTextConnectWithClipboard" xml:space="preserve">
+    <value>自動接続してクリップボードを共有</value>
+  </data>
+  <data name="DeviceTextFollowHint" xml:space="preserve">
+    <value>検出中のデバイスのみ接続します。リモート画面は開きません。共有すると新しくコピーしたテキストと画像を双方向で同期します。デバイスとクリップボードの全体設定も適用されます。</value>
+  </data>
+  <data name="DeviceTextSuspended" xml:space="preserve">
+    <value>許可の変更を保存できないため共有を停止しました。ストレージを確認し、再度設定してください。</value>
+  </data>
 </root>

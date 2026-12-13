@@ -71,4 +71,5 @@ internal sealed class MessagePeer
 
 internal enum DeviceTextState { Received, Queued, AwaitingReceipt, Delivered, Failed, Expired }
 internal sealed record ConversationRow(DeviceText Letter, DeviceTextState State);
-internal sealed record DeviceConversation(bool Allowed, long Revision, IReadOnlyList<ConversationRow> Items);
+internal enum FollowMode { Manual, Connect, ConnectWithClipboard }
+internal sealed record DeviceConversation(bool Allowed, FollowMode Follow, long Revision, IReadOnlyList<ConversationRow> Items);

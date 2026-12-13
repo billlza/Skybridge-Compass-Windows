@@ -30,6 +30,21 @@ internal sealed class WindowsRemoteClipboard(Func<Action, bool> enqueue) : IRemo
 
     public uint Sequence => GetClipboardSequenceNumber();
 
+    // Never export this application's own connection codes or commands as
+    // follow-along data. Treat an unknown source as ineligible too.
+    internal static bool IsApplicationSource()
+    {
+        var owner = GetClipboardOwner();
+        return owner == IntPtr.Zero || GetWindowThreadProcessId(owner, out uint pid) == 0 ||
+            pid == 0 || pid == Environment.ProcessId;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetClipboardOwner();
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
     public Task<RemoteClipboardPayload?> ReadAsync(uint expected, Func<bool> current, CancellationToken token) =>
         OnWindowAsync<RemoteClipboardPayload?>(async () =>
         {

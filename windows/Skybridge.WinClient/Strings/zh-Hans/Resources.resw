@@ -2554,4 +2554,22 @@
   <data name="DeviceTextCapacity" xml:space="preserve">
     <value>消息队列已满。请先连接对方设备，完成待发消息。</value>
   </data>
+  <data name="DeviceTextFollow" xml:space="preserve">
+    <value>随航自动连接</value>
+  </data>
+  <data name="DeviceTextManual" xml:space="preserve">
+    <value>仅手动连接</value>
+  </data>
+  <data name="DeviceTextConnect" xml:space="preserve">
+    <value>自动连接此设备</value>
+  </data>
+  <data name="DeviceTextConnectWithClipboard" xml:space="preserve">
+    <value>自动连接并共享剪贴板</value>
+  </data>
+  <data name="DeviceTextFollowHint" xml:space="preserve">
+    <value>仅在设备可发现时连接，不会打开远程桌面。共享会双向同步新复制的文字和图片。设备设置和剪贴板总开关仍然有效。</value>
+  </data>
+  <data name="DeviceTextSuspended" xml:space="preserve">
+    <value>授权变更未保存，当前已暂停共享。请检查存储并重新选择设置。</value>
+  </data>
 </root>

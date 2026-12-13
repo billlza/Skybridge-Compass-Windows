@@ -71,6 +71,10 @@ public sealed partial class MainWindow
         private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
         private readonly TextBox _draft = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 116 };
         private readonly Button _permission = new();
+        private readonly ComboBox _follow = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+        private readonly TextBlock _followHint = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        private FollowMode _mode;
+        private bool _projecting;
         private readonly Button _send = new() { HorizontalAlignment = HorizontalAlignment.Right };
         private long? _revision;
         private bool _allowed;
@@ -99,10 +103,17 @@ public sealed partial class MainWindow
             });
             panel.Children.Add(new ScrollViewer
             {
-                Content = _rows, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+                Content = _rows, MaxHeight = 196, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             });
             panel.Children.Add(_status);
             panel.Children.Add(_permission);
+            _follow.Header = Label("Follow");
+            foreach (string option in new[] { "Manual", "Connect", "ConnectWithClipboard" })
+                _follow.Items.Add(Label(option));
+            _follow.IsEnabled = false;
+            _followHint.Text = Label("FollowHint");
+            panel.Children.Add(_follow);
+            panel.Children.Add(_followHint);
             panel.Children.Add(_draft);
             panel.Children.Add(_send);
             AutomationProperties.SetLiveSetting(_status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
@@ -114,6 +125,11 @@ public sealed partial class MainWindow
             _draft.TextChanged += (_, _) => UpdateControls();
             _send.Click += async (_, _) => await UpdateAsync(Change.Send);
             _permission.Click += async (_, _) => await UpdateAsync(Change.Permission);
+            _follow.SelectionChanged += async (_, _) =>
+            {
+                if (!_projecting && !_busy && _allowed && _follow.SelectedIndex >= 0 && _follow.SelectedIndex != (int)_mode)
+                    await UpdateAsync(Change.Follow);
+            };
             _refresh.Tick += Tick;
             Dialog.Opened += async (_, _) =>
             {
@@ -123,15 +139,16 @@ public sealed partial class MainWindow
         }
 
         private string Label(string key) => _host.RemoteControlText("DeviceText" + key);
-        private enum Change { Refresh, Send, Permission }
+        private enum Change { Refresh, Send, Permission, Follow }
 
         private async void Tick(object? sender, object args) => await UpdateAsync(Change.Refresh);
 
         private void UpdateControls()
         {
-            _draft.IsEnabled = _allowed && !_busy;
-            _send.IsEnabled = _allowed && !_busy && !string.IsNullOrWhiteSpace(_draft.Text);
+            _draft.IsEnabled = _allowed && !_busy && !_box.Suspended;
+            _send.IsEnabled = _draft.IsEnabled && !string.IsNullOrWhiteSpace(_draft.Text);
             _permission.IsEnabled = !_busy;
+            _follow.IsEnabled = !_busy && _allowed;
         }
 
         private async Task UpdateAsync(Change operation)
@@ -162,6 +179,14 @@ public sealed partial class MainWindow
                     await Task.Run(() => _box.SetPermission(enable), _token);
                     if (_closed || _token.IsCancellationRequested) return;
                     _host._remoteControlWorkspace.WakeMessages(_box);
+                    _host.RefreshFollow();
+                }
+                else if (operation == Change.Follow)
+                {
+                    var selected = (FollowMode)_follow.SelectedIndex;
+                    await Task.Run(() => _box.SetFollow(selected), _token);
+                    _host.RefreshFollow();
+                    if (_closed || _token.IsCancellationRequested) return;
                 }
                 var revision = _revision;
                 var data = await Task.Run(() => _box.Read(revision), _token);
@@ -180,10 +205,13 @@ public sealed partial class MainWindow
                 if (!_closed && change == _change && !_token.IsCancellationRequested)
                 {
                     _refresh.Stop();
+                    if (_box.Suspended) _host.RefreshFollow();
                     _revision = null;
                     _allowed = false;
                     _rows.Children.Clear();
                     _permission.Visibility = Visibility.Collapsed;
+                    _follow.Visibility = Visibility.Collapsed;
+                    _followHint.Visibility = Visibility.Collapsed;
                     _status.Text = Label("Failure");
                 }
             }
@@ -199,9 +227,14 @@ public sealed partial class MainWindow
         {
             _revision = data.Revision;
             _allowed = data.Allowed;
+            _mode = data.Follow;
+            _projecting = true;
+            try { _follow.SelectedIndex = (int)_mode; }
+            finally { _projecting = false; }
+            _follow.Visibility = _followHint.Visibility = _allowed ? Visibility.Visible : Visibility.Collapsed;
             _permission.Visibility = _box.FullTrust ? Visibility.Collapsed : Visibility.Visible;
             _permission.Content = Label(_allowed ? "Stop" : "Allow");
-            _status.Text = Label(_allowed ? "Offline" : "Consent");
+            _status.Text = Label(_box.Suspended ? "Suspended" : _allowed ? "Offline" : "Consent");
             _rows.Children.Clear();
             foreach (var item in data.Items)
             {

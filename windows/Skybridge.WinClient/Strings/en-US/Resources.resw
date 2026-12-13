@@ -2598,4 +2598,22 @@
   <data name="DeviceTextCapacity" xml:space="preserve">
     <value>Message queue full. Connect to the peer to finish pending deliveries.</value>
   </data>
+  <data name="DeviceTextFollow" xml:space="preserve">
+    <value>Follow-along connection</value>
+  </data>
+  <data name="DeviceTextManual" xml:space="preserve">
+    <value>Connect manually</value>
+  </data>
+  <data name="DeviceTextConnect" xml:space="preserve">
+    <value>Connect automatically</value>
+  </data>
+  <data name="DeviceTextConnectWithClipboard" xml:space="preserve">
+    <value>Auto-connect and share clipboard</value>
+  </data>
+  <data name="DeviceTextFollowHint" xml:space="preserve">
+    <value>Only discovered devices connect. No desktop opens. Sharing syncs newly copied text and images in both directions. Device and clipboard settings still apply.</value>
+  </data>
+  <data name="DeviceTextSuspended" xml:space="preserve">
+    <value>The permission change was not saved. Sharing is paused. Check storage, then choose the setting again.</value>
+  </data>
 </root>

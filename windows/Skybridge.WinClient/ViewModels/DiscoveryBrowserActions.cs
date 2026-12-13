@@ -50,6 +50,8 @@ internal sealed class DiscoveryBrowserActions
         _setDiscoveryBrowserStatus = setDiscoveryBrowserStatus;
     }
 
+    internal event Action<DiscoveryBrowserSnapshot?>? Published;
+
     public Task StartAsync() =>
         RunAsync(DiscoveryBrowserAction.Start);
 
@@ -90,10 +92,11 @@ internal sealed class DiscoveryBrowserActions
 
             _discoveryBrowserClient.TryPublish(
                 snapshot,
-                current => _connectionResultProjector.ApplyDiscoveryBrowserResult(
-                    action,
-                    current,
-                    _getPairingStatus()));
+                current =>
+                {
+                    _connectionResultProjector.ApplyDiscoveryBrowserResult(action, current, _getPairingStatus());
+                    Published?.Invoke(action == DiscoveryBrowserAction.Stop ? null : current);
+                });
         };
 
         if (scheduled) return _busyCoordinator.RunScheduledDiscoveryAsync(execute);

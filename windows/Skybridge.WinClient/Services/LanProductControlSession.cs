@@ -662,6 +662,9 @@ internal sealed partial class LanProductControlSession : IAsyncDisposable
                         _receivedAdmissionPong = true;
                         if (_remoteIdentity is not null) _admitted.TrySetResult();
                         break;
+                    case LanControlMessageKind.Clipboard:
+                        Volatile.Read(ref _directClipboard)?.Offer(this, message);
+                        break;
                     case LanControlMessageKind.DeviceText:
                     case LanControlMessageKind.TextReceipt:
                         OfferMessage(message, plaintext.Length);

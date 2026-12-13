@@ -10,7 +10,17 @@ internal sealed class RemoteClipboardHub(IRemoteClipboardPort port, bool enabled
     private CancellationTokenSource? _permission = enabled ? new() : null;
     internal IRemoteClipboardPort Port { get; } = port;
     internal object Gate { get; } = new();
-    internal RemoteClipboardSession? Owner { get; set; }
+    private RemoteClipboardSession? _owner;
+    internal long OwnershipVersion { get; private set; }
+    internal RemoteClipboardSession? Owner
+    {
+        get => _owner;
+        set
+        {
+            if (!ReferenceEquals(_owner, value)) ++OwnershipVersion;
+            _owner = value;
+        }
+    }
     internal bool HasOwner { get { lock (Gate) return Owner is not null; } }
     internal bool Enabled { get { lock (Gate) return _permission is not null && currentAccount?.Invoke() != false; } }
     internal event Action? Changed;
@@ -37,6 +47,7 @@ internal sealed class RemoteClipboardHub(IRemoteClipboardPort port, bool enabled
             if (value == (_permission is not null)) return;
             retired = _permission;
             _permission = value ? new() : null;
+            ++OwnershipVersion;
             Owner = null;
         }
         try { retired?.Cancel(); }

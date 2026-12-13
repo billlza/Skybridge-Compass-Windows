@@ -26,7 +26,38 @@ internal sealed partial class LanProductControlSession
             throw new UnauthorizedAccessException("Message session already belongs to another account.");
     }
 
-    private bool OwnsMessages(DeviceMailbox mailbox) =>
+    private DirectClipboard? _directClipboard;
+    internal void UseDirectClipboard(DirectClipboard? owner) => Volatile.Write(ref _directClipboard, owner);
+
+    internal async Task SubmitClipboardAsync(FollowApproval approval, DirectClipboard owner,
+        DirectClipboardPayload payload, Func<bool> current, CancellationToken token)
+    {
+        var bytes = LanProductControlMessages.Encode(LanControlMessageKind.Clipboard, payload);
+        try
+        {
+            await _transport.SendAdmittedAsync(() =>
+            {
+                approval.RequireCurrent();
+                if (!IsReady || IsUsb || !OwnsMessages(approval.Mailbox) ||
+                    approval.Mode != FollowMode.ConnectWithClipboard || !ReferenceEquals(Volatile.Read(ref _directClipboard), owner) || !current())
+                    throw new UnauthorizedAccessException("The direct clipboard grant has ended.");
+                return ProductControlTrafficPadding.Wrap(WebRtcControlChannelCodec.EncryptAppleLegacyAppPayload(bytes, _appKeys));
+            }, token).ConfigureAwait(false);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    internal FollowApproval? Automatic { get; private set; }
+    internal void StartAutomatic(FollowApproval approval)
+    {
+        approval.RequireCurrent();
+        if (IsUsb || LocalFileTransferPort.HasValue || Automatic is not null)
+            throw new UnauthorizedAccessException("Invalid background session.");
+        AttachMessages(approval.Mailbox);
+        Automatic = approval;
+    }
+
+    internal bool OwnsMessages(DeviceMailbox mailbox) =>
         _messageOwner.Task.IsCompletedSuccessfully && ReferenceEquals(_messageOwner.Task.Result.Owner, mailbox.Owner) &&
         _messageOwner.Task.Result.Peer.Digest == mailbox.Peer.Digest;
 

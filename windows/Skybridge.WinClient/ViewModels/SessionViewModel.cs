@@ -906,6 +906,11 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
 
     public ObservableCollection<WorkspaceActionItemView> SessionControlActions { get; }
 
+    internal event Action<DiscoveryBrowserSnapshot?> DiscoveryPublished
+    {
+        add => _discoveryBrowserActions.Published += value;
+        remove => _discoveryBrowserActions.Published -= value;
+    }
     public ObservableCollection<DiscoveredPeerView> DiscoveredPeers { get; }
     public IReadOnlyList<DiscoveredPeerView> DashboardDiscoveredPeers =>
         DiscoveredPeerView.Display(DiscoveredPeers, Settings.SortBySignalStrength, Settings.ShowDeviceRSSI, Settings.MinimumSignalStrength);

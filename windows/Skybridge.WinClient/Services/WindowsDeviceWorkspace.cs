@@ -416,9 +416,16 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
     }
 
     internal async Task<LanProductControlSession> ConnectControlAsync(DiscoveryBrowserPeerCandidate candidate,
-        RemoteControlViewerAccount account, ushort localFileTransferPort, CancellationToken cancellationToken,
-        Func<string, string, CancellationToken, Task<bool>>? compareFilePeer = null, Action? requireCurrent = null)
+        RemoteControlViewerAccount account, ushort? localFileTransferPort, CancellationToken cancellationToken,
+        Func<string, string, CancellationToken, Task<bool>>? compareFilePeer = null, Action? requireCurrent = null,
+        Messaging.FollowApproval? automatic = null)
     {
+        if (automatic is not null)
+        {
+            if (localFileTransferPort is not null || compareFilePeer is not null || !automatic.Matches(candidate))
+                throw new UnauthorizedAccessException("Background route does not match the selected device.");
+            requireCurrent = automatic.RequireCurrent;
+        }
         await _controlOperations.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -426,8 +433,17 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
             requireCurrent?.Invoke(); cancellationToken.ThrowIfCancellationRequested();
             var deviceId = RemoteControlHandshakeBinding.CanonicalDeviceId(candidate.Peer.DeviceId);
             await RetireInactiveSessionsAsync().ConfigureAwait(false);
+            if (automatic is null)
+                await RetireBackgroundLockedAsync(s => s.Peer.Id == deviceId).ConfigureAwait(false);
             if (_controlSessions.TryGetValue(deviceId, out var existing))
             {
+                if (automatic is not null)
+                {
+                    if (!existing.OwnsMessages(automatic.Mailbox) || !existing.IsReady)
+                        throw new UnauthorizedAccessException("An existing MAIN belongs to a different peer or account.");
+                    automatic.RequireCurrent();
+                    return existing;
+                }
                 // Reuse only if the currently selected identity and both routes still
                 // belong to this exact session. Route changes require an explicit disconnect.
                 await existing.ResolveFileRecipientAsync(candidate, cancellationToken).ConfigureAwait(false);
@@ -436,7 +452,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
             }
             if (_controlSessions.Count >= 8) throw new InvalidOperationException("Eight device sessions are already open. Disconnect before adding another.");
             ProductPeerAuthentication authority;
-            if (compareFilePeer == null) authority = await PrepareControlAuthenticationAsync(candidate, account, cancellationToken).ConfigureAwait(false);
+            if (compareFilePeer == null && automatic is null) authority = await PrepareControlAuthenticationAsync(candidate, account, cancellationToken).ConfigureAwait(false);
             else
             {
                 ArgumentNullException.ThrowIfNull(requireCurrent);
@@ -458,6 +474,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
                     await session.ResolveFileRecipientAsync(candidate, cancellationToken).ConfigureAwait(false);
                 requireCurrent?.Invoke();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (automatic is not null) session.StartAutomatic(automatic);
             }
             catch (Exception failure)
             {
@@ -468,7 +485,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
             lock (_stateGate) _controlSessions.Add(deviceId, session);
             // The registered session remains owned even if feature startup fails;
             // explicit disconnect must drain any actual consumer before removal.
-            if (compareFilePeer == null && _audioReceiveHost is { } receiver) await receiver.AttachAsync(session, cancellationToken).ConfigureAwait(false);
+            if (compareFilePeer == null && automatic is null && _audioReceiveHost is { } receiver) await receiver.AttachAsync(session, cancellationToken).ConfigureAwait(false);
             return session;
         }
         finally { _controlOperations.Release(); }
@@ -494,6 +511,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
             requireCurrent();
             var id = RemoteControlHandshakeBinding.CanonicalDeviceId(selected.Id);
             await RetireInactiveSessionsAsync().ConfigureAwait(false);
+            await RetireBackgroundLockedAsync(s => s.Peer.Id == id).ConfigureAwait(false);
             if (_controlSessions.ContainsKey(id))
                 throw new InvalidOperationException("Disconnect this device's existing connection before switching to USB.");
             if (_controlSessions.Count >= 8) throw new InvalidOperationException("Eight device sessions are already open.");
@@ -579,7 +597,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
         lock (_stateGate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return _controlSessions.Values.Where(s => s.LocalIdentity.NebulaId == account.NebulaId)
+            return _controlSessions.Values.Where(s => s.Automatic is null && s.LocalIdentity.NebulaId == account.NebulaId)
                 .Select(s => s.CurrentFileRecipient()).OfType<LanFileRecipient>().ToArray();
         }
     }
@@ -589,7 +607,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
         lock (_stateGate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_controlSessions.TryGetValue(selected.DeviceId, out var session) ||
+            if (!_controlSessions.TryGetValue(selected.DeviceId, out var session) || session.Automatic is not null ||
                 session.LocalIdentity.NebulaId != account.NebulaId)
                 throw new InvalidOperationException("The selected file receiver is no longer connected to this account.");
             session.RequireFileRecipient(selected);
@@ -601,7 +619,8 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
     {
         lock (_stateGate)
         {
-            if (_disposed || !_controlSessions.TryGetValue(RemoteControlHandshakeBinding.CanonicalDeviceId(deviceId), out var session) || !session.IsReady)
+            if (_disposed || !_controlSessions.TryGetValue(RemoteControlHandshakeBinding.CanonicalDeviceId(deviceId), out var session) ||
+                !session.IsReady || session.Automatic is not null)
                 throw new InvalidDataException("This sender does not have an established device session.");
             return session;
         }
