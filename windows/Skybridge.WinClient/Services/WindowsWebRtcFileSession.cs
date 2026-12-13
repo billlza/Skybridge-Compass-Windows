@@ -250,6 +250,9 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                     throw new InvalidDataException("Invalid transfer identifier.");
                 var op = root.GetProperty("op").GetString();
                 Interlocked.Increment(ref _receivedFileFrames);
+                root = NormalizeFileEnvelope(root);
+                if (op is not ("metadata" or "chunk" or "complete") && DeliverReceipt(root, idText, op))
+                    continue;
                 if (op is "metadata" or "chunk" or "complete" or "cancel")
                 {
                     if (_incoming is not null)
@@ -271,13 +274,6 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                         version = 1, op = "error", transferId = idText, message = "This receiver does not accept incoming WebRTC files."
                     }), token).ConfigureAwait(false);
                     continue;
-                }
-                lock (_gate)
-                {
-                    if (_waiting is not { } expected || expected.Id != idText) continue;
-                    if (op == "error") expected.Result.TrySetException(new ClassicFileTransferRejectedException("The peer rejected this file."));
-                    else if (op == expected.Op && (expected.Index is null || (root.TryGetProperty("chunkIndex", out var index) && index.GetInt32() == expected.Index)))
-                        expected.Result.TrySetResult(root.Clone());
                 }
             }
             finally { CryptographicOperations.ZeroMemory(clear.Payload); }
@@ -323,14 +319,138 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         }
     }
 
-    private async Task<JsonElement> ExchangeAsync(string id, string expected, int? index, object message, CancellationToken token, Action? beforeWrite = null)
+    // Earlier Linux v1 writers sent all 24 optional keys on every operation.
+    // Match only that complete shape before mapping unused fields to Swift's nil.
+    // A present digest, signature, or other value always survives this conversion.
+    private static readonly string[] LegacyOptionalFields =
+    [
+        "senderDeviceId", "senderDeviceName", "fileName", "fileSize", "chunkSize",
+        "totalChunks", "mimeType", "chunkIndex", "chunkData", "chunkSha256",
+        "nonce", "rawSize", "receivedBytes", "encryption", "fileSha256",
+        "merkleRoot", "merkleRootSignature", "merkleRootSignatureAlg", "missingChunks", "batchId",
+        "batchIndex", "batchTotal", "relativePath", "message",
+    ];
+
+    internal static JsonElement NormalizeFileEnvelope(JsonElement value)
+    {
+        if (!value.TryGetProperty("nonce", out var nonce) || nonce.ValueKind != JsonValueKind.Null)
+            return value;
+        if (value.EnumerateObject().Count() != LegacyOptionalFields.Length + 3 ||
+            !LegacyOptionalFields.All(name => value.TryGetProperty(name, out _)))
+            return value;
+
+        // For example, fileSha256 was explicitly null on metadata and required
+        // on completion. The operation readers still validate every required key.
+        var fields = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var field in value.EnumerateObject())
+        {
+            if (field.Value.ValueKind != JsonValueKind.Null || field.Name is "transferId" or "version" or "op")
+                fields.Add(field.Name, field.Value);
+        }
+        return JsonSerializer.SerializeToElement(fields);
+    }
+
+    // Ordered delivery allows at most two late copies of the last acknowledged chunk.
+    // They cannot satisfy the next chunk or restart its deadline.
+    private sealed record LateReceipt(string Id, int Index, long Offset, int Remaining);
+    private LateReceipt? _lateReceipt;
+
+    private bool DeliverReceipt(JsonElement body, string? id, string? op)
+    {
+        lock (_gate)
+        {
+            if (_waiting is not { } pending || id != pending.Id) return false;
+            var result = pending.Result;
+            if (op is "error" or "cancel")
+            {
+                if (body.EnumerateObject().Any(p => p.Name is not ("version" or "transferId" or "op" or "message") &&
+                    !(op == "error" && p.Name == "chunkIndex" && pending.Index is int expected &&
+                        p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out int actual) && expected == actual)) ||
+                    (body.TryGetProperty("message", out var reason)
+                        ? reason.ValueKind != JsonValueKind.String || reason.GetString() is not { Length: >= 1 and <= 512 }
+                        : op == "error"))
+                    result.TrySetException(new InvalidDataException("Invalid WebRTC file refusal."));
+                else if (op == "cancel" && pending.Op == "completeAck")
+                    result.TrySetException(new IOException("The peer cancelled while delivery was unconfirmed."));
+                else
+                    result.TrySetException(new ClassicFileTransferRejectedException("The peer rejected this file."));
+                return true;
+            }
+            if (op == "chunkAck")
+            {
+                if (body.EnumerateObject().Any(p => p.Name is not ("version" or "transferId" or "op" or "chunkIndex" or "receivedBytes")) ||
+                    !body.TryGetProperty("chunkIndex", out var index) || index.ValueKind != JsonValueKind.Number ||
+                    !index.TryGetInt32(out int at) || at < 0 ||
+                    !body.TryGetProperty("receivedBytes", out var total) || total.ValueKind != JsonValueKind.Number ||
+                    !total.TryGetInt64(out long offset) || offset < 0)
+                {
+                    result.TrySetException(new InvalidDataException("Invalid WebRTC chunk receipt."));
+                    return true;
+                }
+                if (_lateReceipt is { } last && last.Id == id && last.Index == at && last.Offset == offset)
+                {
+                    _lateReceipt = last.Remaining == 1 ? null : last with { Remaining = last.Remaining - 1 };
+                    return true;
+                }
+                if (at != pending.Index)
+                {
+                    result.TrySetException(new InvalidDataException("The peer acknowledged a different chunk."));
+                    return true;
+                }
+            }
+            if (op != pending.Op ||
+                (op == "metadataAck" && body.EnumerateObject().Any(p => p.Name is not ("version" or "transferId" or "op"))) ||
+                (op == "completeAck" && body.EnumerateObject().Any(p => p.Name is not ("version" or "transferId" or "op" or "receivedBytes" or "fileSha256"))))
+                result.TrySetException(new InvalidDataException("Unexpected WebRTC file receipt fields."));
+            else
+                result.TrySetResult(body.Clone());
+            return true;
+        }
+    }
+
+    private async Task<JsonElement> ExchangeAsync(string id, string expected, int? index, object message,
+        CancellationToken token, Action? beforeWrite = null, Func<CancellationToken, ValueTask>? pace = null)
     {
         var pending = new Pending(id, expected, index, new(TaskCreationOptions.RunContinuationsAsynchronously));
-        lock (_gate) { if (_waiting is not null) throw new InvalidOperationException("A file operation is already pending."); _waiting = pending; }
+        lock (_gate)
+        {
+            if (_waiting is not null) throw new InvalidOperationException("A file operation is already pending.");
+            _waiting = pending;
+        }
         try
         {
-            await SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(message), token, beforeWrite).ConfigureAwait(false);
-            return await pending.Result.Task.WaitAsync(TimeSpan.FromSeconds(expected == "metadataAck" ? 60 : 30), token).ConfigureAwait(false);
+            var reply = pending.Result.Task;
+            var wait = TimeSpan.FromSeconds(expected == "metadataAck" ? 60 : 30);
+            int attempts = 0;
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                if (attempts != 0 && reply.IsCompleted) break;
+                if (pace is not null) await pace(token).ConfigureAwait(false);
+                if (attempts != 0 && reply.IsCompleted) break;
+                if (!HasFilePeer) throw new IOException("The approved file session has ended.");
+                // Only a missing ACK after a successful write is retryable. Each send
+                // uses the same chunk and creates a new authenticated frame.
+                await SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(message), token, beforeWrite).ConfigureAwait(false);
+                attempts++;
+                try
+                {
+                    await reply.WaitAsync(wait, token).ConfigureAwait(false);
+                    break;
+                }
+                catch (TimeoutException) when (expected == "chunkAck" && attempts < 3 && !reply.IsFaulted)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!reply.IsCompleted)
+                        WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "WebRTC", $"event=chunk-ack-timeout attempt={attempts} limit=3");
+                }
+            }
+            var ack = await reply.ConfigureAwait(false);
+            if (index is int chunk && attempts > 1)
+            {
+                lock (_gate) _lateReceipt = new(id, chunk, ack.GetProperty("receivedBytes").GetInt64(), attempts - 1);
+            }
+            return ack;
         }
         finally { lock (_gate) { if (ReferenceEquals(_waiting, pending)) _waiting = null; } }
     }
@@ -377,11 +497,11 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             for (var i = 0; i < chunks; i++)
             {
                 var bytes = new byte[Math.Min(chunkSize, size - sent)];
-                await pacer.WaitAsync(bytes.Length, token).ConfigureAwait(false);
                 await source.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
                 recheck.AppendData(bytes);
                 var ack = await ExchangeAsync(id, "chunkAck", i, new { version = 1, op = "chunk", transferId = id,
-                    chunkIndex = i, rawSize = bytes.Length, chunkSha256 = SHA256.HashData(bytes), chunkData = bytes }, token).ConfigureAwait(false);
+                    chunkIndex = i, rawSize = bytes.Length, chunkSha256 = SHA256.HashData(bytes), chunkData = bytes },
+                    token, pace: ct => pacer.WaitAsync(bytes.Length, ct)).ConfigureAwait(false);
                 sent += bytes.Length;
                 if (ack.GetProperty("receivedBytes").GetInt64() != sent) throw new InvalidDataException("The peer acknowledged a different file offset.");
                 Interlocked.Exchange(ref _lastVerifiedAck, Stopwatch.GetTimestamp());
@@ -422,7 +542,11 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             }
             throw;
         }
-        finally { _file.Release(); }
+        finally
+        {
+            lock (_gate) _lateReceipt = null;
+            _file.Release();
+        }
     }
 
     public async ValueTask DisposeAsync()

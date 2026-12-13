@@ -16,6 +16,9 @@ internal static class NativeWebRtcFileSessionValidation
         {
             await VerifyFirstPacketAtOpen(helper, root, token);
             await WithHelpers("files", WindowsWebRtcFileSessionTests.TransferOverHelpers, token);
+            using var interrupted = new CancellationTokenSource(TimeSpan.FromSeconds(65));
+            await WithHelpers("loss", WindowsWebRtcFileSessionTests.TransferWithLossOverHelpers, interrupted.Token);
+            Console.WriteLine("PASS independent DTLS/SCTP helpers repeated one chunk after a lost ACK and verified both saved files");
             using var desktop = new CancellationTokenSource(TimeSpan.FromSeconds(50));
             await WithHelpers("desktop", WindowsWebRtcFileSessionTests.DesktopOverHelpers, desktop.Token);
         }

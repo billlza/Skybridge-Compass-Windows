@@ -28,6 +28,8 @@ internal static partial class WindowsWebRtcFileSessionTests
         ("late WebRTC invites keep valid TURN credentials and renew only the bound room and role", LateTurnLease),
         ("Android's signed WebRTC completion binds the transfer, chunks, receive key and saved bytes", SignedMobileCompletion),
         ("ordinary WebRTC files require approval and a disk-backed exact receipt in both directions", BothDirections),
+        ("WebRTC retains every declared digest and accepts the full optional Linux v1 file envelope", FileEnvelopeFields),
+        ("WebRTC resends just the unacknowledged chunk and advances one disk receipt after a lost ACK", () => Transfer(true, dropFirstChunkAck: true)),
         ("WebRTC file receiver decline creates no artifact and does not close the session", Decline),
         ("WebRTC scan rejection withholds publication and successful completion after the final chunk", () => Transfer(true, rejectPublication: true)),
         ("WebRTC never sends a rejection for a file already committed when its final ACK cannot be written", LostAckAfterCommit),
@@ -63,7 +65,7 @@ internal static partial class WindowsWebRtcFileSessionTests
     }
 
     private sealed class ObservedFileSender(IWebRtcProductControlPlane inner, Action<ReadOnlyMemory<byte>>? inspect = null,
-        WebRtcAppSecureSessionKeys? heartbeatGapPeer = null) : IWebRtcProductControlPlane
+        WebRtcAppSecureSessionKeys? heartbeatGapPeer = null, Func<ReadOnlyMemory<byte>, bool>? drop = null) : IWebRtcProductControlPlane
     {
         public bool IsConnected => inner.IsConnected;
         public event Action<byte[]>? MessageReceived
@@ -74,6 +76,7 @@ internal static partial class WindowsWebRtcFileSessionTests
         public async Task SendAsync(ReadOnlyMemory<byte> frame, CancellationToken token = default)
         {
             inspect?.Invoke(frame);
+            if (drop?.Invoke(frame) == true) return;
             if (heartbeatGapPeer is not null)
             {
                 var decoded = WebRtcControlChannelCodec.DecryptAppPayload(frame.Span, heartbeatGapPeer, Enum.GetValues<WebRtcAppSecurePacketType>());
@@ -210,6 +213,42 @@ internal static partial class WindowsWebRtcFileSessionTests
             catch (InvalidDataException) { continue; }
             throw new InvalidOperationException("An invalid admission lease was accepted.");
         }
+    }
+
+    private static Task FileEnvelopeFields()
+    {
+        const string full = """
+            {"version":1,"op":"metadata","transferId":"00000000-0000-0000-0000-000000000001",
+             "senderDeviceId":"source","senderDeviceName":null,"fileName":"room.bin","fileSize":7,
+             "chunkSize":65536,"totalChunks":1,"mimeType":null,"chunkIndex":null,"chunkData":null,
+             "chunkSha256":null,"nonce":null,"rawSize":null,"receivedBytes":null,"encryption":null,
+             "fileSha256":null,"merkleRoot":null,"merkleRootSignature":null,"merkleRootSignatureAlg":null,
+             "missingChunks":null,"batchId":null,"batchIndex":null,"batchTotal":null,"relativePath":null,"message":null}
+            """;
+        static JsonElement Parse(string json)
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return WindowsWebRtcFileSession.NormalizeFileEnvelope(doc.RootElement).Clone();
+        }
+        var offer = Parse(full);
+        Require(offer.EnumerateObject().Count() == 8 && offer.GetProperty("fileSize").GetInt32() == 7 &&
+            offer.GetProperty("senderDeviceId").GetString() == "source" && !offer.TryGetProperty("fileSha256", out _) &&
+            WebRtcFileCompletionProof.Read(offer) is null, "A null optional field became a declared hash or proof.");
+        var digest = Convert.ToBase64String(SHA256.HashData([1,2,3]));
+        var signed = full.Replace("\"merkleRoot\":null", $"\"merkleRoot\":\"{digest}\"", StringComparison.Ordinal);
+        var nonempty = Parse(signed.Replace("\"fileSha256\":null", $"\"fileSha256\":\"{digest}\"", StringComparison.Ordinal));
+        Require(nonempty.GetProperty("fileSha256").GetString() == digest, "A declared digest disappeared.");
+        var unknown = Parse(full.Replace("\"nonce\":null", "\"extra\":null", StringComparison.Ordinal));
+        Require(unknown.TryGetProperty("extra", out _) && unknown.TryGetProperty("merkleRoot", out _),
+            "An unknown layout was treated as the complete Linux envelope.");
+        foreach (var invalid in new[] { nonempty, unknown, Parse("{\"merkleRoot\":null}") })
+        {
+            bool rejected = false;
+            try { WebRtcFileCompletionProof.Read(invalid); }
+            catch (InvalidDataException) { rejected = true; }
+            Require(rejected, "An incomplete proof was silently removed.");
+        }
+        return Task.CompletedTask;
     }
 
     private static Task BothDirections() => Transfer(accept: true);
@@ -421,14 +460,17 @@ internal static partial class WindowsWebRtcFileSessionTests
         finally { directory.Delete(true); }
     }
 
+    internal static Task TransferWithLossOverHelpers(IWebRtcProductControlPlane a, IWebRtcProductControlPlane b) =>
+        Transfer(true, a, b, dropFirstChunkAck: true);
+
     internal static Task TransferOverHelpers(IWebRtcProductControlPlane left, IWebRtcProductControlPlane right) =>
         Transfer(true, left, right);
 
     private static async Task Transfer(bool accept, IWebRtcProductControlPlane? nativeA = null, IWebRtcProductControlPlane? nativeB = null,
-        bool heartbeatGap = false, bool rejectPublication = false)
+        bool heartbeatGap = false, bool rejectPublication = false, bool dropFirstChunkAck = false)
     {
         var root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "sbwc-file-" + Guid.NewGuid().ToString("N"))).FullName;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(heartbeatGap ? 60 : 15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(heartbeatGap || dropFirstChunkAck ? 60 : 15));
         var token = timeout.Token;
         try
         {
@@ -437,12 +479,36 @@ internal static partial class WindowsWebRtcFileSessionTests
             var (alice, bob, keyA, keyB, ownerA, ownerB) = await CreateOwnersAsync(a, b, token);
             using var ka = keyA; using var kb = keyB;
             var metadataShape = new TaskCompletionSource<(string[] Fields, int ChunkBytes)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Drop an already authenticated receiver reply at the test transport boundary.
+            // Both endpoints still run their own framing, disk, approval and crypto paths.
+            int firstChunkReplies = 0, commits = 0;
+            var writtenChunks = new List<(int Index, byte[] Payload, byte[] Frame)>();
+            bool DropFirstAck(ReadOnlyMemory<byte> frame)
+            {
+                var packet = WebRtcControlChannelCodec.DecryptAppPayload(frame.Span, ka, Enum.GetValues<WebRtcAppSecurePacketType>());
+                try
+                {
+                    if (packet.PacketType != WebRtcAppSecurePacketType.FileTransfer) return false;
+                    using var doc = JsonDocument.Parse(packet.Payload);
+                    return doc.RootElement.GetProperty("op").GetString() == "chunkAck" &&
+                        doc.RootElement.GetProperty("chunkIndex").GetInt32() == 0 &&
+                        Interlocked.Increment(ref firstChunkReplies) == 1;
+                }
+                finally { CryptographicOperations.ZeroMemory(packet.Payload); }
+            }
             var observed = new ObservedFileSender(ownerA.ControlPlane, frame => {
                 var packet = WebRtcControlChannelCodec.DecryptAppPayload(frame.Span, kb, Enum.GetValues<WebRtcAppSecurePacketType>());
                 try
                 {
                     if (packet.PacketType != WebRtcAppSecurePacketType.FileTransfer) return;
                     using var doc = JsonDocument.Parse(packet.Payload);
+                    if (dropFirstChunkAck)
+                    {
+                        if (doc.RootElement.GetProperty("op").GetString() == "chunk")
+                            writtenChunks.Add((doc.RootElement.GetProperty("chunkIndex").GetInt32(),
+                                SHA256.HashData(packet.Payload), SHA256.HashData(frame.Span)));
+                        if (doc.RootElement.GetProperty("op").GetString() == "complete") commits++;
+                    }
                     if (doc.RootElement.GetProperty("op").GetString() == "metadata")
                         metadataShape.TrySetResult((doc.RootElement.EnumerateObject().Select(property => property.Name).ToArray(),
                             doc.RootElement.GetProperty("chunkSize").GetInt32()));
@@ -450,6 +516,8 @@ internal static partial class WindowsWebRtcFileSessionTests
                 finally { CryptographicOperations.ZeroMemory(packet.Payload); }
             }, heartbeatGap ? kb : null);
             ownerA = ownerA with { ControlPlane = observed };
+            if (dropFirstChunkAck)
+                ownerB = ownerB with { ControlPlane = new ObservedFileSender(ownerB.ControlPlane, drop: DropFirstAck) };
             if (heartbeatGap) ownerB = ownerB with { ControlPlane = new ObservedFileSender(ownerB.ControlPlane, heartbeatGapPeer: ka) };
             var dirA = Directory.CreateDirectory(Path.Combine(root, "one")).FullName;
             var dirB = Directory.CreateDirectory(Path.Combine(root, "two")).FullName;
@@ -529,6 +597,14 @@ internal static partial class WindowsWebRtcFileSessionTests
                     return;
                 }
                 var receipt = await sending;
+                if (dropFirstChunkAck)
+                {
+                    Require(firstChunkReplies == 2 && commits == 1 && writtenChunks.Select(c => c.Index).SequenceEqual([0, 0, 1]),
+                        "Only the timed-out chunk can be repeated, with one final request.");
+                    Require(writtenChunks[0].Payload.SequenceEqual(writtenChunks[1].Payload) &&
+                        !writtenChunks[0].Frame.SequenceEqual(writtenChunks[1].Frame),
+                        "Retry changed the chunk bytes or reused an encrypted frame.");
+                }
                 var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
                 Require(receipt.TransferId == id && receipt.Bytes == bytes.Length && receipt.FileHash == hash &&
                     (await File.ReadAllBytesAsync(Path.Combine(dirB, "ordinary.bin"), token)).SequenceEqual(bytes), "First direction failed disk readback or receipt verification.");

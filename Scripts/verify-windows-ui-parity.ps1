@@ -4456,10 +4456,10 @@ foreach ($settingsSignal in @(
 Assert-Contains -Text $featureContract -Needle 'new(FeatureEntryId.Settings, LabelKeyToLocalizedConverter.Localize("Settings"), "\uE713", "Preferences", true)' -Message "Settings must be marked implemented once the read-only preferences workspace exists."
 
 foreach ($docSignal in @(
-    "334fdbdaf1ed7cc07f104df135a7455c252d7e4b:Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift",
-    "334fdbdaf1ed7cc07f104df135a7455c252d7e4b:Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift",
-    "334fdbdaf1ed7cc07f104df135a7455c252d7e4b:Sources/SkyBridgeCompassApp/Dashboard/Sections/QuickActionsPanelView.swift",
-    "334fdbdaf1ed7cc07f104df135a7455c252d7e4b:Sources/SkyBridgeCompassApp/Dashboard/TopBar/TopNavigationBarView.swift",
+    "dbe2100c7c00a8a05cf930cf21429b34ba56ee95:Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift",
+    "dbe2100c7c00a8a05cf930cf21429b34ba56ee95:Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift",
+    "dbe2100c7c00a8a05cf930cf21429b34ba56ee95:Sources/SkyBridgeCompassApp/Dashboard/Sections/QuickActionsPanelView.swift",
+    "dbe2100c7c00a8a05cf930cf21429b34ba56ee95:Sources/SkyBridgeCompassApp/Dashboard/TopBar/TopNavigationBarView.swift",
     "origin/tdsc-2026-01-0318-ios-sim-fix:Docs/CoreLayering.md",
     "origin/tdsc-2026-01-0318-ios-sim-fix:Docs/ProtocolAlignmentPlan.md",
     "origin/tdsc-2026-01-0318-ios-sim-fix-20260211-adr:Docs/ADR-0001-SkyBridge-Core-Transport-Matrix.md",
