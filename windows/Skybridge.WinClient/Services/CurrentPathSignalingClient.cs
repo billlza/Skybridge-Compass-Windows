@@ -1974,22 +1974,33 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
             return await read.ConfigureAwait(false);
         }
 
-        internal async Task<WatchResult> WatchAsync(Task lifetime, CancellationToken token)
+        internal async Task<WatchResult> WatchAsync(Task lifetime, CancellationToken token, bool pairingApproved = false)
         {
             try
             {
                 while (!lifetime.IsCompleted)
                 {
-                    if (!IsCurrent) return WatchResult.Unavailable;
                     var inbound = await ReadUntilAsync(_client, lifetime, token).ConfigureAwait(false);
                     if (inbound is null) break;
-                    if (IsCurrent && inbound.Envelope is { Type: CurrentPathWebRtcSignalingMessageType.Leave, Payload: null } signal &&
+                    if (!IsCurrent)
+                        throw new InvalidOperationException("The original WebRTC signaling binding is no longer available.");
+                    if (inbound.Envelope is { Type: CurrentPathWebRtcSignalingMessageType.Leave, Payload: null } signal &&
                         signal.SessionId == _leave.SessionId && signal.From == _leave.To && signal.To == _leave.From)
                         return WatchResult.PeerLeft;
                 }
                 return WatchResult.SessionEnded;
             }
-            catch (Exception error) when (TransportEnded(error)) { return WatchResult.Unavailable; }
+            catch (WebSocketException error) when (
+                pairingApproved && IsCurrent && !token.IsCancellationRequested &&
+                error.WebSocketErrorCode == WebSocketError.ConnectionClosedPrematurely)
+            {
+                // The original socket is gone. Keep the approved data channel
+                // under its own authenticated heartbeat and never reuse this binding.
+                _client.Emit(CurrentPathSignalingLifecyclePhase.Closed, _binding,
+                    failureClass: CurrentPathSignalingFailureClass.TransientNetwork,
+                    errorDescription: "<redacted-transport-error>");
+                return WatchResult.Unavailable;
+            }
         }
 
         internal async Task<Departure> LeaveAsync(Func<bool> channelOpen)
@@ -2183,14 +2194,15 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
             .ConfigureAwait(false);
         if (received.Kind == CurrentPathWebSocketReceiveKind.Close)
         {
+            var failure = ClassifyClose(received);
             Emit(
                 CurrentPathSignalingLifecyclePhase.Closed,
                 _generation,
-                failureClass: CurrentPathSignalingFailureClass.TransientNetwork,
+                failureClass: failure,
                 errorDescription: "<redacted-transport-error>");
             throw new CurrentPathWebSocketSignalingException(
                 "transport_closed",
-                CurrentPathSignalingFailureClass.TransientNetwork,
+                failure,
                 "Current-path WebSocket closed.");
         }
 
@@ -2277,7 +2289,7 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
     {
         if (received.Kind == CurrentPathWebSocketReceiveKind.Close)
         {
-            var failureClass = ClassifyServerOrCloseReason(received.CloseStatusDescription);
+            var failureClass = ClassifyClose(received);
             Emit(
                 CurrentPathSignalingLifecyclePhase.Failed,
                 generation,
@@ -2415,6 +2427,20 @@ public sealed class CurrentPathWebSocketSignalingClient : IAsyncDisposable
             failureClass,
             errorDescription,
             DateTimeOffset.UtcNow));
+    }
+
+    private static CurrentPathSignalingFailureClass ClassifyClose(CurrentPathWebSocketReceiveResult frame)
+    {
+        var reason = ClassifyServerOrCloseReason(frame.CloseStatusDescription);
+        if (reason != CurrentPathSignalingFailureClass.TransientServer) return reason;
+        return frame.CloseStatus switch
+        {
+            WebSocketCloseStatus.PolicyViolation => CurrentPathSignalingFailureClass.AuthBindRejected,
+            WebSocketCloseStatus.ProtocolError or WebSocketCloseStatus.InvalidMessageType or
+                WebSocketCloseStatus.InvalidPayloadData or WebSocketCloseStatus.MessageTooBig or
+                WebSocketCloseStatus.MandatoryExtension => CurrentPathSignalingFailureClass.ProtocolViolation,
+            _ => reason,
+        };
     }
 
     public static CurrentPathSignalingFailureClass ClassifyServerOrCloseReason(string? reason)

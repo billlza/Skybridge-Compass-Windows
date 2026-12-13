@@ -49,6 +49,11 @@ The Windows frame-rate selector supports 15 through 120 FPS in steps of five. **
 
 ### Network and sharing
 
+After both peers approve a WebRTC session, an unexpected loss of the signaling
+socket can leave the authenticated data channel running. The app records the
+interruption and keeps the original peer and heartbeat deadline. An explicit
+leave, server close, protocol error or interrupted pairing ends the session.
+
 The WebRTC helper accepts the TURN addresses and temporary account supplied with
 the session. A TLS relay must present a certificate valid for its own name and
 trusted by the system. If a relay fails that check, fix its certificate or use

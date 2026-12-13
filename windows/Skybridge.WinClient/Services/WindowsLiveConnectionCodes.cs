@@ -281,8 +281,7 @@ internal sealed class WindowsLiveConnectionCodes(
                         op.Started.TrySetResult(new(DateTimeOffset.UtcNow, status, null, []));
                         Changed?.Invoke(op, status, true);
                         Enter("file transfer");
-                        var outcome = beforeApproval == CurrentPathWebSocketSignalingClient.WatchResult.Unavailable
-                            ? beforeApproval : await route.WatchAsync(lifetime, token).ConfigureAwait(false);
+                        var outcome = await route.WatchAsync(lifetime, token, pairingApproved: true).ConfigureAwait(false);
                         if (outcome == CurrentPathWebSocketSignalingClient.WatchResult.PeerLeft)
                         {
                             lock (_gate) { if (ReferenceEquals(_current, op)) _fileSession = null; }

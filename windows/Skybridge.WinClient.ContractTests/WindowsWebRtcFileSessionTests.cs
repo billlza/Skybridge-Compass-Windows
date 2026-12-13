@@ -18,6 +18,7 @@ internal static partial class WindowsWebRtcFileSessionTests
         ("WebRTC sends no allocation to an untrusted TLS relay after a trusted local control", WebRtcIceTrustTests.RejectUntrustedRelay),
         ("bundled Apple-style video and data answer keeps valid RTX and removes RTX for an unnegotiated format", WebRtcMediaAnswerTests.InactiveBundledVideo),
         ("WebRTC admission accepts only an issued and currently valid signaling lease", AdmissionLease),
+        ("WebRTC distinguishes a lost signaling socket from binding, policy and protocol decisions", SignalingContinuityTests.RunAsync),
         ("WebRTC preserves the bound ICE reader and directs disconnect only to the original room and peer", CurrentPathDescriptionReplayTests.DirectedDepartureAsync),
         ("WebRTC keeps the current JOIN suite distinct from a legacy forward-secret authority", JoinWireSuite),
         ("a signed iPad issuer can deliver its exact JOIN receipt challenge", AppleIssuerChallenge),
