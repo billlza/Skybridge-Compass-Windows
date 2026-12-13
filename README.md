@@ -12,6 +12,8 @@ Go to **Settings → Advanced → Handshake mode** to select Automatic, Q-Periap
 
 Use the top bar's appearance menu to choose a background. **Animations** and **Glass effects** are independent. Pausing animations keeps the selected scene and still allows weather updates. Windows reduced motion takes priority over the app setting. Turning off glass removes refraction and uses a darker backing so text stays readable over a bright image.
 
+Under **Settings → Advanced**, the background modes target 60, 30 and 15 FPS. Windows energy saver limits animation to 15 FPS. These preferences leave remote video settings unchanged. **Verbose logging** uses Debug immediately and restores your selected threshold when turned off.
+
 ## Connect from a phone on the same LAN
 
 Sign in and start file or audio reception on the intended adapter. On the discovery page, choose **Connect to this PC** in Nearby or **Connect over LAN** in the QR tab. Scan the code with SkyBridge on the phone. You can also copy the public connection information and paste it into the phone's direct connection form. Verify the device identity on both screens.

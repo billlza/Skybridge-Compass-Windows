@@ -280,6 +280,15 @@ public sealed class SettingsStore : ISettingsStore
     {
         using var document = JsonDocument.Parse(file);
         var settings = document.RootElement.Deserialize<SkyBridgeSettings>(JsonOptions);
+        // Earlier validators accepted these spellings. Keep the saved intent
+        // while binding to the same tags as the live WinUI selector.
+        if (settings is not null)
+            settings.PerformanceMode = settings.PerformanceMode switch
+            {
+                "performance" => "extreme",
+                "battery" => "powerSaving",
+                _ => settings.PerformanceMode
+            };
         // Old files used the network slider for both purposes. Retain a non-default
         // choice up to the file protocol's limit without changing the network preference.
         if (settings is not null && !document.RootElement.TryGetProperty(nameof(SkyBridgeSettings.MaxConcurrentFileTransfers), out _) &&
@@ -378,7 +387,7 @@ public sealed class SettingsStore : ISettingsStore
         }
 
         if (!IsOneOf(settings.LogLevel, "Trace", "Debug", "Info", "Warning", "Error", "Critical")
-            || !IsOneOf(settings.PerformanceMode, "balanced", "performance", "battery")
+            || WeatherPresentationPolicy.FrameTarget(settings.PerformanceMode) is null
             || !DesktopPqcMode.IsValid(settings.PqcMode)
             || !IsOneOf(settings.PqcSignatureAlgorithm, "ML-DSA-65", "Ed25519")
             || settings.SignalStrengthAlpha < 0

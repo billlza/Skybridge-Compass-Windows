@@ -107,8 +107,8 @@ public sealed partial class MainWindow
     {
         bool visible = AppWindow.IsVisible &&
             AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
-        int framesPerSecond = PowerManager.EnergySaverStatus == EnergySaverStatus.On || ViewModel.Settings.PerformanceMode == "powerSaving"
-            ? 24 : ViewModel.Settings.PerformanceMode == "extreme" ? 60 : 30;
+        int framesPerSecond = WeatherPresentationPolicy.FrameLimit(
+            ViewModel.Settings.PerformanceMode, PowerManager.EnergySaverStatus == EnergySaverStatus.On);
         ViewModel.SetMonitorVisible(visible && !_hostShutdownInProgress);
         WeatherBackdrop.SetAnimationEnvironment(visible, MotionAllowed, framesPerSecond);
         if (visible && !_hostShutdownInProgress && ViewModel.Settings.ShowRealtimeFPS)

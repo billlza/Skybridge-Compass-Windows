@@ -12,7 +12,7 @@ namespace Skybridge.WinClient.Services;
 //  dropped, so flipping 日志级别 / 详细日志 changes what actually gets written, live.
 //
 //  It is deliberately tiny and static: the SettingsCoordinator's logger effect hook sets
-//  MinimumLevel (and the verbose flag forces it down to Trace), and any subsystem that wants
+//  MinimumLevel (and the verbose flag selects Debug), and any subsystem that wants
 //  to emit calls WindowsRuntimeLog.Write(level, ...). No fabricated effect: the level gate is
 //  observable — Trace listeners (DefaultTraceListener / the debugger output window / any
 //  attached listener) receive exactly the lines at-or-above the live threshold.
@@ -25,7 +25,8 @@ public enum WindowsLogLevel
     Info = 2,
     Warning = 3,
     Error = 4,
-    None = 5
+    Critical = 5,
+    None = 6
 }
 
 public static class WindowsRuntimeLog
@@ -45,16 +46,15 @@ public static class WindowsRuntimeLog
     }
 
     /// <summary>
-    /// Apply the settings-level pair: the 日志级别 dropdown string ("Trace"/"Debug"/"Info"/
-    /// "Warning"/"Error"/"None") sets the floor; 详细日志 (verbose) forces it down to Trace so the
-    /// most detailed lines flow regardless of the dropdown. Unknown level strings keep the prior
-    /// floor (defensive — never silently widen logging on a typo).
+    /// Detailed logging uses the Mac Debug threshold. Explicit Trace and
+    /// Critical levels in imported profiles still apply when the override is off.
+    /// An unrecognized level preserves the previous threshold.
     /// </summary>
     public static void Apply(string? logLevel, bool verbose)
     {
         if (verbose)
         {
-            MinimumLevel = WindowsLogLevel.Trace;
+            MinimumLevel = WindowsLogLevel.Debug;
             return;
         }
 
@@ -69,6 +69,7 @@ public static class WindowsRuntimeLog
             "info" or "information" => WindowsLogLevel.Info,
             "warn" or "warning" => WindowsLogLevel.Warning,
             "error" => WindowsLogLevel.Error,
+            "critical" or "fault" => WindowsLogLevel.Critical,
             "none" or "off" => WindowsLogLevel.None,
             _ => fallback
         };

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.FileTransfer;
 using Skybridge.WinClient.Services.Audio;
@@ -17,6 +18,7 @@ internal static class ShellInteractionTests
         ("clearing a full transfer archive survives reopen and leaves received files intact", FullHistoryAsync),
         ("appearance menu and settings share persisted theme ownership", AppearanceAsync),
         ("animation and glass switches survive a restart independently of the selected scene", EffectsAsync),
+        ("desktop performance choices persist and detailed logging restores the selected level", PerformanceAndLoggingAsync),
         ("legacy dark setting survives migration and invalid backgrounds are rejected", MigrationAsync)
     ];
 
@@ -343,6 +345,76 @@ internal static class ShellInteractionTests
                 }
         }
         finally { root.Delete(recursive: true); }
+        return Task.CompletedTask;
+    }
+
+    private static Task PerformanceAndLoggingAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("skybridge-presentation-");
+        var previous = WindowsRuntimeLog.MinimumLevel;
+        try
+        {
+            var store = new SettingsStore(root.FullName);
+            var failures = new List<string>();
+            foreach (string mode in new[] { "extreme", "balanced", "powerSaving" })
+            {
+                var written = store.Save(new SkyBridgeSettings { PerformanceMode = mode, EnableGlassEffects = false });
+                var read = store.Load();
+                if (!written.Succeeded || !read.Succeeded || read.Settings.PerformanceMode != mode || read.Settings.EnableGlassEffects)
+                    failures.Add("performance mode " + mode);
+            }
+            WindowsRuntimeLog.Apply("Warning", verbose: true);
+            if (WindowsRuntimeLog.MinimumLevel != WindowsLogLevel.Debug) failures.Add("verbose threshold");
+            WindowsRuntimeLog.Apply("Warning", verbose: false);
+            if (WindowsRuntimeLog.MinimumLevel != WindowsLogLevel.Warning) failures.Add("restored warning level");
+            WindowsRuntimeLog.Apply("Critical", verbose: false);
+            if (WindowsRuntimeLog.MinimumLevel != WindowsLogLevel.Critical) failures.Add("critical threshold");
+            Check(failures.Count == 0, "Appearance or diagnostics mismatch: " + string.Join(", ", failures));
+            foreach (var (mode, fps) in new[] { ("extreme", 60), ("balanced", 30), ("powerSaving", 15) })
+            {
+                Check(WeatherPresentationPolicy.FrameLimit(mode, false) == fps &&
+                    WeatherPresentationPolicy.FrameLimit(mode, true) == 15, "Wrong scene rate or power policy.");
+            }
+            foreach (var (oldValue, mode) in new[] { ("performance", "extreme"), ("battery", "powerSaving") })
+            {
+                File.WriteAllText(store.FilePath, $$"""{"SchemaVersion":1,"PerformanceMode":"{{oldValue}}","LogLevel":"Warning"}""");
+                using var settings = new SettingsService(store);
+                Check(settings.PerformanceMode == mode && settings.LogLevel == "Warning" &&
+                      store.Save(settings.Snapshot).Succeeded, "Legacy performance choice was lost.");
+            }
+            Check(!store.Save(new SkyBridgeSettings { PerformanceMode = "unknown" }).Succeeded, "Invalid mode accepted.");
+
+            using var output = new StringWriter();
+            using var listener = new TextWriterTraceListener(output);
+            Trace.Listeners.Add(listener);
+            try
+            {
+                foreach (var level in new[] { WindowsLogLevel.Info, WindowsLogLevel.Warning, WindowsLogLevel.Error,
+                    WindowsLogLevel.Debug, WindowsLogLevel.Critical, WindowsLogLevel.Trace })
+                {
+                    foreach (bool verbose in new[] { false, true, false })
+                    {
+                        output.GetStringBuilder().Clear();
+                        WindowsRuntimeLog.Apply(level.ToString(), verbose);
+                        var minimum = verbose ? WindowsLogLevel.Debug : level;
+                        foreach (var emit in Enum.GetValues<WindowsLogLevel>())
+                            WindowsRuntimeLog.Write(emit, "ThresholdProbe", "sample-" + emit);
+                        listener.Flush();
+                        var events = output.ToString().Split(Environment.NewLine)
+                            .Where(line => line.Contains("[ThresholdProbe]", StringComparison.Ordinal)).ToArray();
+                        var expected = Enum.GetValues<WindowsLogLevel>().Where(emit => emit >= minimum && emit != WindowsLogLevel.None);
+                        Check(events.Select(line => line.Split("sample-")[^1]).SequenceEqual(expected.Select(emit => emit.ToString())),
+                            $"Unexpected events at {level} with detailed logging {verbose}.");
+                    }
+                }
+            }
+            finally { Trace.Listeners.Remove(listener); }
+        }
+        finally
+        {
+            WindowsRuntimeLog.MinimumLevel = previous;
+            root.Delete(recursive: true);
+        }
         return Task.CompletedTask;
     }
 

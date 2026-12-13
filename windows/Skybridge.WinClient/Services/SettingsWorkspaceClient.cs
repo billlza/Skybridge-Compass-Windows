@@ -743,12 +743,12 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
     private static void AppendAdvanced(List<SettingsDetailItem> d)
     {
         // Card: Debug / 调试
-        d.Add(new("Advanced", "Debug · Verbose logging", "Off (default)", DisplayOnly + ". Logging level is not persisted."));
+        d.Add(new("Advanced", "Debug · Verbose logging", "Off (default)", "Use the Advanced tab to override the saved log level with Debug."));
         d.Add(new("Advanced", "Debug · Show debug info", "Off (default)", DisplayOnly + "."));
         d.Add(new("Advanced", "Debug · Save network logs", "Off (default)", DisplayOnly + "."));
-        d.Add(new("Advanced", "Debug · Log level", "Info (default · Error/Warning/Info/Debug)", DisplayOnly + "."));
+        d.Add(new("Advanced", "Debug · Log level", "Info (default · Error/Warning/Info/Debug)", "The saved level applies when verbose logging is off."));
         // Card: Performance / 性能
-        d.Add(new("Advanced", "Performance · Performance mode", "Balanced (default · extreme/balanced/energySaving/adaptive)", DisplayOnly + ". Render-tier mode is a mac display preference; not persisted on Windows."));
+        d.Add(new("Advanced", "Performance · Performance mode", "Balanced (default · 30 FPS)", "The Advanced tab saves the background target. Remote desktop video has a separate rate."));
         d.Add(new("Advanced", "Performance · Real-time weather API", "Off (default)", DisplayOnly + "."));
         d.Add(new("Advanced", "Performance · Show real-time FPS", "Off (default)", DisplayOnly + "."));
         d.Add(new("Advanced", "Performance · Hardware acceleration", "On (default)", DisplayOnly + "."));

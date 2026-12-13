@@ -64,7 +64,7 @@ public partial class App : Application
 
         UnhandledException += static (_, args) =>
             WindowsRuntimeLog.Write(
-                WindowsLogLevel.Error,
+                WindowsLogLevel.Critical,
                 "app",
                 $"Unhandled exception, process terminating: {args.Message} {args.Exception}");
     }

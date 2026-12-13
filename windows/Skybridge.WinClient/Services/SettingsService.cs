@@ -606,7 +606,15 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public bool ShowDebugInfo { get => _model.ShowDebugInfo; set => Set(_model.ShowDebugInfo, value, v => _model.ShowDebugInfo = v); }
     public bool SaveNetworkLogs { get => _model.SaveNetworkLogs; set => Set(_model.SaveNetworkLogs, value, v => _model.SaveNetworkLogs = v); }
     public string LogLevel { get => _model.LogLevel; set => Set(_model.LogLevel, value, v => _model.LogLevel = v); }
-    public string PerformanceMode { get => _model.PerformanceMode; set => Set(_model.PerformanceMode, value, v => _model.PerformanceMode = v); }
+    public string PerformanceMode
+    {
+        get => _model.PerformanceMode;
+        set
+        {
+            if (WeatherPresentationPolicy.FrameTarget(value) is null) throw new ArgumentOutOfRangeException(nameof(value));
+            Set(_model.PerformanceMode, value, v => _model.PerformanceMode = v);
+        }
+    }
     public bool EnableRealTimeWeather { get => _model.EnableRealTimeWeather; set => Set(_model.EnableRealTimeWeather, value, v => _model.EnableRealTimeWeather = v); }
     public bool ShowRealtimeFPS { get => _model.ShowRealtimeFPS; set => Set(_model.ShowRealtimeFPS, value, v => _model.ShowRealtimeFPS = v); }
     public bool EnableHardwareAccelerationGlobal { get => _model.EnableHardwareAccelerationGlobal; set => Set(_model.EnableHardwareAccelerationGlobal, value, v => _model.EnableHardwareAccelerationGlobal = v); }

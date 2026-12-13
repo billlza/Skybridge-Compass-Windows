@@ -68,6 +68,7 @@
                     <ToggleSwitch
                         Grid.Column="1"
                         MinWidth="0"
+                        AutomationProperties.AutomationId="Skybridge.Settings.VerboseLogging"
                         IsOn="{Binding Settings.EnableVerboseLogging, Mode=TwoWay}"
                         HorizontalAlignment="Right" />
                 </Grid>
@@ -123,6 +124,7 @@
                         Grid.Column="1"
                         MinWidth="160"
                         HorizontalAlignment="Right"
+                        AutomationProperties.AutomationId="Skybridge.Settings.LogLevel"
                         SelectedValue="{Binding Settings.LogLevel, Mode=TwoWay}"
                         SelectedValuePath="Tag">
                         <ComboBoxItem Tag="Error" Content="Error" />
@@ -144,9 +146,7 @@
                     FontWeight="SemiBold"
                     Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
 
-                <!-- 渲染性能模式 — REAL-PERSIST → SystemOrchestrator.reloadProfile. Mac enum 极致/平衡/节能.
-                     Mac label was "性能模式 (MetalFX)"; MetalFX is an Apple-only upscaler so the
-                     parenthetical is dropped on Windows — the render-mode control itself is kept. -->
+                <!-- Wallpaper cadence is independent of remote video and system reduced motion. -->
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -161,6 +161,7 @@
                         Grid.Column="1"
                         MinWidth="160"
                         HorizontalAlignment="Right"
+                        AutomationProperties.AutomationId="Skybridge.Settings.PerformanceMode"
                         SelectedValue="{Binding Settings.PerformanceMode, Mode=TwoWay}"
                         SelectedValuePath="Tag">
                         <ComboBoxItem x:Uid="SettingsAdvancedRenderModeExtreme" Tag="extreme" Content="极致" />

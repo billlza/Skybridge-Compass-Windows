@@ -1,3 +1,5 @@
+using System;
+
 namespace Skybridge.WinClient.Services;
 
 internal static class WeatherPresentationPolicy
@@ -17,6 +19,21 @@ internal static class WeatherPresentationPolicy
 
     public static int Background(int selection, bool weatherAvailable) =>
         selection == 0 && !weatherAvailable ? 1 : selection;
+
+    // Wallpaper targets are separate from the negotiated desktop video rate.
+    public static int? FrameTarget(string? mode) => mode switch
+    {
+        "extreme" => 60,
+        "balanced" => 30,
+        "powerSaving" => 15,
+        _ => null
+    };
+
+    public static int FrameLimit(string mode, bool energySaver)
+    {
+        int selected = FrameTarget(mode) ?? throw new ArgumentOutOfRangeException(nameof(mode));
+        return energySaver ? Math.Min(selected, 15) : selected;
+    }
 
     public static bool MotionAllowed(bool appAnimations, bool systemAnimations) => appAnimations && systemAnimations;
 
