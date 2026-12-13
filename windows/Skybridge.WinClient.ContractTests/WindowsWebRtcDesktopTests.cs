@@ -1,10 +1,11 @@
 using System.Security.Cryptography;
 using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.FileTransfer;
 using Skybridge.WinClient.Services.RemoteControl;
 
 internal static partial class WindowsWebRtcFileSessionTests
 {
-    private enum Scenario { Ordinary, Idle, Once, Backlog, Cancel, Revoke, RetryRelease }
+    private enum Scenario { Ordinary, Idle, Files, SenderStopped, Once, Backlog, Cancel, Revoke, RetryRelease }
 
     internal static readonly (string Name, Func<Task> Run)[] DesktopCases =
     [
@@ -12,6 +13,8 @@ internal static partial class WindowsWebRtcFileSessionTests
         ("WebRTC handoff rejects a stale owner, excess frames and over-budget bytes without partial delivery", HandshakeQueueLimits),
         ("WebRTC forwards complete frames immediately following either signed Finished exactly once", HandshakeHandoff),
         ("WebRTC display approval rejects unbound receipts, roles, keyboard namespaces and unsupported operations", DesktopWire),
+        ("WebRTC sender withdrawal cancels only its pending offer and permits a fresh delivery", () => Desktop(WebRtcDesktopDecision.View, scenario: Scenario.SenderStopped)),
+        ("WebRTC file consent gates offers, approval, final rename and a fresh transfer without revoking the desktop", () => Desktop(WebRtcDesktopDecision.View, scenario: Scenario.Files)),
         ("WebRTC uninvited screen requests promptly stop while the paired file session stays ready", () => Desktop(WebRtcDesktopDecision.Decline, scenario: Scenario.Idle)),
         ("WebRTC display denial cannot acquire capture, input or clipboard", () => Desktop(WebRtcDesktopDecision.Decline)),
         ("WebRTC observers can receive video without input or clipboard", () => Desktop(WebRtcDesktopDecision.View)),
@@ -213,19 +216,44 @@ internal static partial class WindowsWebRtcFileSessionTests
             });
             var offerSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var releaseFile = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var localFiles = new RoomFileSettings();
+            using var peerFiles = new RoomFileSettings();
+            var revokeBeforePublish = false;
+            var inspected = false;
+            Task<string> Publish(string partial, string folder, string name, string sha, Action<Action> authorize, CancellationToken ct)
+            {
+                if (revokeBeforePublish)
+                {
+                    Require(File.Exists(partial) && !File.Exists(Path.Combine(folder, name)), "A partial file escaped staging.");
+                    inspected = true;
+                    peerFiles.Service.EnableRemoteFileTransfer = false;
+                    peerFiles.Service.EnableRemoteFileTransfer = true;
+                }
+                return ClassicFileTransferReceiver.PublishVerifiedAsync(partial, folder, name, sha, authorize, ct);
+            }
+            var approvalWithdrawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var closedOffer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var receive = new WindowsWebRtcReceiveOptions(() => incoming,
                 async (metadata, folder, ct) =>
                 {
                     Require(metadata.SenderDeviceId == alice.DeviceId && folder == incoming, "Wrong file recipient.");
                     offerSeen.TrySetResult();
-                    await releaseFile.Task.WaitAsync(ct);
+                    try { await releaseFile.Task.WaitAsync(ct); }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        approvalWithdrawn.TrySetResult();
+                        throw;
+                    }
                     return true;
                 },
-                _ => { }, (_, _, _) => { });
+                _ => { }, (_, result, error) =>
+                {
+                    if (result is null && error is OperationCanceledException) closedOffer.TrySetResult();
+                }, scenario == Scenario.Files ? Publish : null);
             await using var left = new WindowsWebRtcFileSession(ownerA, ka, alice, bob, Policy(true),
-                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice));
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice), localFiles.Service);
             await using var right = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, Policy(false),
-                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), receive);
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), peerFiles.Service, receive);
             Require(!left.HasDesktopPeer && !right.HasDesktopPeer, "An unauthenticated connection appeared in the picker.");
             var loopA = left.RunAsync(token); var loopB = right.RunAsync(token);
             try
@@ -270,6 +298,79 @@ internal static partial class WindowsWebRtcFileSessionTests
                 }
                 using var accept = right.OpenDesktop(right.Recipient, token.ThrowIfCancellationRequested);
                 Denied(left.Recipient);
+                if (scenario == Scenario.SenderStopped)
+                {
+                    var path = Path.Combine(root.FullName, "withdrawn.bin");
+                    var bytes = RandomNumberGenerator.GetBytes(65539);
+                    await File.WriteAllBytesAsync(path, bytes, token);
+                    var sending = left.SendFileAsync(Guid.NewGuid().ToString("D"), path, null, token);
+                    await offerSeen.Task.WaitAsync(token);
+                    localFiles.Service.EnableRemoteFileTransfer = false;
+                    try { await sending; throw new Exception("A revoked sender returned a receipt."); }
+                    catch (ClassicFileTransferRejectedException error) when (error.InnerException is OperationCanceledException) { }
+                    try { await Task.WhenAll(approvalWithdrawn.Task, closedOffer.Task).WaitAsync(TimeSpan.FromSeconds(4), token); }
+                    catch (TimeoutException error)
+                    {
+                        throw new TimeoutException($"Approval cancellation: {approvalWithdrawn.Task.Status}, completion: {closedOffer.Task.Status}, " +
+                            $"sender: {loopA.Status}, receiver: {loopB.Status}.", error);
+                    }
+                    Require(!left.HasFilePeer && !Directory.EnumerateFileSystemEntries(incoming).Any() &&
+                        right.HasFilePeer && !loopA.IsCompleted && !loopB.IsCompleted, "The wrong owner was revoked.");
+                    send.RequireCurrent();
+                    accept.RequireCurrent();
+                    releaseFile.SetResult();
+                    localFiles.Service.EnableRemoteFileTransfer = true;
+                    var fresh = await left.SendFileAsync(Guid.NewGuid().ToString("D"), path, null, token);
+                    Require(fresh.Bytes == bytes.Length && fresh.FileHash == Convert.ToHexStringLower(SHA256.HashData(bytes)) &&
+                        (await File.ReadAllBytesAsync(Path.Combine(incoming, "withdrawn.bin"), token)).SequenceEqual(bytes),
+                        "Fresh delivery inherited the previous cancellation.");
+                    return;
+                }
+                if (scenario == Scenario.Files)
+                {
+                    var path = Path.Combine(root.FullName, "permission.bin");
+                    var bytes = RandomNumberGenerator.GetBytes(131_093);
+                    await File.WriteAllBytesAsync(path, bytes, token);
+                    Task<ClassicFileTransferResult> TransferOnce() =>
+                        left.SendFileAsync(Guid.NewGuid().ToString("D"), path, null, token);
+                    async Task Refused(Task<ClassicFileTransferResult> operation)
+                    {
+                        try { await operation.WaitAsync(token); throw new Exception("A revoked offer was accepted."); }
+                        catch (ClassicFileTransferRejectedException) { }
+                        Require(!Directory.EnumerateFileSystemEntries(incoming).Any(), "Revocation left a final or partial file.");
+                        send.RequireCurrent();
+                        accept.RequireCurrent();
+                        Require(!loopA.IsCompleted && !loopB.IsCompleted, "Revoking files ended the authenticated room.");
+                    }
+                    localFiles.Service.EnableRemoteFileTransfer = false;
+                    Require(!left.HasFilePeer && left.HasDesktopPeer, "The local selector exposed a disabled WebRTC recipient.");
+                    try { await TransferOnce(); throw new Exception("A stale recipient started sending."); }
+                    catch (InvalidOperationException ex) when (ex.Message.Contains("disabled in remote desktop settings")) { }
+                    localFiles.Service.EnableRemoteFileTransfer = true;
+                    peerFiles.Service.EnableRemoteFileTransfer = false;
+                    await Refused(TransferOnce());
+                    Require(!offerSeen.Task.IsCompleted && !right.HasFilePeer && right.HasDesktopPeer,
+                        "A disabled receive path requested approval or revoked screen consent.");
+                    peerFiles.Service.EnableRemoteFileTransfer = true;
+                    var pendingApproval = TransferOnce();
+                    await offerSeen.Task.WaitAsync(token);
+                    peerFiles.Service.EnableRemoteFileTransfer = false;
+                    peerFiles.Service.EnableRemoteFileTransfer = true;
+                    await Refused(pendingApproval);
+                    releaseFile.SetResult();
+                    revokeBeforePublish = true;
+                    await Refused(TransferOnce());
+                    Require(inspected, "The commit race did not reach the temporary file.");
+                    revokeBeforePublish = false;
+                    var delivered = await TransferOnce();
+                    Require(left.HasFilePeer && right.HasFilePeer && delivered.Bytes == bytes.Length &&
+                        delivered.FileHash == Convert.ToHexStringLower(SHA256.HashData(bytes)) &&
+                        (await File.ReadAllBytesAsync(Path.Combine(incoming, "permission.bin"), token)).SequenceEqual(bytes),
+                        "A fresh offer did not reach its authenticated disk receipt.");
+                    send.RequireCurrent();
+                    accept.RequireCurrent();
+                    return;
+                }
                 if (scenario == Scenario.Backlog)
                 {
                     for (int i = 0; i < 17; i++)
@@ -318,8 +419,9 @@ internal static partial class WindowsWebRtcFileSessionTests
         using var kb = keyB;
         var policy = new WebRtcPairingPolicy(false, false,
             (_, _, _) => throw new Exception("No pairing was requested."), (_, _) => throw new Exception("Unexpected authorization."));
+        using var files = new RoomFileSettings();
         await using var room = new WindowsWebRtcFileSession(context, ka, alice, bob, policy,
-            WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice));
+            WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice), files.Service);
         // Hold the consumer until all 17 complete, authenticated messages
         // arrive. A half-processed room cannot be advertised as connected.
         for (ulong counter = 1; counter <= 17; ++counter)

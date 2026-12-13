@@ -21,7 +21,9 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     private readonly CancellationToken _token;
     private Pending? _waiting;
     private WebRtcDesktopLink? _desktop;
-    internal bool HasFilePeer => !_token.IsCancellationRequested && _plane.IsConnected && PairingApproved.IsCompletedSuccessfully;
+    private readonly SettingsService _settings;
+    internal bool HasFilePeer => !_token.IsCancellationRequested && _plane.IsConnected &&
+        PairingApproved.IsCompletedSuccessfully && !_settings.RemoteFilePermission.IsCancellationRequested;
     internal bool HasDesktopPeer => !_token.IsCancellationRequested && _plane.IsConnected && _pairing.HasApprovedDesktopIdentity;
 
     internal WebRtcDesktopLink OpenDesktop(WindowsWebRtcFileRecipient selected, Action requireCurrent)
@@ -70,7 +72,7 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
 
     internal WindowsWebRtcFileSession(LiveWebRtcProductControlContext context, WebRtcAppSecureSessionKeys keys,
         RemoteControlPairingMaterial local, RemoteControlPairingMaterial paired, WebRtcPairingPolicy policy, ushort establishedSuite,
-        CurrentPathWebRtcSignalingPayload localJoin, WindowsWebRtcReceiveOptions? receive = null, Action<Action>? authorizeCommit = null,
+        CurrentPathWebRtcSignalingPayload localJoin, SettingsService settings, WindowsWebRtcReceiveOptions? receive = null, Action<Action>? authorizeCommit = null,
         WebRtcRoomIdentity? room = null)
     {
         if (context.SecureSessionState != WebRtcProductControlSecureSessionState.Established ||
@@ -79,10 +81,11 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             throw new InvalidDataException("A current authenticated peer is required.");
         owner.RequireValid();
         _owner = owner;
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _local = local; _peer = paired; _keys = keys; _plane = context.ControlPlane; _token = _lifetime.Token;
         _localJoinKeys = WindowsWebRtcPairing.PairingKeysFromJoin(local, localJoin);
         _pairing = new(paired, keys.TranscriptHash, policy, establishedSuite, room);
-        _incoming = receive is null ? null : new(PairingApproved, receive,
+        _incoming = receive is null ? null : new(PairingApproved, receive, settings,
             (response, token) => SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(response), token),
             authorizeCommit ?? (effect => { _token.ThrowIfCancellationRequested(); effect(); }), keys.ReceiveKey);
         _plane.MessageReceived += Inbound;
@@ -128,7 +131,8 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         var identity = new LanProductIdentity(_local.DeviceId, _localJoinKeys,
             LanProductControlMessages.Timestamp(DateTimeOffset.UtcNow), [new(_local.ProtocolSigningAlgorithm, _local.ProtocolPublicKey.ToArray())],
             DeviceName: _local.DeviceName, Platform: "Windows", OsVersion: QPeriaptPeerPlatform.WindowsAppVersion(Environment.OSVersion.Version),
-            Capabilities: _incoming is null ? [WindowsWebRtcPairing.Capability] : [WindowsWebRtcPairing.Capability, "file_transfer"]);
+            Capabilities: _incoming is null || _settings.RemoteFilePermission.IsCancellationRequested
+                ? [WindowsWebRtcPairing.Capability] : [WindowsWebRtcPairing.Capability, "file_transfer"]);
         await SendAsync(WebRtcAppSecurePacketType.AppControl, LanProductControlMessages.Encode(LanControlMessageKind.Identity, identity), token).ConfigureAwait(false);
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         do
@@ -227,14 +231,20 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
                 Interlocked.Increment(ref _receivedFileFrames);
                 if (op is "metadata" or "chunk" or "complete" or "cancel")
                 {
-                    if (PairingApproved.IsCompletedSuccessfully && _incoming is not null) { _incoming.Enqueue(root); continue; }
-                    if (_incoming is not null && op == "metadata" && !heldFirstOffer && _pairing.BothComparisonsAccepted)
+                    if (_incoming is not null)
                     {
-                        // The peer can send its first offer while our vote is being sent or stored.
-                        // The incoming worker can read it only after pairing commits successfully.
-                        heldFirstOffer = true;
-                        _incoming.Enqueue(root);
-                        continue;
+                        if (PairingApproved.IsCompletedSuccessfully)
+                        {
+                            if (_incoming.TryEnqueue(root)) continue;
+                        }
+                        else if (op == "metadata" && !heldFirstOffer && _pairing.BothComparisonsAccepted &&
+                            _incoming.TryEnqueue(root))
+                        {
+                            // The peer may offer while our vote is being stored. The worker
+                            // requires both a committed comparison and uninterrupted file permission.
+                            heldFirstOffer = true;
+                            continue;
+                        }
                     }
                     await SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(new {
                         version = 1, op = "error", transferId = idText, message = "This receiver does not accept incoming WebRTC files."
@@ -264,8 +274,8 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             token.ThrowIfCancellationRequested();
             var frame = WebRtcControlChannelCodec.EncryptAppPayload(data, _keys, type, checked(++_counter));
             beforeWrite?.Invoke();
-            if (type is WebRtcAppSecurePacketType.RemoteControl or WebRtcAppSecurePacketType.RemoteDesktop)
-                await WriteDesktopFrameAsync(frame).ConfigureAwait(false);
+            if (type is WebRtcAppSecurePacketType.RemoteControl or WebRtcAppSecurePacketType.RemoteDesktop or WebRtcAppSecurePacketType.FileTransfer)
+                await WriteAdmittedFrameAsync(frame).ConfigureAwait(false);
             else
                 await _plane.SendAsync(frame, token).ConfigureAwait(false);
         }
@@ -276,18 +286,18 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
         }
     }
 
-    private async Task WriteDesktopFrameAsync(byte[] frame)
+    private async Task WriteAdmittedFrameAsync(byte[] frame)
     {
         // A framed SCTP message may span many chunks. Once admitted finish
-        // this frame or fail the room, never truncate it on a window close.
+        // this frame or fail the room, never truncate it on a window close or settings change.
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_token);
         deadline.CancelAfter(TimeSpan.FromSeconds(6));
         try { await _plane.SendAsync(frame, deadline.Token).ConfigureAwait(false); }
         catch (Exception error)
         {
-            _input.Writer.TryComplete(new IOException("The desktop carrier could not complete an admitted frame.", error));
+            _input.Writer.TryComplete(new IOException("The WebRTC carrier could not complete an admitted frame.", error));
             if (error is OperationCanceledException && !_token.IsCancellationRequested)
-                throw new TimeoutException("The WebRTC desktop write expired.", error);
+                throw new TimeoutException("The WebRTC frame write expired.", error);
             throw;
         }
     }
@@ -307,10 +317,23 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
     internal async Task<ClassicFileTransferResult> SendFileAsync(string id, string path, IProgress<ClassicFileTransferProgress>? progress,
         CancellationToken token, FileSendSettings? settings = null)
     {
-        using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, _token);
-        token = operation.Token;
+        var permission = _settings.RemoteFilePermission;
+        if (permission.IsCancellationRequested)
+            throw new InvalidOperationException("WebRTC file transfer is disabled in remote desktop settings.");
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, _token, permission);
+        try { return await SendApprovedFileAsync(id, path, progress, operation.Token, settings).ConfigureAwait(false); }
+        catch (OperationCanceledException error) when (permission.IsCancellationRequested && !_token.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            throw new ClassicFileTransferRejectedException("WebRTC file transfer permission was withdrawn.", error);
+        }
+    }
+
+    private async Task<ClassicFileTransferResult> SendApprovedFileAsync(string id, string path, IProgress<ClassicFileTransferProgress>? progress,
+        CancellationToken token, FileSendSettings? settings)
+    {
         await PairingApproved.WaitAsync(token).ConfigureAwait(false);
         await _file.WaitAsync(token).ConfigureAwait(false);
+        bool attemptedMetadata = false, attemptedCompletion = false;
         try
         {
             token.ThrowIfCancellationRequested();
@@ -324,7 +347,8 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             var hash = await SHA256.HashDataAsync(source, token).ConfigureAwait(false);
             source.Position = 0;
             await ExchangeAsync(id, "metadataAck", null, new { version = 1, op = "metadata", transferId = id, fileName = name,
-                senderDeviceId = _local.DeviceId, senderDeviceName = _local.DeviceName, fileSize = size, chunkSize, totalChunks = chunks }, token).ConfigureAwait(false);
+                senderDeviceId = _local.DeviceId, senderDeviceName = _local.DeviceName, fileSize = size, chunkSize, totalChunks = chunks },
+                token, () => attemptedMetadata = true).ConfigureAwait(false);
             Interlocked.Exchange(ref _lastVerifiedAck, Stopwatch.GetTimestamp());
             using var recheck = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var pacer = new FileSendSettings.Pacer(settings?.BytesPerSecond ?? 0);
@@ -344,7 +368,6 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             }
             if (source.Length != size || !recheck.GetHashAndReset().AsSpan().SequenceEqual(hash))
                 throw new IOException("The selected file changed during transmission.");
-            bool attemptedCompletion = false;
             try
             {
                 var ack = await ExchangeAsync(id, "completeAck", null, new { version = 1, op = "complete", transferId = id,
@@ -356,6 +379,27 @@ internal sealed class WindowsWebRtcFileSession : IAsyncDisposable
             catch (Exception failure) when (attemptedCompletion && failure is not ClassicFileTransferRejectedException)
             { throw new FileDeliveryUnconfirmedException(failure); }
             return new(id, name, sent, Convert.ToHexStringLower(hash));
+        }
+        catch (Exception failure) when (attemptedMetadata && !attemptedCompletion && !_token.IsCancellationRequested &&
+            failure is not ClassicFileTransferRejectedException)
+        {
+            // Only an admitted offer with no completion attempt can safely be
+            // withdrawn. Never turn a missing disk receipt into a rejection.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(3));
+            try
+            {
+                await SendAsync(WebRtcAppSecurePacketType.FileTransfer, JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    version = 1, op = "cancel", transferId = id, message = "sender terminated before commit request"
+                }), deadline.Token).ConfigureAwait(false);
+            }
+            catch (Exception notice) when (notice is OperationCanceledException or IOException or TimeoutException or InvalidOperationException)
+            {
+                throw new IOException("The WebRTC offer ended and its withdrawal could not be delivered.",
+                    new AggregateException(failure, notice));
+            }
+            throw;
         }
         finally { _file.Release(); }
     }

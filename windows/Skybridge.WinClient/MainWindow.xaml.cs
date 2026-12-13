@@ -65,7 +65,7 @@ public sealed partial class MainWindow : Window
                 () => Volatile.Read(ref _clipboardOwner)?.IsCurrent == true)
         };
         var selection = new NativeFileTransferSelection(this);
-        _liveCodes = new(_remoteControlWorkspace, GetCodeAccountAsync,
+        _liveCodes = new(_remoteControlWorkspace, settings, GetCodeAccountAsync,
             Path.Combine(AppContext.BaseDirectory, "WebRTC", "skybridge-webrtc-helper.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyBridgeCompass"),
             new(() => selection.DestinationDirectory, selection.ApproveIncomingAsync, ReportIncomingWebRtcProgress, CompleteIncomingWebRtc,

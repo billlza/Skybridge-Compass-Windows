@@ -175,6 +175,7 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     // Last local snapshot submitted to disk, kept separate from live mutations.
     private SettingsStoreLoadResult _baseline;
     private bool _dirty;
+    private CancellationTokenSource? _remoteFiles;
     internal event Action<string>? PersistenceFailed;
     private Timer? _saveTimer;
     private bool _disposed;
@@ -203,6 +204,47 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     {
         var truth = RuntimeTruth;
         if (!truth.Trusted) throw new InvalidDataException("Restore or import valid file-transfer settings before transferring files. " + truth.LastErrorCode);
+    }
+
+    // One consent lifetime per continuously enabled WebRTC file preference.
+    // LAN/USB transfers and an independently approved screen do not share it.
+    internal CancellationToken RemoteFilePermission
+    {
+        get
+        {
+            lock (_sync)
+            {
+                if (_disposed || !_runtimeTruth.Trusted || !_model.EnableRemoteFileTransfer)
+                    return new CancellationToken(canceled: true);
+                return (_remoteFiles ??= new()).Token;
+            }
+        }
+    }
+
+    internal void AuthorizeRemoteFile(CancellationToken permission, Action publish)
+    {
+        lock (_sync)
+        {
+            if (_disposed || !_runtimeTruth.Trusted || !_model.EnableRemoteFileTransfer ||
+                _remoteFiles is null || _remoteFiles.Token != permission || permission.IsCancellationRequested)
+                throw new InvalidOperationException("WebRTC file transfer permission expired.");
+            // The final rename and a settings change must be serialized.
+            publish();
+        }
+    }
+
+    private CancellationTokenSource? DetachRemoteFilesLocked()
+    {
+        var old = _remoteFiles;
+        _remoteFiles = null;
+        return old;
+    }
+
+    private static void RevokeRemoteFiles(CancellationTokenSource? previous)
+    {
+        if (previous is null) return;
+        // Approval dialogs and linked operations can re-enter the service.
+        using (previous) previous.Cancel();
     }
 
     // ---- Write-through plumbing ------------------------------------------------------
@@ -240,11 +282,14 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     private void FlushPending()
     {
         string? failure;
+        CancellationTokenSource? previous;
         lock (_sync)
         {
             if (_disposed || !_dirty) return;
             failure = SaveLocked();
+            previous = !_runtimeTruth.Trusted ? DetachRemoteFilesLocked() : null;
         }
+        RevokeRemoteFiles(previous);
         if (failure is not null) PersistenceFailed?.Invoke(failure);
     }
 
@@ -272,16 +317,18 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     // overwrite the explicitly confirmed value after this method returns.
     internal string PersistAndReadBackAppearanceMode()
     {
+        CancellationTokenSource? previous;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_runtimeTruth.Trusted)
                 throw new IOException("Untrusted stored settings require explicit recovery in the application.");
             _saveTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            if (SaveLocked() is not null)
-                throw new IOException("The application setting could not be persisted.");
-            return ReadPersistedAppearanceMode();
+            if (SaveLocked() is null) return ReadPersistedAppearanceMode();
+            previous = !_runtimeTruth.Trusted ? DetachRemoteFilesLocked() : null;
         }
+        RevokeRemoteFiles(previous);
+        throw new IOException("The application setting could not be persisted.");
     }
 
     internal string ReadPersistedAppearanceMode()
@@ -458,7 +505,24 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public double RdCompressionLevelDisplay { get => _model.RdCompressionLevelDisplay; set => Set(_model.RdCompressionLevelDisplay, value, v => _model.RdCompressionLevelDisplay = v); }
     public bool RdFullScreenMode { get => _model.RdFullScreenMode; set => Set(_model.RdFullScreenMode, value, v => _model.RdFullScreenMode = v); }
     public bool EnableClipboardSync { get => _model.EnableClipboardSync; set => Set(_model.EnableClipboardSync, value, v => _model.EnableClipboardSync = v); }
-    public bool EnableRemoteFileTransfer { get => _model.EnableRemoteFileTransfer; set => Set(_model.EnableRemoteFileTransfer, value, v => _model.EnableRemoteFileTransfer = v); }
+    public bool EnableRemoteFileTransfer
+    {
+        get { lock (_sync) return _model.EnableRemoteFileTransfer; }
+        set
+        {
+            CancellationTokenSource? previous;
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_model.EnableRemoteFileTransfer == value) return;
+                previous = DetachRemoteFilesLocked();
+                _model.EnableRemoteFileTransfer = value;
+                ScheduleSaveLocked();
+            }
+            RevokeRemoteFiles(previous);
+            RaiseChanged(nameof(EnableRemoteFileTransfer));
+        }
+    }
     public double MouseSensitivity { get => _model.MouseSensitivity; set => Set(_model.MouseSensitivity, value, v => _model.MouseSensitivity = v); }
     public int DoubleClickInterval { get => _model.DoubleClickInterval; set => Set(_model.DoubleClickInterval, value, v => _model.DoubleClickInterval = v); }
     public bool RdEnableAdaptiveQuality { get => _model.RdEnableAdaptiveQuality; set => Set(_model.RdEnableAdaptiveQuality, value, v => _model.RdEnableAdaptiveQuality = v); }
@@ -568,6 +632,7 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     /// <summary>A valid backup replaces live settings only after the durable commit.</summary>
     public bool ImportFrom(string path)
     {
+        CancellationTokenSource? previous;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -578,19 +643,24 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
                 return false;
             }
             if (!ReplaceLocked(imported, _store.Save(imported.Settings))) return false;
+            previous = DetachRemoteFilesLocked();
         }
+        RevokeRemoteFiles(previous);
         RaiseChanged(null);
         return true;
     }
 
     public bool Reset()
     {
+        CancellationTokenSource? previous;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!ReplaceLocked(SettingsStoreLoadResult.MissingDefaults(new SkyBridgeSettings()), _store.Reset()))
                 return false;
+            previous = DetachRemoteFilesLocked();
         }
+        RevokeRemoteFiles(previous);
         RaiseChanged(null);
         return true;
     }
@@ -636,14 +706,17 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         string? failure;
+        CancellationTokenSource? previous;
         lock (_sync)
         {
             if (_disposed) return;
             _disposed = true;
+            previous = DetachRemoteFilesLocked();
             _saveTimer?.Dispose();
             _saveTimer = null;
             failure = _dirty && _runtimeTruth.Trusted ? SaveLocked() : null;
         }
+        RevokeRemoteFiles(previous);
         if (failure is not null) PersistenceFailed?.Invoke(failure);
     }
 }

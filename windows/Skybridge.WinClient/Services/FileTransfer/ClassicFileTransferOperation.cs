@@ -5,7 +5,7 @@ namespace Skybridge.WinClient.Services.FileTransfer;
 internal sealed record ClassicFileTransferProgress(string TransferId, string FileName, long Bytes, long TotalBytes, bool IsIncoming, string? Phase = null);
 internal sealed record ClassicFileTransferResult(string TransferId, string FileName, long Bytes, string FileHash, string? SavedPath = null);
 
-internal sealed class ClassicFileTransferRejectedException(string message) : IOException(message);
+internal sealed class ClassicFileTransferRejectedException(string message, Exception? cause = null) : IOException(message, cause);
 internal sealed class FileDeliveryUnconfirmedException(Exception cause)
     : IOException("File delivery is unconfirmed. Check the receiver before sending again.", cause);
 

@@ -5,6 +5,7 @@ internal static class SettingsPersistenceTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("WebRTC file permission cannot survive a disable, restore, untrusted write or disposal", RemoteFilePermission),
         ("desktop presets publish complete settings and the active profile stays isolated", DesktopPresets),
         ("invalid desktop budgets, sizes and gains cannot start a session", InvalidDesktopChoices),
         ("every selectable desktop size, frame rate and compression profile survives a restart", DesktopChoices),
@@ -32,6 +33,48 @@ internal static class SettingsPersistenceTests
         var store = new SettingsStore(root.FullName);
         Require(store.Save(new SkyBridgeSettings { Language = "ja" }).Succeeded, "Cannot prepare settings.");
         return store;
+    }
+
+    private static async Task RemoteFilePermission()
+    {
+        var root = Directory.CreateTempSubdirectory("room-file-permission-");
+        try
+        {
+            var store = NewStore(root);
+            var backup = Path.Combine(root.FullName, "original.json");
+            using var settings = new SettingsService(store);
+            Require(settings.ExportTo(backup), "Could not retain the test profile.");
+            var first = settings.RemoteFilePermission;
+            settings.VideoFrameRate = "fps60";
+            Require(first.CanBeCanceled && !first.IsCancellationRequested && settings.RemoteFilePermission == first,
+                "An unrelated change disturbed a permitted file.");
+            settings.EnableRemoteFileTransfer = false;
+            Require(first.IsCancellationRequested && settings.RemoteFilePermission.IsCancellationRequested,
+                "A disabled preference left an active grant.");
+            Require(settings.ImportFrom(backup), "Profile import failed.");
+            var second = settings.RemoteFilePermission;
+            Require(!second.IsCancellationRequested && first != second, "A profile revived an old offer.");
+            bool published = false;
+            try { settings.AuthorizeRemoteFile(first, () => published = true); }
+            catch (InvalidOperationException) when (!published) { }
+            Require(!published && settings.Reset() && second.IsCancellationRequested, "Reset retained a file lifetime.");
+            var current = settings.RemoteFilePermission;
+            settings.AuthorizeRemoteFile(current, () => published = true);
+            Require(published, "Current file grant could not authorize publication.");
+            using (var competing = new SettingsService(store)) competing.Language = "zh-Hans";
+            var conflict = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            settings.PersistenceFailed += reason => conflict.TrySetResult(reason);
+            settings.Language = "ja";
+            Require(await conflict.Task.WaitAsync(TimeSpan.FromSeconds(5)) == "settings_write_conflict" &&
+                !settings.RuntimeTruth.Trusted && current.IsCancellationRequested &&
+                settings.RemoteFilePermission.IsCancellationRequested, "A conflicting settings file kept its WebRTC grant.");
+            Require(settings.ImportFrom(backup), "Explicit conflict recovery failed.");
+            var restored = settings.RemoteFilePermission;
+            settings.Dispose();
+            Require(restored.IsCancellationRequested && settings.RemoteFilePermission.IsCancellationRequested,
+                "Disposal left an enabled recipient.");
+        }
+        finally { root.Delete(true); }
     }
 
     private static Task DesktopPresets()
@@ -139,7 +182,8 @@ internal static class SettingsPersistenceTests
                 File.WriteAllText(store.FilePath, content);
                 using (var untrusted = new SettingsService(store))
                 {
-                    Require(!untrusted.RuntimeTruth.Trusted, "Bad profile was trusted.");
+                    Require(!untrusted.RuntimeTruth.Trusted && untrusted.RemoteFilePermission.IsCancellationRequested,
+                        "Bad profile allowed a remote file or was trusted.");
                     bool refused = false;
                     try { _ = untrusted.RequireDesktopPreferences(); }
                     catch (InvalidDataException) { refused = true; }

@@ -9,7 +9,7 @@ namespace Skybridge.WinClient.Services;
 /// <summary>Exactly one account-bound issued/listened or redeemed room per window.</summary>
 [SupportedOSPlatform("windows10.0.19041")]
 internal sealed class WindowsLiveConnectionCodes(
-    WindowsDeviceWorkspace workspace, Func<CancellationToken, Task<AccountDeviceAuthentication?>> authenticate,
+    WindowsDeviceWorkspace workspace, SettingsService settings, Func<CancellationToken, Task<AccountDeviceAuthentication?>> authenticate,
     string helperPath, string stateDirectory, WindowsWebRtcReceiveOptions receive, Action<string> copyCode,
     Func<string, string, CancellationToken, Task<WebRtcComparison>> compare) : IAsyncDisposable
 {
@@ -249,7 +249,7 @@ internal sealed class WindowsLiveConnectionCodes(
                     }
                     var policy = new WebRtcPairingPolicy(trust.Compared != null, trust.PreviouslyTrusted != null, compare,
                         (verifiedPeer, ct) => CommitFile(() => identity.RememberComparedWebRtcPeer(verifiedPeer, ct)));
-                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, localJoin, receive, CommitFile, peer.RoomIdentity);
+                    await using var secure = new WindowsWebRtcFileSession(established, keys, local, paired, policy, establishedSuite, localJoin, settings, receive, CommitFile, peer.RoomIdentity);
                     using var running = CancellationTokenSource.CreateLinkedTokenSource(token);
                     var lifetime = secure.RunAsync(running.Token);
                     try

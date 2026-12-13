@@ -334,6 +334,18 @@ internal static partial class WindowsWebRtcFileSessionTests
             finally { Directory.Delete(folder,true); }
         }
     }
+    private sealed class RoomFileSettings : IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("room-preferences-");
+        internal SettingsService Service { get; }
+        internal RoomFileSettings() => Service = new(new SettingsStore(_root.FullName));
+        public void Dispose()
+        {
+            Service.Dispose();
+            _root.Delete(true);
+        }
+    }
+
     private static Task Decline() => Transfer(accept: false);
 
     private static async Task IncomingWaitsForSlot()
@@ -348,15 +360,16 @@ internal static partial class WindowsWebRtcFileSessionTests
         bool atDestination = false, prompted = false;
         try
         {
+            using var files = new RoomFileSettings();
             var worker = new WindowsWebRtcIncomingFiles(Task.FromResult(peer), new(() => { atDestination = true; return directory.FullName; },
                 (_, _, _) => { prompted = true; return Task.FromResult(false); }, _ => { }, (_, _, _) => { }, Slots: slots),
-                (data, _) =>
+                files.Service, (data, _) =>
                 {
                     Require(JsonSerializer.SerializeToElement(data).GetProperty("op").GetString() == "error", "A declined file was acknowledged.");
                     rejected.TrySetResult(); return Task.CompletedTask;
                 }, effect => effect(), new byte[32]);
-            worker.Enqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "metadata", transferId = Guid.NewGuid().ToString("D"),
-                senderDeviceId = peer.DeviceId, fileName = "queued.txt", fileSize = 0, chunkSize = 65536, totalChunks = 0 }));
+            Require(worker.TryEnqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "metadata", transferId = Guid.NewGuid().ToString("D"),
+                senderDeviceId = peer.DeviceId, fileName = "queued.txt", fileSize = 0, chunkSize = 65536, totalChunks = 0 })), "A permitted file message was refused.");
             var running = worker.RunAsync(stop.Token);
             try
             {
@@ -391,12 +404,13 @@ internal static partial class WindowsWebRtcFileSessionTests
         }
         try
         {
+            using var files = new RoomFileSettings();
             var receiver = new WindowsWebRtcIncomingFiles(Task.FromResult(peer), new(() => directory.FullName,
                 (_, _, _) => Task.FromResult(true), _ => { }, (_, result, _) => { if (result?.SavedPath is not null) committed++; }),
-                Reply, effect => effect(), new byte[32]);
-            receiver.Enqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "metadata", transferId = id, senderDeviceId = peer.DeviceId,
-                fileName = "saved.txt", fileSize = 0, chunkSize = 65536, totalChunks = 0 }));
-            receiver.Enqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "complete", transferId = id, fileSha256 = digest, receivedBytes = 0 }));
+                files.Service, Reply, effect => effect(), new byte[32]);
+            Require(receiver.TryEnqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "metadata", transferId = id, senderDeviceId = peer.DeviceId,
+                fileName = "saved.txt", fileSize = 0, chunkSize = 65536, totalChunks = 0 })), "A permitted file message was refused.");
+            Require(receiver.TryEnqueue(JsonSerializer.SerializeToElement(new { version = 1, op = "complete", transferId = id, fileSha256 = digest, receivedBytes = 0 })), "A permitted file message was refused.");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try { await receiver.RunAsync(timeout.Token); throw new InvalidOperationException("The ACK failure was lost."); }
             catch (IOException) { }
@@ -472,8 +486,9 @@ internal static partial class WindowsWebRtcFileSessionTests
             {
                 rightCode = code; userReady.TrySetResult(); await compare.Task.WaitAsync(ct); return WebRtcComparison.AllowOnce;
             }, (_, _) => throw new Exception("Allow once wrote persistent trust."));
-            await using var left = new WindowsWebRtcFileSession(ownerA, ka, alice, bob, leftPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice), Receive(dirA, bob.DeviceId));
-            await using var right = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, rightPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), Receive(dirB, alice.DeviceId));
+            using var files = new RoomFileSettings();
+            await using var left = new WindowsWebRtcFileSession(ownerA, ka, alice, bob, leftPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(alice), files.Service, Receive(dirA, bob.DeviceId));
+            await using var right = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, rightPolicy, WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), files.Service, Receive(dirB, alice.DeviceId));
             var loopA = left.RunAsync(token); var loopB = right.RunAsync(token);
             try
             {
@@ -633,8 +648,9 @@ internal static partial class WindowsWebRtcFileSessionTests
                 Require(lastTranscript != transcript && ka.TranscriptHash.Span.SequenceEqual(kb.TranscriptHash.Span),
                     "Each pairing must bind the new, mutually signed handshake.");
                 lastTranscript = transcript;
-                await using var first = new WindowsWebRtcFileSession(owners[0], ka, a, b, Policy(left, b, false), suiteA, localJoin, room: joining);
-                await using var second = new WindowsWebRtcFileSession(owners[1], kb, b, a, Policy(right, a, reject), suiteB, remoteJoin, room: issuer);
+                using var files = new RoomFileSettings();
+                await using var first = new WindowsWebRtcFileSession(owners[0], ka, a, b, Policy(left, b, false), suiteA, localJoin, files.Service, room: joining);
+                await using var second = new WindowsWebRtcFileSession(owners[1], kb, b, a, Policy(right, a, reject), suiteB, remoteJoin, files.Service, room: issuer);
                 var loops = Task.WhenAll(first.RunAsync(token), second.RunAsync(token));
                 try
                 {
@@ -801,8 +817,9 @@ internal static partial class WindowsWebRtcFileSessionTests
             WindowsWebRtcReceiveOptions receive = new(() => root, (_, _, _) => {
                 Interlocked.Increment(ref prompts); return Task.FromResult(true);
             }, _ => { }, (_, _, error) => receiveError = error);
+            using var files = new RoomFileSettings();
             await using var receiver = new WindowsWebRtcFileSession(ownerB, kb, bob, alice, policy,
-                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), receive);
+                WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(bob), files.Service, receive);
             a.MessageReceived += frame => {
                 var packet = WebRtcControlChannelCodec.DecryptAppPayload(frame, ka, Enum.GetValues<WebRtcAppSecurePacketType>());
                 try
@@ -879,8 +896,9 @@ internal static partial class WindowsWebRtcFileSessionTests
         var choice = new TaskCompletionSource<WebRtcComparison>(TaskCreationOptions.RunContinuationsAsynchronously);
         var policy = new WebRtcPairingPolicy(false, false, (_, _, ct) => { displayed.SetResult(); return choice.Task.WaitAsync(ct); },
             (_, _) => throw new Exception("Session-only consent was stored."));
+        using var files = new RoomFileSettings();
         await using var session = new WindowsWebRtcFileSession(owner, localKeys, local, peer, policy,
-            WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(local));
+            WebRtcProductHandshakeCodec.SuiteMlKem768Mldsa65, WindowsWebRtcPairing.JoinPayload(local), files.Service);
         var run = session.RunAsync(token);
         try
         {
@@ -943,12 +961,13 @@ internal static partial class WindowsWebRtcFileSessionTests
             string actualId = mutation == "different id" ? Guid.NewGuid().ToString("D") : id;
             int approved = 0;
             WindowsWebRtcReceiveOptions options = new(() => target, (_,_,_) => { approved++; return Task.FromResult(true); }, _ => {}, (_,_,_) => {});
-            var inbox = new WindowsWebRtcIncomingFiles(Task.FromResult(peer), options,
+            using var files = new RoomFileSettings();
+            var inbox = new WindowsWebRtcIncomingFiles(Task.FromResult(peer), options, files.Service,
                 (message, ct) => replies.Writer.WriteAsync(JsonSerializer.SerializeToElement(message), ct).AsTask(), commit => commit(), receiveKey);
             var running = inbox.RunAsync(token);
             async Task<JsonElement> Send(object message)
             {
-                inbox.Enqueue(JsonSerializer.SerializeToElement(message));
+                Require(inbox.TryEnqueue(JsonSerializer.SerializeToElement(message)), "A permitted file message was refused.");
                 return await replies.Reader.ReadAsync(token);
             }
             try
