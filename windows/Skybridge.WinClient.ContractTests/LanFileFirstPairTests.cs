@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.Audio;
 using Skybridge.WinClient.Services.FileTransfer;
 using Skybridge.WinClient.Services.RemoteControl;
 
@@ -199,6 +200,16 @@ internal static class LanFileFirstPairTests
             approval.Accept = true;
             var outgoing = await caller.ConnectControlAsync(selected, account, senderPort, ct, Compare, ct.ThrowIfCancellationRequested);
             var incoming = await ready.Task.WaitAsync(ct);
+            var epoch = new AccountAudioAuthorization(new AudioAccountScope(
+                SessionAuthority.ForSupabaseProject("https://test.invalid"), "sender-account", "tenant"));
+            var paired = left.RequireEnrollment(host.DeviceId, host.ProtocolPublicKeyFingerprint);
+            caller.AttachMessages(epoch, outgoing);
+            var shown = caller.DeviceConnection(epoch, paired) ?? throw new InvalidOperationException("Paired session not found.");
+            Require(ReferenceEquals(shown, outgoing) &&
+                caller.DeviceConnection(new AccountAudioAuthorization(epoch.Scope), paired) is null &&
+                caller.DeviceConnection(epoch, paired with { Instance = Guid.NewGuid() }) is null &&
+                caller.DeviceConnection(epoch, paired with { Fingerprint = new string('a', 64) }) is null,
+                "Disconnect selection crossed an account, pairing or signer.");
             var expected = left.PublicMaterial.HasQPeriaptKey && host.HasQPeriaptKey
                 ? WebRtcProductHandshakeCodec.SuiteQPeriaptPolicyBound : WebRtcProductHandshakeCodec.SuiteXWingMldsa65;
             Require(outgoing.NegotiatedSuite == expected && incoming.NegotiatedSuite == expected,
@@ -279,6 +290,18 @@ internal static class LanFileFirstPairTests
             var fresh = await caller.ConnectControlAsync(selected, account, senderPort, ct,
                 (_, _, _) => throw new InvalidOperationException("Trusted reconnect asked for another comparison."), ct.ThrowIfCancellationRequested);
             var acceptedAgain = await ready.Task.WaitAsync(ct);
+            var currentPeer = left.RequireEnrollment(host.DeviceId, host.ProtocolPublicKeyFingerprint);
+            caller.AttachMessages(epoch, fresh);
+            try
+            {
+                await caller.DisconnectDeviceAsync(epoch, currentPeer, shown, ct);
+                throw new InvalidOperationException("A stale confirmation closed the reconnected session.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Require(ReferenceEquals(caller.DeviceConnection(epoch, currentPeer), fresh) && fresh.IsReady,
+                    "The replacement session was disturbed.");
+            }
             Require(fresh.SessionId != outgoing.SessionId && acceptedAgain.SessionId != incoming.SessionId, "The old MAIN session was reused.");
             var renewed = fresh.CurrentFileRecipient() ?? throw new InvalidOperationException("Missing renewed file route.");
             attempt.Begin();
@@ -292,6 +315,14 @@ internal static class LanFileFirstPairTests
                 (await File.ReadAllBytesAsync(delivered, ct)).SequenceEqual(interrupted),
                 "Renewed MAIN did not deliver the remaining bytes with the original consent, offset and receipt.");
             Console.WriteLine("PASS native MAIN transport loss, DPAPI checkpoint, fresh signed session and file readback from 65536");
+            var linked = caller.DeviceConnection(epoch, currentPeer) ?? throw new InvalidOperationException("Connected session missing.");
+            var membership = left.Retirement(currentPeer.Id, currentPeer.Fingerprint);
+            await caller.DisconnectDeviceAsync(epoch, currentPeer, linked, ct);
+            await acceptedAgain.Completion.WaitAsync(ct);
+            Require(!fresh.IsReady && !acceptedAgain.IsReady && caller.DeviceConnection(epoch, currentPeer) is null &&
+                !membership.IsCancellationRequested && left.RequireEnrollment(host.DeviceId, host.ProtocolPublicKeyFingerprint) == currentPeer,
+                "Disconnect did not drain the selected session or changed its pairing.");
+            Console.WriteLine("PASS native per-device disconnect rejects stale confirmations and preserves enrollment");
             await caller.DisconnectControlSessionsAsync();
             await main.StopAsync();
         }

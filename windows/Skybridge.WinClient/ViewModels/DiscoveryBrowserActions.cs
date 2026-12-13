@@ -13,7 +13,6 @@ internal sealed class DiscoveryBrowserActions
     private readonly ConnectionWorkspaceResultProjector _connectionResultProjector;
     private readonly Func<string> _getDiscoveryService;
     private readonly Func<string> _getDiscoveryTxtRecord;
-    private readonly Func<string> _getDiscoverySearchText;
     private readonly Func<bool> _getIsDiscoveryCompatibilityModeEnabled;
     private readonly Func<int> _getExtendedSearchCountdown;
     private readonly Func<string> _getPairingStatus;
@@ -28,7 +27,6 @@ internal sealed class DiscoveryBrowserActions
         ConnectionWorkspaceResultProjector connectionResultProjector,
         Func<string> getDiscoveryService,
         Func<string> getDiscoveryTxtRecord,
-        Func<string> getDiscoverySearchText,
         Func<bool> getIsDiscoveryCompatibilityModeEnabled,
         Func<int> getExtendedSearchCountdown,
         Func<string> getPairingStatus,
@@ -42,7 +40,6 @@ internal sealed class DiscoveryBrowserActions
         _connectionResultProjector = connectionResultProjector;
         _getDiscoveryService = getDiscoveryService;
         _getDiscoveryTxtRecord = getDiscoveryTxtRecord;
-        _getDiscoverySearchText = getDiscoverySearchText;
         _getIsDiscoveryCompatibilityModeEnabled = getIsDiscoveryCompatibilityModeEnabled;
         _getExtendedSearchCountdown = getExtendedSearchCountdown;
         _getPairingStatus = getPairingStatus;
@@ -86,7 +83,9 @@ internal sealed class DiscoveryBrowserActions
                     action,
                     _getDiscoveryService(),
                     _getDiscoveryTxtRecord(),
-                    _getDiscoverySearchText(),
+                    // Searches filter the visible rows. Keep the full observation for
+                    // route matching and approved background connections.
+                    string.Empty,
                     _getIsDiscoveryCompatibilityModeEnabled(),
                     _getExtendedSearchCountdown()));
 

@@ -12,6 +12,7 @@ internal static class ShellInteractionTests
         ("transfer notifications distinguish repeated files and do not replay after clear", TransfersAsync),
         ("late transfer snapshots cannot rearm cleared, muted or newer notifications", DelayedTransferNotificationsAsync),
         ("recent connections omit active, remembered and other-account peers", RecentDevicesAsync),
+        ("clearing offline history preserves active, known, rediscovered and newly reconnected devices", ClearOfflineAsync),
         ("file batches append distinct selections and retain their authenticated recipient until cleared", DraftAsync),
         ("media preview follows the 24 Mac file extensions without changing a pending transfer", PreviewAsync),
         ("transfer history survives restart and respects clear and opt-out ordering", HistoryAsync),
@@ -43,6 +44,48 @@ internal static class ShellInteractionTests
             "Equal display names merged distinct devices or a remembered peer was duplicated.");
         owner.Revoke();
         Check(recent.Read(owner, []).Count == 0, "A revoked account exposed a recent peer.");
+        return Task.CompletedTask;
+    }
+
+    private static Task ClearOfflineAsync()
+    {
+        var scope = new AudioAccountScope(SessionAuthority.ForSupabaseProject("https://test.example"), "subject", "tenant");
+        var account = new AccountAudioAuthorization(scope);
+        var other = new AccountAudioAuthorization(scope);
+        var recent = new RecentDeviceConnections();
+        foreach (string id in new[] { "nearby-device", "marked-device", "removed-device", "fresh-device", "active-device", "removed-device" })
+        {
+            var visit = new TaskCompletionSource();
+            recent.Observe(account, id, "signer", "Same name", visit.Task);
+            visit.SetResult();
+        }
+        var shown = recent.Read(account, []);
+        Check(shown.Count == 5, "Expected a deduplicated display.");
+        recent.Observe(other, "removed-device", "signer", "Same name", Task.CompletedTask);
+        var fresh = new TaskCompletionSource();
+        recent.Observe(account, "fresh-device", "signer", "Same name", fresh.Task);
+        fresh.SetResult();
+        var active = new TaskCompletionSource();
+        recent.Observe(account, "active-device", "signer", "Same name", active.Task);
+        RemoteControlIdentityStore.RememberedPeer[] known = [new("id:marked-device", "Same name", "signer", false, false, true)];
+        var count = recent.ClearOffline(account, shown, known, ["id:nearby-device"]);
+        Check(count == 1 && recent.ClearOffline(account, shown, known, ["id:nearby-device"]) == 0,
+            "Clear removed an active replacement or reused stale history.");
+        Check(recent.Read(account, known, ["nearby-device"]).Single().DeviceId == "fresh-device" &&
+            recent.Read(other, []).Single().DeviceId == "removed-device", "Clearing history crossed an account or lost a fresh visit.");
+        active.SetResult();
+        Check(recent.Read(account, []).Select(d => d.DeviceId).ToHashSet().SetEquals(
+            ["active-device", "fresh-device", "marked-device", "nearby-device"]), "Old duplicates reappeared or protected history disappeared.");
+        account.Revoke();
+        try
+        {
+            recent.ClearOffline(account, shown, [], []);
+            throw new InvalidOperationException("A revoked account accepted a history change.");
+        }
+        catch (AudioAccountRevokedException)
+        {
+            Check(recent.Read(other, []).Count == 1, "A revoked account cleared a replacement account.");
+        }
         return Task.CompletedTask;
     }
 

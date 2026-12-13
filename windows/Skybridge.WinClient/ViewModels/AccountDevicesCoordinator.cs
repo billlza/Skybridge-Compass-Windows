@@ -40,6 +40,8 @@ internal sealed class AccountDevicesCoordinator : INotifyPropertyChanged, IAsync
     private bool _callerRemoved;
     private bool _disposed;
     internal ObservableCollection<AccountDeviceRow> Devices { get; } = new();
+    internal IEnumerable<string> RegisteredDeviceIds =>
+        _snapshot?.Devices.Select(device => device.DeviceId) ?? [];
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Status => _status;
     public bool IsBusy => _busy || _removing;

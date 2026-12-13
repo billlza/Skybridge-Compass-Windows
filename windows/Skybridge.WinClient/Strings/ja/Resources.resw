@@ -1633,6 +1633,7 @@
   <data name="DiscoveryRecentNoteTitle.Text" xml:space="preserve">
     <value>最近の接続</value>
   </data>
+  <data name="DiscoveryClearOffline" xml:space="preserve"><value>オフライン履歴を消去 ({0})</value></data>
   <data name="DiscoveryNoRecentPeers" xml:space="preserve"><value>今回の使用中に切断された他のデバイスはありません。</value></data>
   <data name="SystemMonitorLiveSnapshotTitle.Text" xml:space="preserve">
     <value>ライブスナップショット</value>
@@ -2574,6 +2575,18 @@
   </data>
   <data name="DeviceTrustManage" xml:space="preserve">
     <value>管理</value>
+  </data>
+  <data name="DeviceDisconnect" xml:space="preserve">
+    <value>現在の直接接続を切る</value>
+  </data>
+  <data name="DeviceDisconnectBody" xml:space="preserve">
+    <value>このデバイスとの直接接続を切ると、転送が中断する場合があります。ペアリングと自動接続の設定は保持されます。自動接続が有効な場合は再接続されることがあります。</value>
+  </data>
+  <data name="DeviceDisconnected" xml:space="preserve">
+    <value>直接接続を切りました。ペアリングは保持されています。</value>
+  </data>
+  <data name="DeviceDisconnectFailed" xml:space="preserve">
+    <value>切断を確認できませんでした。デバイスメニューを開き直し、現在の接続を確認してください。</value>
   </data>
   <data name="DeviceTrustRepair" xml:space="preserve">
     <value>P2P の信頼を修復</value>

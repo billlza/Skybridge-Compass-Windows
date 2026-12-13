@@ -117,6 +117,18 @@ static void VerifyDiscoveredPeerFilter()
         "only authenticated-capable control and viewer routes appear when filtering");
     AssertEqual(true, ReferenceEquals(rows, DiscoveredPeerView.ForDiscoveryList(rows, false)),
         "turning the discovery filter off must restore every original observation");
+    var alternate = DiscoveredPeerView.FromCandidate(observed with { Addresses = new("192.0.2.3", "2001:db8::c") });
+    var named = DiscoveredPeerView.FromCandidate(observed with { Addresses = new("192.0.2.5", "2001:db8::e"), Routes = new(endpoint, null, null) });
+    DiscoveredPeerView[] observedRows = [alternate, named];
+    foreach (var query in new[] { " 192.0.2.5 ", "2001:DB8::e", "test mac" })
+    {
+        var hit = DiscoveredPeerView.ForDiscoveryList(observedRows, true, query).Single();
+        AssertEqual(true, ReferenceEquals(named, hit), "query must use the displayed route, signer and name");
+    }
+    AssertEqual(0, DiscoveredPeerView.ForDiscoveryList(observedRows, true, "192.0.2.3").Count,
+        "search must not re-enable a non-connectable row");
+    AssertEqual(true, ReferenceEquals(observedRows, DiscoveredPeerView.ForDiscoveryList(observedRows, false, " ")),
+        "clearing a query must restore both observations without rescanning");
     var weak = DiscoveredPeerView.FromCandidate(observed with { Signal = AdvertisedSignal.Read("rssi=-85") });
     var strong = DiscoveredPeerView.FromCandidate(observed with { Signal = AdvertisedSignal.Read("signalPercent=79") });
     var visible = DiscoveredPeerView.Display([weak, control, strong], sort: true, show: true, minimumDbm: -80);

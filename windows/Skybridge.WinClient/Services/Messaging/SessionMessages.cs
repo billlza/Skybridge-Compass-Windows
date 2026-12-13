@@ -61,6 +61,15 @@ internal sealed partial class LanProductControlSession
         _messageOwner.Task.IsCompletedSuccessfully && ReferenceEquals(_messageOwner.Task.Result.Owner, mailbox.Owner) &&
         _messageOwner.Task.Result.Peer.Digest == mailbox.Peer.Digest;
 
+    internal bool IsConnectionFor(Audio.AccountAudioAuthorization account, RemoteControl.RemoteControlIdentityStore.RememberedPeer selected)
+    {
+        if (!IsReady || !account.IsCurrent || !_messageOwner.Task.IsCompletedSuccessfully) return false;
+        var box = _messageOwner.Task.Result;
+        return ReferenceEquals(box.Owner, account) && (selected.LanFiles || selected.RemoteControl) &&
+            box.Peer.Id == selected.Id && box.Peer.Instance == selected.Instance &&
+            box.Peer.Fingerprint.Equals(selected.Fingerprint, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal void WakeMessages(DeviceMailbox mailbox)
     {
         lock (_stateGate)

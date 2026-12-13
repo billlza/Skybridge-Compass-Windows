@@ -1677,6 +1677,7 @@
     <value>Recent Connections</value>
     <comment>Recent-connections placeholder card title (Mac 最近连接 section).</comment>
   </data>
+  <data name="DiscoveryClearOffline" xml:space="preserve"><value>Clear offline history ({0})</value></data>
   <data name="DiscoveryNoRecentPeers" xml:space="preserve"><value>No other disconnected devices from this session.</value></data>
   <data name="SystemMonitorLiveSnapshotTitle.Text" xml:space="preserve">
     <value>Live Snapshot</value>
@@ -2618,6 +2619,18 @@
   </data>
   <data name="DeviceTrustManage" xml:space="preserve">
     <value>Manage</value>
+  </data>
+  <data name="DeviceDisconnect" xml:space="preserve">
+    <value>Disconnect direct session</value>
+  </data>
+  <data name="DeviceDisconnectBody" xml:space="preserve">
+    <value>End the current direct connection to this device. This may interrupt transfers. Pairing and automatic connection settings will stay in place. The device may reconnect automatically.</value>
+  </data>
+  <data name="DeviceDisconnected" xml:space="preserve">
+    <value>The direct session ended. Pairing was kept.</value>
+  </data>
+  <data name="DeviceDisconnectFailed" xml:space="preserve">
+    <value>Could not confirm disconnection. Reopen the device menu and check the current connection.</value>
   </data>
   <data name="DeviceTrustRepair" xml:space="preserve">
     <value>Repair P2P trust</value>

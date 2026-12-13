@@ -490,8 +490,13 @@ public sealed record DiscoveredPeerView(
     public bool HasFileService => Candidate?.CanRequestFileConnection == true;
     private bool CanStartProductConnection => !string.IsNullOrWhiteSpace(DeviceId) && !string.IsNullOrWhiteSpace(PublicKeyFingerprint) &&
         (Candidate?.Routes.Control is not null || Candidate?.Routes.RemoteDesktop is not null);
-    internal static IReadOnlyList<DiscoveredPeerView> ForDiscoveryList(IReadOnlyList<DiscoveredPeerView> observations, bool connectableOnly) =>
-        connectableOnly ? observations.Where(peer => peer.CanStartProductConnection).ToArray() : observations;
+    internal static IReadOnlyList<DiscoveredPeerView> ForDiscoveryList(
+        IReadOnlyList<DiscoveredPeerView> observations, bool connectableOnly, string search = "")
+    {
+        if (!connectableOnly && string.IsNullOrWhiteSpace(search)) return observations;
+        return observations.Where(row => (!connectableOnly || row.CanStartProductConnection) &&
+            (string.IsNullOrWhiteSpace(search) || row.Candidate?.MatchesSearch(search) == true)).ToArray();
+    }
     public static DiscoveredPeerView FromCandidate(DiscoveryBrowserPeerCandidate candidate) =>
         new(
             candidate.Peer.DeviceId,

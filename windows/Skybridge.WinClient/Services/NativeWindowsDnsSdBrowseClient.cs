@@ -496,7 +496,26 @@ public sealed class NativeWindowsDnsSdBrowseClient : IWindowsDnsSdBrowseClient
             txtRecord,
             instanceName,
             hostName,
-            native.Port);
+            native.Port)
+        {
+            Addresses = CopyAddresses(native.Ip4Address, native.Ip6Address)
+        };
+    }
+
+    // DNS_SERVICE_INSTANCE owns both address pointers only until the native
+    // callback returns. Copy network-order bytes now, for local search only.
+    internal static DiscoveryAddresses CopyAddresses(IntPtr ipv4, IntPtr ipv6)
+    {
+        static string? Copy(IntPtr pointer, int size)
+        {
+            if (pointer == IntPtr.Zero) return null;
+            var bytes = new byte[size];
+            Marshal.Copy(pointer, bytes, 0, size);
+            var address = new System.Net.IPAddress(bytes);
+            return address.Equals(System.Net.IPAddress.Any) || address.Equals(System.Net.IPAddress.IPv6Any)
+                ? null : address.ToString();
+        }
+        return new(Copy(ipv4, 4), Copy(ipv6, 16));
     }
 
     private static string BuildTxtRecord(DnsServiceInstanceNative native)

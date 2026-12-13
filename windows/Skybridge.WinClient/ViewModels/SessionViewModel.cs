@@ -542,7 +542,6 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             _connectionResultProjector,
             () => DiscoveryService,
             () => DiscoveryTxtRecord,
-            () => DiscoverySearchText,
             () => IsDiscoveryCompatibilityModeEnabled,
             () => ExtendedSearchCountdown,
             () => PairingStatus,
@@ -916,7 +915,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
         DiscoveredPeerView.Display(DiscoveredPeers, Settings.SortBySignalStrength, Settings.ShowDeviceRSSI, Settings.MinimumSignalStrength);
     public int DashboardDiscoveredPeerCount => DashboardDiscoveredPeers.Count;
     public IReadOnlyList<DiscoveredPeerView> VisibleDiscoveredPeers =>
-        DiscoveredPeerView.ForDiscoveryList(DashboardDiscoveredPeers, Settings.ShowConnectableDevicesOnly);
+        DiscoveredPeerView.ForDiscoveryList(DashboardDiscoveredPeers, Settings.ShowConnectableDevicesOnly, DiscoverySearchText);
     public int VisibleDiscoveredPeerCount => VisibleDiscoveredPeers.Count;
 
     public ObservableCollection<DiscoveryBrowserFactView> DiscoveryBrowserFacts { get; }
@@ -1977,6 +1976,7 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             if (SetField(ref _discoverySearchText, value))
             {
                 _workspaceInputChangeRouter.DiscoverySearchChanged();
+                _workspaceCountNotifier.DiscoverySearchChanged();
             }
         }
     }

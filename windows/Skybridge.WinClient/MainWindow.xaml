@@ -2662,7 +2662,7 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
-                            <Border Style="{StaticResource GlassCard}"
+                            <Border x:Name="RecentPeersCard" Style="{StaticResource GlassCard}"
                                 CornerRadius="12"
                                 Padding="16">
                                 <Grid ColumnSpacing="12">
@@ -2676,6 +2676,8 @@
                                         <TextBlock x:Name="RecentPeersText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                    AutomationProperties.AutomationId="Skybridge.DeviceDiscovery.RecentPeers"
                                                    FontSize="12" Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
+                                        <ContentControl x:Name="ClearOfflinePeers" IsTabStop="False" Visibility="Collapsed"
+                                            HorizontalAlignment="Left" ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

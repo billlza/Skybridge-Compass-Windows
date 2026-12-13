@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -581,6 +582,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("msquic transport secret rejects negotiated ALPN mismatch", TestMsQuicTransportSecretRejectsAlpnMismatch),
     ("discovery browser projects resolved dns-sd endpoints into routes", TestDiscoveryBrowserProjectsResolvedRoutes),
     ("discovery browser names canonical Apple records without granting trust", TestDiscoveryBrowserResolvedNames),
+    ("discovery search matches observed names and addresses without granting a route", TestDiscoverySearchAddresses),
     ("discovery browser does not trust TXT ports without resolved endpoint", TestDiscoveryBrowserIgnoresTxtPortsWithoutResolvedEndpoint),
     ("discovery browser stale stop waits callback barrier and preserves replacement", TestDiscoveryBrowserStaleStopWaitsForOwnerBarrier),
     ("feature discovery cancellation drains its native owner", TestFeatureDiscoveryCancellationWaitsForOwnerBarrier),
@@ -1600,6 +1602,50 @@ static async Task TestDiscoveryBrowserProjectsResolvedRoutes()
     Require(
         snapshot.Facts.Any(fact => fact.Label == "Product action gate" && fact.Detail.Contains("FileTransfer=disabled:MissingEstablishedProductControlSession", StringComparison.Ordinal)),
         "product action gate fact must explain the missing session");
+}
+
+static async Task TestDiscoverySearchAddresses()
+{
+    var pin = new string('a', 64);
+    var record = new WindowsDnsSdResolvedTxtRecord("_skybridge._tcp",
+        $"deviceId=mac-1;pubKeyFP={pin};version=2;platform=macos", "Study Mac._skybridge._tcp.local", "192.0.2.36", 4200);
+    async Task<DiscoveryBrowserSnapshot> Search(WindowsDnsSdResolvedTxtRecord source, string text)
+    {
+        var browser = new WindowsDiscoveryBrowserClient(new StaticDiscoveryClient(pin, "Study Mac"),
+            new StaticDnsSdBrowseClient(source));
+        return await browser.BuildReadOnlySnapshotAsync(new(
+            DiscoveryBrowserAction.Refresh, "", "", text, false, 2));
+    }
+    var v4 = await Search(record, " 192.0.2.36 ");
+    Require(v4.Peers.Count == 1, "A resolved IPv4 route was missing from device search.");
+    var v6 = await Search(record with { HostName = "2001:db8::a" }, "2001:DB8::A");
+    Require(v6.Peers.Count == 1, "A resolved IPv6 route was missing from device search.");
+    Require((await Search(record, "192.0.2.37")).Peers.Count == 0, "An unobserved address matched a device.");
+    Require((await Search(record, "4200")).Peers.Count == 0, "A port was presented as an address.");
+    Require((await Search(record, " STudy ")).Peers.Single().Peer.DeviceId == "mac-1", "Name search changed the selected peer.");
+
+    DiscoveryAddresses addresses;
+    IntPtr buffer = Marshal.AllocHGlobal(20);
+    try
+    {
+        Marshal.Copy(IPAddress.Parse("198.51.100.29").GetAddressBytes(), 0, buffer, 4);
+        Marshal.Copy(IPAddress.Parse("2001:db8::beef").GetAddressBytes(), 0, buffer + 4, 16);
+        addresses = NativeWindowsDnsSdBrowseClient.CopyAddresses(buffer, buffer + 4);
+        Marshal.Copy(new byte[20], 0, buffer, 20);
+        Require(NativeWindowsDnsSdBrowseClient.CopyAddresses(buffer, buffer + 4) == default &&
+            NativeWindowsDnsSdBrowseClient.CopyAddresses(IntPtr.Zero, IntPtr.Zero) == default,
+            "Unspecified network addresses were fabricated.");
+    }
+    finally { Marshal.FreeHGlobal(buffer); }
+    var dns = record with { HostName = "study.local", Addresses = addresses };
+    foreach (var text in new[] { "198.51.100.29", "2001:DB8::bEEF" })
+    {
+        var match = (await Search(dns, text)).Peers.Single();
+        Require(match.Peer.PublicKeyFingerprint == pin && match.Routes.Control?.HostName == "study.local" &&
+            match.ProductActionTargets.All(t => !t.Enabled), "An address search replaced the authenticated route.");
+        var report = (await Search(dns with { Port = 0 }, text)).Peers.Single();
+        Require(!report.Routes.HasAny, "An observed IP address created a route without a service port.");
+    }
 }
 
 static async Task TestDiscoveryBrowserResolvedNames()

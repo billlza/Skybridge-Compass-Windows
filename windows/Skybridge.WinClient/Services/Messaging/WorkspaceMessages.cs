@@ -66,6 +66,38 @@ internal sealed partial class WindowsDeviceWorkspace
         return result;
     }
 
+    // Capture the actual MAIN owner shown to the operator. A fresh connection to
+    // the same signer must never inherit a confirmation for the previous one.
+    internal LanProductControlSession? DeviceConnection(AccountAudioAuthorization account,
+        RemoteControlIdentityStore.RememberedPeer selected)
+    {
+        lock (_stateGate)
+        {
+            return !_disposed && _controlSessions.TryGetValue(selected.Id, out var link) &&
+                link.IsConnectionFor(account, selected) ? link : null;
+        }
+    }
+
+    internal async Task DisconnectDeviceAsync(AccountAudioAuthorization account,
+        RemoteControlIdentityStore.RememberedPeer selected, LanProductControlSession expected, CancellationToken token)
+    {
+        await _controlOperations.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            account.RequireCurrent();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var identity = _identity ?? throw new InvalidOperationException("Missing authenticated device identity.");
+            identity.RequireEnrollment(selected);
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(DeviceConnection(account, selected), expected))
+                throw new UnauthorizedAccessException("The confirmed device session has changed.");
+            await ReleaseControlSessionAsync(expected).ConfigureAwait(false);
+            if (await expected.Completion.ConfigureAwait(false) is { } failure)
+                throw new IOException("Device session ended with a transport error.", failure);
+        }
+        finally { _controlOperations.Release(); }
+    }
+
     internal LanProductControlSession? ConnectedForFollow(FollowApproval approval)
     {
         approval.RequireCurrent();

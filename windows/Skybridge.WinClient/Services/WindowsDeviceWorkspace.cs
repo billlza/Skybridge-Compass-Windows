@@ -612,7 +612,7 @@ internal sealed partial class WindowsDeviceWorkspace : IAsyncDisposable
         }
         try { await session.DisposeAsync().ConfigureAwait(false); }
         catch (Exception cleanup) when (audioFailure is not null)
-        { throw new AggregateException("USB audio and transport cleanup failed.", audioFailure, cleanup); }
+        { throw new AggregateException("Device audio and transport cleanup failed.", audioFailure, cleanup); }
         lock (_stateGate)
             if (_controlSessions.TryGetValue(session.PeerDeviceId, out var current) && ReferenceEquals(current, session))
                 _controlSessions.Remove(session.PeerDeviceId);

@@ -37,18 +37,42 @@ internal sealed class RecentDeviceConnections
         if (removed != 0) Changed?.Invoke();
     }
 
+    private static string DeviceKey(string id) => RemoteControlHandshakeBinding.CanonicalDeviceIdOrNull(id) ?? id;
+
+    private static (string, string) Key(RecentDeviceConnection device) =>
+        (DeviceKey(device.DeviceId), device.Fingerprint.ToLowerInvariant());
+
     internal IReadOnlyList<RecentDeviceConnection> Read(AccountAudioAuthorization? account,
-        IReadOnlyList<RemoteControlIdentityStore.RememberedPeer> remembered)
+        IReadOnlyList<RemoteControlIdentityStore.RememberedPeer> remembered, IEnumerable<string>? present = null)
     {
         if (account is not { IsCurrent: true }) return [];
         lock (_gate)
         {
             var visits = _visits.Where(entry => ReferenceEquals(entry.Account, account));
-            var represented = remembered.Select(peer => (peer.Id, peer.Fingerprint)).ToHashSet();
+            var protectedIds = remembered.Select(peer => DeviceKey(peer.Id)).ToHashSet(StringComparer.Ordinal);
+            if (present is not null) protectedIds.UnionWith(present.Select(DeviceKey));
             foreach (var active in visits.Where(entry => !entry.Ended.IsCompleted))
-                represented.Add((active.Device.DeviceId, active.Device.Fingerprint));
-            return visits.Where(entry => entry.Ended.IsCompleted)
-                .Select(entry => entry.Device).Where(peer => represented.Add((peer.DeviceId, peer.Fingerprint))).ToArray();
+                protectedIds.Add(DeviceKey(active.Device.DeviceId));
+            return visits.Where(entry => entry.Ended.IsCompleted && !protectedIds.Contains(DeviceKey(entry.Device.DeviceId)))
+                .Select(entry => entry.Device).DistinctBy(Key).ToArray();
         }
+    }
+
+    // Remove only the displayed history from the current account. A new
+    // connection, even with identical metadata, supersedes the displayed visit.
+    internal int ClearOffline(AccountAudioAuthorization account, IReadOnlyList<RecentDeviceConnection> shown,
+        IReadOnlyList<RemoteControlIdentityStore.RememberedPeer> remembered, IEnumerable<string> present)
+    {
+        int count;
+        lock (_gate)
+        {
+            account.RequireCurrent();
+            var keys = Read(account, remembered, present).Where(row => shown.Any(r => ReferenceEquals(r, row)))
+                .Select(Key).ToHashSet();
+            count = keys.Count;
+            _visits.RemoveAll(v => ReferenceEquals(v.Account, account) && v.Ended.IsCompleted && keys.Contains(Key(v.Device)));
+        }
+        if (count > 0) Changed?.Invoke();
+        return count;
     }
 }

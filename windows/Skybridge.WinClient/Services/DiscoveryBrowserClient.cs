@@ -169,7 +169,7 @@ public sealed class WindowsDiscoveryBrowserClient : IDiscoveryBrowserClient
             facts.Add(new DiscoveryBrowserFact(
                 "Search",
                 request.SearchText.Trim(),
-                "Filters the Core-validated candidate list by name, device ID, platform, service, or capabilities."));
+                "Filters validated observations by name, address, device ID, platform, service or capabilities."));
         }
 
         if (request.Action == DiscoveryBrowserAction.Stop)
@@ -237,13 +237,14 @@ public sealed class WindowsDiscoveryBrowserClient : IDiscoveryBrowserClient
             var candidate = BuildPeerCandidate(peer) with
             {
                 Routes = routes,
+                Addresses = record.Addresses,
                 Signal = string.IsNullOrWhiteSpace(request.TxtRecord) ? AdvertisedSignal.Read(record.TxtRecord) : null
             };
             var projectedCandidate = candidate with
             {
                 ProductActionTargets = ProductSessionActionTargetProjection.Project(candidate, null, capturedAt)
             };
-            if (MatchesSearch(peer, request.SearchText))
+            if (projectedCandidate.MatchesSearch(request.SearchText))
             {
                 peers.Add(projectedCandidate);
             }
@@ -329,24 +330,6 @@ public sealed class WindowsDiscoveryBrowserClient : IDiscoveryBrowserClient
         _nextGeneration = checked(_nextGeneration + 1);
         return new DiscoveryBrowserOperationOwner(_nextGeneration, Guid.NewGuid());
     }
-
-    private static bool MatchesSearch(DiscoveredPeer peer, string searchText)
-    {
-        if (string.IsNullOrWhiteSpace(searchText))
-        {
-            return true;
-        }
-
-        var needle = searchText.Trim();
-        return Contains(peer.DeviceId, needle)
-            || Contains(peer.DisplayName, needle)
-            || Contains(peer.PlatformLabel, needle)
-            || Contains(peer.ServiceKind.ToString(), needle)
-            || Contains(peer.CapabilityTokens, needle);
-    }
-
-    private static bool Contains(string value, string needle) =>
-        value.Contains(needle, StringComparison.OrdinalIgnoreCase);
 
     private static string FormatRecordSource(WindowsDnsSdResolvedTxtRecord record)
     {
@@ -550,6 +533,20 @@ public sealed record DiscoveryBrowserPeerCandidate(
     internal bool CanRequestFileConnection => !string.IsNullOrEmpty(Peer.PublicKeyFingerprint) &&
         (Routes.FileTransfer is not null || IsLinuxFileControl);
 
+    internal DiscoveryAddresses Addresses { get; init; }
+    internal bool MatchesSearch(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        string needle = text.Trim();
+        bool Contains(string? value) => value?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true;
+        bool MatchesAddress(DiscoveryPeerEndpoint? endpoint) =>
+            endpoint is not null && System.Net.IPAddress.TryParse(endpoint.HostName, out var address) && Contains(address.ToString());
+        return Contains(Peer.DeviceId) || Contains(Peer.DisplayName) || Contains(Peer.PlatformLabel) ||
+            Contains(Peer.ServiceKind.ToString()) || Contains(Peer.CapabilityTokens) ||
+            Contains(Addresses.IPv4) || Contains(Addresses.IPv6) ||
+            MatchesAddress(Routes.Control) || MatchesAddress(Routes.FileTransfer) || MatchesAddress(Routes.RemoteDesktop);
+    }
+
     internal AdvertisedSignal? Signal { get; init; }
     public DiscoveryPeerRoutes Routes { get; init; } = DiscoveryPeerRoutes.Empty;
 
@@ -714,4 +711,10 @@ public sealed record WindowsDnsSdResolvedTxtRecord(
     string TxtRecord,
     string InstanceName,
     string HostName,
-    ushort Port);
+    ushort Port)
+{
+    internal DiscoveryAddresses Addresses { get; init; }
+}
+
+// Search metadata is never used to construct a route or select a signer.
+internal readonly record struct DiscoveryAddresses(string? IPv4, string? IPv6);

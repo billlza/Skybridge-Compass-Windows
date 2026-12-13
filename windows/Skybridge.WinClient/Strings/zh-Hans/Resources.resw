@@ -1633,6 +1633,7 @@
   <data name="DiscoveryRecentNoteTitle.Text" xml:space="preserve">
     <value>最近连接</value>
   </data>
+  <data name="DiscoveryClearOffline" xml:space="preserve"><value>清理离线记录 ({0})</value></data>
   <data name="DiscoveryNoRecentPeers" xml:space="preserve"><value>本次使用期间还没有其他已断开的设备。</value></data>
   <data name="SystemMonitorLiveSnapshotTitle.Text" xml:space="preserve">
     <value>实时快照</value>
@@ -2574,6 +2575,18 @@
   </data>
   <data name="DeviceTrustManage" xml:space="preserve">
     <value>管理</value>
+  </data>
+  <data name="DeviceDisconnect" xml:space="preserve">
+    <value>断开当前直连</value>
+  </data>
+  <data name="DeviceDisconnectBody" xml:space="preserve">
+    <value>断开与这台设备的当前直连，可能中断正在进行的传输。配对和随航设置会保留。若已开启自动连接，设备可能重新连上。</value>
+  </data>
+  <data name="DeviceDisconnected" xml:space="preserve">
+    <value>已断开这次直连，配对已保留。</value>
+  </data>
+  <data name="DeviceDisconnectFailed" xml:space="preserve">
+    <value>未能确认这次直连已断开。请重新打开设备菜单，核对当前连接。</value>
   </data>
   <data name="DeviceTrustRepair" xml:space="preserve">
     <value>修复 P2P 信任</value>

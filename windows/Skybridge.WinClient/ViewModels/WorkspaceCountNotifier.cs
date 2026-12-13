@@ -23,6 +23,11 @@ internal sealed class WorkspaceCountNotifier
     {
         Notify(nameof(SessionViewModel.DashboardDiscoveredPeers));
         Notify(nameof(SessionViewModel.DashboardDiscoveredPeerCount));
+        DiscoverySearchChanged();
+    }
+
+    public void DiscoverySearchChanged()
+    {
         Notify(nameof(SessionViewModel.VisibleDiscoveredPeers));
         Notify(nameof(SessionViewModel.VisibleDiscoveredPeerCount));
     }

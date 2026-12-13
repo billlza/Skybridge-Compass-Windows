@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.Audio;
 using Skybridge.WinClient.Services.Messaging;
 using Skybridge.WinClient.Services.RemoteControl;
 using Skybridge.WinClient.ViewModels;
@@ -22,11 +23,35 @@ public sealed partial class MainWindow
         var menu = new MenuFlyout();
         var manage = new Button { Content = RemoteControlText("DeviceTrustManage"), Flyout = menu };
         AutomationProperties.SetName(manage, $"{RemoteControlText("DeviceTrustManage")} {name}");
+        var disconnect = new MenuFlyoutItem { Text = RemoteControlText("DeviceDisconnect"), IsEnabled = false };
+        WeakReference<LanProductControlSession>? shown = null;
+        menu.Opening += (_, _) =>
+        {
+            var link = ReadFileAccountOwner() is { } epoch ? _remoteControlWorkspace.DeviceConnection(epoch, peer) : null;
+            shown = link is null ? null : new(link);
+            disconnect.IsEnabled = shown is not null;
+        };
+        disconnect.Click += async (_, _) =>
+        {
+            if (shown is null || !shown.TryGetTarget(out var link))
+            {
+                MessageError.Text = RemoteControlText("DeviceDisconnectFailed");
+                MessageError.Visibility = Visibility.Visible;
+                return;
+            }
+            await ConfirmDeviceActionAsync(peer, manage, disconnect.Text, RemoteControlText("DeviceDisconnectBody"),
+                RemoteControlText("DeviceDisconnected"), RemoteControlText("DeviceDisconnectFailed"),
+                (owner, token) => _remoteControlWorkspace.DisconnectDeviceAsync(owner, peer, link, token));
+        };
+        menu.Items.Add(disconnect);
         foreach (var action in new[] { RemoteControlIdentityStore.PairingAction.Repair, RemoteControlIdentityStore.PairingAction.Forget })
         {
             bool forget = action == RemoteControlIdentityStore.PairingAction.Forget;
             var item = new MenuFlyoutItem { Text = RemoteControlText(forget ? "DeviceTrustForget" : "DeviceTrustRepair") };
-            item.Click += async (_, _) => await MaintainPairingAsync(peer, action, manage);
+            item.Click += async (_, _) => await ConfirmDeviceActionAsync(peer, manage, item.Text,
+                RemoteControlText(forget ? "DeviceTrustForgetBody" : "DeviceTrustRepairBody"),
+                RemoteControlText(forget ? "DeviceTrustForgotten" : "DeviceTrustRepaired"), RemoteControlText("DeviceTrustFailure"),
+                (owner, token) => _remoteControlWorkspace.MaintainPairingAsync(owner, peer, action, token));
             menu.Items.Add(item);
         }
         Grid.SetColumn(manage, 1);
@@ -34,8 +59,8 @@ public sealed partial class MainWindow
         MessageActions.Children.Add(row);
     }
 
-    private async Task MaintainPairingAsync(RemoteControlIdentityStore.RememberedPeer peer,
-        RemoteControlIdentityStore.PairingAction action, Button source)
+    private async Task ConfirmDeviceActionAsync(RemoteControlIdentityStore.RememberedPeer peer, Button source,
+        string title, string body, string status, string failure, Func<AccountAudioAuthorization, CancellationToken, Task> apply)
     {
         if (!source.IsEnabled || _hostShutdownInProgress || ReadFileAccountOwner() is not { } epoch) return;
         source.IsEnabled = false;
@@ -48,9 +73,6 @@ public sealed partial class MainWindow
         ViewModel.AccountSession.IdentityChanged += Changed;
         try
         {
-            bool forget = action == RemoteControlIdentityStore.PairingAction.Forget;
-            string title = RemoteControlText(forget ? "DeviceTrustForget" : "DeviceTrustRepair");
-            string body = RemoteControlText(forget ? "DeviceTrustForgetBody" : "DeviceTrustRepairBody");
             var confirmed = await _dialogs.ShowAsync(() => new NativeWindowDialog(new ContentDialog
             {
                 XamlRoot = RootShell.XamlRoot, Title = title,
@@ -63,9 +85,9 @@ public sealed partial class MainWindow
                 DefaultButton = ContentDialogButton.Close
             }), token);
             if (confirmed != WindowDialogResult.Primary || !ReferenceEquals(epoch, ReadFileAccountOwner())) return;
-            await _remoteControlWorkspace.MaintainPairingAsync(epoch, peer, action, token);
+            await apply(epoch, token);
             token.ThrowIfCancellationRequested();
-            string status = RemoteControlText(forget ? "DeviceTrustForgotten" : "DeviceTrustRepaired");
+            MessageError.Visibility = Visibility.Collapsed;
             await _dialogs.ShowAsync(() => new NativeWindowDialog(new ContentDialog
             {
                 XamlRoot = RootShell.XamlRoot, Title = title, Content = status,
@@ -77,7 +99,7 @@ public sealed partial class MainWindow
         {
             if (!token.IsCancellationRequested)
             {
-                MessageError.Text = RemoteControlText("DeviceTrustFailure");
+                MessageError.Text = failure;
                 MessageError.Visibility = Visibility.Visible;
             }
         }

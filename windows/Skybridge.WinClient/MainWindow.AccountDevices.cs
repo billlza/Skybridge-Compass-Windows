@@ -32,17 +32,71 @@ public sealed partial class MainWindow
         account.IdentityChanged+=OnAccountDevicesIdentityChanged;
         _codeAccountScope = account.AccountDeviceScope;
         _accountDevices.SetAccount(account.AccountDeviceScope);
+        _accountDevices.PropertyChanged += OnRecentDirectoryChanged;
         _accountDevices.Start();
     }
     private int _rememberedPeersRead;
 
     private void OnSavedPeersChanged() => DispatcherQueue.TryEnqueue(RefreshRememberedPeers);
 
+    private void OnRecentDirectoryChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(AccountDevicesCoordinator.Summary)) UpdateRecentPeers();
+    }
+
+    private IReadOnlyList<Services.RemoteControl.RemoteControlIdentityStore.RememberedPeer>? _pairedForHistory;
+
+    private IEnumerable<string> ProtectedDevices() => ViewModel.DiscoveredPeers.Select(p => p.DeviceId)
+        .Concat(_accountDevices?.RegisteredDeviceIds ?? []);
+
+    private void UpdateRecentPeers()
+    {
+        RecentPeersCard.Visibility = ViewModel.Settings.HideOfflineDevices ? Visibility.Collapsed : Visibility.Visible;
+        ClearOfflinePeers.Content = null;
+        RecentPeersText.Text = "";
+        ClearOfflinePeers.Visibility = Visibility.Collapsed;
+        if (_hostShutdownInProgress || ViewModel.Settings.HideOfflineDevices || _pairedForHistory is null ||
+            !ViewModel.IsDeviceDiscoverySelected || !ViewModel.IsDiscoveryLocalScanModeSelected) return;
+        var shown = _remoteControlWorkspace.RecentDevices.Read(ReadFileAccountOwner(), _pairedForHistory, ProtectedDevices());
+        RecentPeersText.Text = shown.Count == 0 ? RemoteControlText("DiscoveryNoRecentPeers") :
+            string.Join(Environment.NewLine, shown.Select(peer => $"{peer.Name} · {peer.ConnectedAt.ToLocalTime():g} · {peer.Fingerprint}"));
+        if (shown.Count == 0) return;
+        var label = string.Format(RemoteControlText("DiscoveryClearOffline"), shown.Count);
+        ClearOfflinePeers.Content = new WorkspaceActionItemView("ClearOffline", label, "\uE74D", true, label,
+            "Skybridge.DeviceDiscovery.ClearOffline", new AsyncRelayCommand(() => ClearOfflinePeersAsync(shown),
+                () => !_hostShutdownInProgress && !ViewModel.Settings.HideOfflineDevices));
+        ClearOfflinePeers.Visibility = Visibility.Visible;
+    }
+
+    private async Task ClearOfflinePeersAsync(IReadOnlyList<RecentDeviceConnection> shown)
+    {
+        if (_hostShutdownInProgress || ReadFileAccountOwner() is not { } owner || shown.Count == 0) return;
+        var token = _shellLifetime.Token;
+        ClearOfflinePeers.IsEnabled = false;
+        try
+        {
+            var saved = await _remoteControlWorkspace.ReadRememberedPeersAsync(token);
+            if (_hostShutdownInProgress || !ReferenceEquals(owner, ReadFileAccountOwner()) || !owner.IsCurrent) return;
+            _remoteControlWorkspace.RecentDevices.ClearOffline(owner, shown, saved, ProtectedDevices());
+            _pairedForHistory = saved;
+            UpdateRecentPeers();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception error) when (Services.Messaging.DeviceMailbox.IsStoreFailure(error))
+        {
+            if (ReferenceEquals(owner, ReadFileAccountOwner()))
+                RecentPeersText.Text = RemoteControlText("DiscoverySavedPeersUnavailable");
+        }
+        finally { ClearOfflinePeers.IsEnabled = true; }
+    }
+
     private void OnRememberedDiscoveryChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(ViewModel.IsDeviceDiscoverySelected) or nameof(ViewModel.IsDiscoveryLocalScanModeSelected)
             or nameof(ViewModel.IsSignedIn) or nameof(ViewModel.SelectedFeature))
             RefreshRememberedPeers();
+        else if (args.PropertyName == nameof(ViewModel.DiscoveredPeerCount))
+            UpdateRecentPeers();
     }
 
     private async void RefreshRememberedPeers()
@@ -52,7 +106,8 @@ public sealed partial class MainWindow
         MessageActions.Children.Clear();
         MessageError.Visibility = Visibility.Collapsed;
         RememberedPeersText.Text = "";
-        RecentPeersText.Text = "";
+        _pairedForHistory = null;
+        UpdateRecentPeers();
         if (_hostShutdownInProgress || scope is null || !ViewModel.IsDeviceDiscoverySelected || !ViewModel.IsDiscoveryLocalScanModeSelected) return;
         bool Current() => !_hostShutdownInProgress && read == _rememberedPeersRead && ViewModel.AccountSession.AccountDeviceScope == scope;
         try
@@ -60,9 +115,8 @@ public sealed partial class MainWindow
             var peers = await _remoteControlWorkspace.ReadRememberedPeersAsync(CancellationToken.None);
             if (!Current()) return;
             foreach (var peer in peers) AddPairedActions(peer);
-            var recent = _remoteControlWorkspace.RecentDevices.Read(ViewModel.AccountSession.ReadAudioAuthorization(), peers);
-            RecentPeersText.Text = recent.Count == 0 ? RemoteControlText("DiscoveryNoRecentPeers") :
-                string.Join(Environment.NewLine, recent.Select(peer => $"{peer.Name} · {peer.ConnectedAt.ToLocalTime():g} · {peer.Fingerprint}"));
+            _pairedForHistory = peers;
+            UpdateRecentPeers();
             RememberedPeersText.Text = peers.Count == 0 ? RemoteControlText("DiscoveryNoSavedPeers") :
                 string.Join(Environment.NewLine, peers.Select(peer =>
                 {
@@ -172,6 +226,7 @@ public sealed partial class MainWindow
     }
     private async Task StopAccountDevicesAsync()
     {
+        if (_accountDevices is not null) _accountDevices.PropertyChanged -= OnRecentDirectoryChanged;
         ViewModel.AccountSession.IdentityChanged-=OnAccountDevicesIdentityChanged;
         AccountDevicesFooter.OpenRequested-=OnOpenAccountDevices;
         AccountDevicesDashboard.OpenRequested-=OnOpenAccountDevices;
