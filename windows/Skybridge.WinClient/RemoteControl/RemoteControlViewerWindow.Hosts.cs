@@ -105,6 +105,7 @@ public sealed partial class RemoteControlViewerWindow
         if (_connection is not null) await ParkCurrentAsync();
         if (next is null)
         {
+            PeerSearch.Text = "";
             PeerPicker.SelectedItem = null;
             StatusText.Text = _text("RemoteViewerChoose");
             return;

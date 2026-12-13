@@ -547,6 +547,26 @@ public sealed record DiscoveryBrowserPeerCandidate(
             MatchesAddress(Routes.Control) || MatchesAddress(Routes.FileTransfer) || MatchesAddress(Routes.RemoteDesktop);
     }
 
+    // The desktop picker is scoped to the *displayed* remote-desktop route.
+    // A file listener, port, TXT capability or cached identity is not an address.
+    internal static IEnumerable<DiscoveryBrowserPeerCandidate> DesktopChoices(
+        IEnumerable<DiscoveryBrowserPeerCandidate> observations, string localSigner, string search)
+    {
+        string needle = search.Trim();
+        return observations.Where(item =>
+                item.Routes.RemoteDesktop is { } route &&
+                !string.Equals(item.Peer.PublicKeyFingerprint, localSigner, StringComparison.OrdinalIgnoreCase) &&
+                (needle.Length == 0 ||
+                 item.Peer.DisplayName.Contains(needle, StringComparison.CurrentCultureIgnoreCase) ||
+                 route.HostName.Contains(needle, StringComparison.OrdinalIgnoreCase)))
+            .DistinctBy(item => (item.Peer.DeviceId.ToUpperInvariant(),
+                item.Peer.PublicKeyFingerprint.ToUpperInvariant(), item.Routes.RemoteDesktop))
+            .OrderBy(item => item.Peer.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(item => item.Peer.DeviceId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.Routes.RemoteDesktop?.HostName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.Routes.RemoteDesktop?.Port);
+    }
+
     internal AdvertisedSignal? Signal { get; init; }
     public DiscoveryPeerRoutes Routes { get; init; } = DiscoveryPeerRoutes.Empty;
 

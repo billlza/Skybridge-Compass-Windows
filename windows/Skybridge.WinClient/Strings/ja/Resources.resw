@@ -1781,6 +1781,9 @@
   <data name="WebRtcSharingClipboard" xml:space="preserve"><value>選択した画面を共有中 · 操作とクリップボード</value></data>
   <data name="WebRtcSharingControl" xml:space="preserve"><value>選択した画面を共有中 · 操作を許可</value></data>
   <data name="RemoteViewerTitle" xml:space="preserve"><value>リモートデスクトップ</value></data>
+  <data name="RemoteViewerSearch.PlaceholderText" xml:space="preserve"><value>端末名またはアドレスで検索</value></data>
+  <data name="RemoteViewerSearch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>端末名またはアドレスで検索</value></data>
+  <data name="RemoteViewerNoMatch.Text" xml:space="preserve"><value>一致するデスクトップがありません。検索条件を変更するか、一覧を更新してください。</value></data>
   <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>接続できるデスクトップ</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>更新</value></data>
   <data name="RemoteViewerConnect.Content" xml:space="preserve"><value>接続</value></data>

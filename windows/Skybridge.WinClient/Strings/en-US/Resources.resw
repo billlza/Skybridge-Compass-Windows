@@ -1825,6 +1825,9 @@
   <data name="WebRtcSharingClipboard" xml:space="preserve"><value>Sharing selected screen · Control and clipboard</value></data>
   <data name="WebRtcSharingControl" xml:space="preserve"><value>Sharing selected screen · Control allowed</value></data>
   <data name="RemoteViewerTitle" xml:space="preserve"><value>Remote Desktop</value></data>
+  <data name="RemoteViewerSearch.PlaceholderText" xml:space="preserve"><value>Search by device name or address</value></data>
+  <data name="RemoteViewerSearch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search by device name or address</value></data>
+  <data name="RemoteViewerNoMatch.Text" xml:space="preserve"><value>No matching desktops. Change your search or refresh the list.</value></data>
   <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>Available desktops</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>Refresh</value></data>
   <data name="RemoteViewerConnect.Content" xml:space="preserve"><value>Connect</value></data>

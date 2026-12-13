@@ -51,6 +51,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "SkyBridgeCompass.ico"));
         AppWindow.MoveAndResize(bounds);
         PeerPicker.ItemsSource = _peers;
+        PeerSearch.TextChanged += OnSearchChanged;
         _sourcePeers.CollectionChanged += OnPeersChanged;
         _codes.PeerChanged += OnRoomChanged;
         _workspace.DesktopPreferencesChanged += OnDesktopPreferencesChanged;
@@ -81,6 +82,12 @@ public sealed partial class RemoteControlViewerWindow : Window
         if (!DispatcherQueue.TryEnqueue(() => { _peerUpdatePending = false; RebuildPeers(); }) && !_closing)
             throw new InvalidOperationException("The viewer could not present the updated discovery snapshot.");
     }
+    private void OnSearchChanged(object sender, TextChangedEventArgs args)
+    {
+        if (_closing || _connectionLifetime is not null) return;
+        RebuildPeers();
+    }
+
     private void RebuildPeers()
     {
         if (_closing || Sharing || _connection is not null || _connectOperation is { IsCompleted: false }) return;
@@ -88,14 +95,19 @@ public sealed partial class RemoteControlViewerWindow : Window
         var room = _selection ?? (selected as RoomChoice)?.Peer;
         _selection = null;
         _peers.Clear();
-        if (_background.Count == 0 && _codes.DesktopPeer is { } live && _currentAccount() is not null)
+        var query = PeerSearch.Text.Trim();
+        if (_background.Count == 0 && _codes.DesktopPeer is { } live && _currentAccount() is not null &&
+            live.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase))
             _peers.Add(new RoomChoice(live));
-        foreach (var peer in _sourcePeers)
+        var observations = _sourcePeers.Select(row => row.Candidate).OfType<DiscoveryBrowserPeerCandidate>();
+        foreach (var candidate in DiscoveryBrowserPeerCandidate.DesktopChoices(observations, _localFingerprint, query))
         {
-            if (peer.Candidate is not { Routes.RemoteDesktop: { } endpoint } candidate ||
-                candidate.Peer.PublicKeyFingerprint == _localFingerprint) continue;
-            if (_peers.OfType<LanChoice>().Any(item => SameEndpoint(item.Candidate, candidate))) continue;
-            _peers.Add(new LanChoice(candidate, $"{peer.DisplayName} · {endpoint.HostName}:{endpoint.Port}"));
+            if (candidate.Routes.RemoteDesktop is not { } endpoint)
+                throw new InvalidDataException("A desktop choice lost its resolved route.");
+            var host = endpoint.HostName;
+            if (System.Net.IPAddress.TryParse(host, out var address) && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+                host = $"[{address}]";
+            _peers.Add(new LanChoice(candidate, $"{candidate.Peer.DisplayName} · {host}:{endpoint.Port}"));
         }
         if (room is not null)
             PeerPicker.SelectedItem = _peers.OfType<RoomChoice>().FirstOrDefault(item => item.Peer == room);
@@ -200,6 +212,7 @@ public sealed partial class RemoteControlViewerWindow : Window
         _stopOperation = null;
         var token = _connectionLifetime.Token;
         PeerPicker.IsEnabled = false;
+        PeerSearch.IsEnabled = false;
         ConnectButton.IsEnabled = false;
         RefreshButton.IsEnabled = false;
         ShareClipboard.IsEnabled = false;
@@ -414,7 +427,11 @@ public sealed partial class RemoteControlViewerWindow : Window
         ToolTipService.SetToolTip(RequestSound, RequestSound.IsEnabled
             ? _text("RemoteViewerSound.Text") : _text("RemoteAudioDisabled"));
         ClipboardHint.Visibility = idle && !clipboardEnabled ? Visibility.Visible : Visibility.Collapsed;
-        PeerPicker.IsEnabled = idle;
+        PeerSearch.IsEnabled = idle;
+        PeerSearch.Visibility = _connectionLifetime is null && !Sharing ? Visibility.Visible : Visibility.Collapsed;
+        NoMatchingHost.Visibility = idle && _peers.Count == 0 && !string.IsNullOrWhiteSpace(PeerSearch.Text)
+            ? Visibility.Visible : Visibility.Collapsed;
+        PeerPicker.IsEnabled = idle && _peers.Count != 0;
         RefreshButton.IsEnabled = idle;
         ConnectButton.IsEnabled = idle && PeerPicker.SelectedItem is PeerChoice;
         DisconnectButton.IsEnabled = !_changingHost && (_connection is not null || _connectionLifetime is not null);
@@ -463,6 +480,7 @@ public sealed partial class RemoteControlViewerWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        PeerSearch.TextChanged -= OnSearchChanged;
         _sourcePeers.CollectionChanged -= OnPeersChanged;
         _workspace.DesktopPreferencesChanged -= OnDesktopPreferencesChanged;
         _codes.PeerChanged -= OnRoomChanged;

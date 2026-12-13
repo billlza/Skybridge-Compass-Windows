@@ -6,8 +6,13 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <Grid Padding="16" ColumnSpacing="10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <ComboBox x:Name="PeerPicker" x:Uid="RemoteViewerPeers" DisplayMemberPath="Label" HorizontalAlignment="Stretch"
-                      AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Peer" SelectionChanged="OnPeerChanged"/>
+            <StackPanel VerticalAlignment="Bottom" Spacing="4">
+                <TextBox x:Name="PeerSearch" x:Uid="RemoteViewerSearch" MaxLength="256"
+                         AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Search"/>
+                <ComboBox x:Name="PeerPicker" x:Uid="RemoteViewerPeers" DisplayMemberPath="Label" HorizontalAlignment="Stretch"
+                          AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Peer" SelectionChanged="OnPeerChanged"/>
+                <TextBlock x:Name="NoMatchingHost" x:Uid="RemoteViewerNoMatch" TextWrapping="Wrap" Visibility="Collapsed"/>
+            </StackPanel>
             <Button x:Name="RefreshButton" x:Uid="RemoteViewerRefresh" Grid.Column="1" VerticalAlignment="Bottom" Click="OnRefreshClicked"/>
             <Button x:Name="ConnectButton" x:Uid="RemoteViewerConnect" Grid.Column="2" VerticalAlignment="Bottom" IsEnabled="False"
                     AutomationProperties.AutomationId="Skybridge.RemoteControl.Viewer.Connect" Click="OnConnectClicked"/>

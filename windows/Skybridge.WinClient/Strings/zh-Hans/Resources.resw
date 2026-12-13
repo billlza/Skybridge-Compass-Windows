@@ -1781,6 +1781,9 @@
   <data name="WebRtcSharingClipboard" xml:space="preserve"><value>正在共享所选屏幕 · 允许控制和剪贴板同步</value></data>
   <data name="WebRtcSharingControl" xml:space="preserve"><value>正在共享所选屏幕 · 允许控制</value></data>
   <data name="RemoteViewerTitle" xml:space="preserve"><value>远程桌面</value></data>
+  <data name="RemoteViewerSearch.PlaceholderText" xml:space="preserve"><value>按设备名称或地址搜索</value></data>
+  <data name="RemoteViewerSearch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>按设备名称或地址搜索</value></data>
+  <data name="RemoteViewerNoMatch.Text" xml:space="preserve"><value>没有匹配的桌面，请更换搜索词或刷新列表。</value></data>
   <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>可用桌面</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>刷新</value></data>
   <data name="RemoteViewerConnect.Content" xml:space="preserve"><value>连接</value></data>

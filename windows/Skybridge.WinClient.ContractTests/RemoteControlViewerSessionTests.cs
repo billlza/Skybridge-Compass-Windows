@@ -17,6 +17,7 @@ internal static class RemoteControlViewerSessionTests
         ("desktop audio viewer binds 48 kHz stereo Opus to the approved session and authenticated host", AudioPlayback),
         ("desktop audio waits through a quiet endpoint without inventing frames or withdrawing access", QuietEndpoint),
         ("desktop audio cannot start with a missing output or inconsistent stream receipt", AudioNoFallback),
+        ("desktop picker searches every observed desktop without matching unrelated routes or replacing a signer", DesktopPicker),
         ("viewer focus drains held keys and buttons in reverse order and limits background pictures", HeldInput),
         ("viewer focus retains two authenticated peers and fences input, clipboard and hidden pictures", SwitchFocus),
         ("viewer focus rejects a receipt for the previous configuration", StaleFocus),
@@ -42,6 +43,38 @@ internal static class RemoteControlViewerSessionTests
         ("slow viewer decoding cannot delay host input revocation", RevocationWithSlowDecoder),
         ("live video presentation resumes on the local playback clock", VideoPresentationClock)
     ];
+
+    private static Task DesktopPicker()
+    {
+        static DiscoveryBrowserPeerCandidate Candidate(int n, string label, string host) =>
+            new(new DiscoveredPeer(CoreDiscoveryServiceKind.RemoteControl, $"mac-{n}", label,
+                    CorePeerPlatform.Apple, "macOS", n.ToString("x64"), "remote_desktop", "2", PeerCapabilities.Apple()), "", "")
+            {
+                Routes = new DiscoveryPeerRoutes(null,
+                    new DiscoveryPeerEndpoint(SkyBridgeProtocolConstants.FileTransferDnsSdService,
+                        "192.0.2.111", 9443, "Files", "resolved-dns-sd-endpoint"),
+                    new DiscoveryPeerEndpoint(SkyBridgeProtocolConstants.RemoteDesktopDnsSdService,
+                        host, 5901, "Desktop", "resolved-dns-sd-endpoint"))
+            };
+        var rows = Enumerable.Range(0, 72).Select(i => Candidate(i, $"Node {i:D2}", $"unit-{i}.local")).ToList();
+        var own = Candidate(79, "My Study", "self.local");
+        var selected = Candidate(85, "Research Study Mac", "2001:db8::e");
+        var other = Candidate(86, selected.Peer.DisplayName, "192.0.2.36");
+        var noScreen = Candidate(87, "Study tablet", "unused.local") with { Routes = DiscoveryPeerRoutes.Empty };
+        rows.AddRange([own, selected, selected, other, noScreen]);
+        DiscoveryBrowserPeerCandidate[] Search(string query) =>
+            DiscoveryBrowserPeerCandidate.DesktopChoices(rows, own.Peer.PublicKeyFingerprint.ToUpperInvariant(), query).ToArray();
+        Require(Search("").Length == 74 && Search("  ").First().Peer.DisplayName == "Node 00", "Unexpected picker inventory.");
+        Require(Search(" sTuDy ").SequenceEqual([selected, other]), "The desktop picker selected by label alone.");
+        Require(ReferenceEquals(Search("DB8::E").Single(), selected) && ReferenceEquals(Search("192.0.2.36").Single(), other),
+            "Search changed the observation or dropped a host beyond the first 64 routes.");
+        Require(Search("5901").Length == 0 && Search("192.0.2.111").Length == 0 && Search("self.local").Length == 0,
+            "The desktop picker matched a port, transfer-only address or this device.");
+        rows.RemoveAll(item => item == selected);
+        Require(Search("DB8::E").Length == 0 && ReferenceEquals(Search("Study").Single(), other),
+            "A departed route was reachable from stale search state.");
+        return Task.CompletedTask;
+    }
 
     // Structural access-unit fixture; native decoding is a separate platform test.
     private static readonly byte[] AccessUnit = [0, 0, 0, 1, 0x67, 0x42, 1, 0, 0, 0, 1, 0x68, 1, 0, 0, 0, 1, 0x65, 1];

@@ -29,6 +29,7 @@ public sealed partial class RemoteControlViewerWindow
             return;
         }
         if (_closing || Sharing) return;
+        PeerSearch.Text = "";
         _selection = peer;
         RebuildPeers();
     }
