@@ -202,6 +202,7 @@ public sealed partial class MainWindow
         _accountDevices?.SetAccount(scope);
         if (_codeAccountScope != scope)
         {
+            CancelQrScan();
             _codeAccountScope = scope;
             _fileTransferWorkspace.ForgetAccountDraft();
             RefreshRememberedPeers();

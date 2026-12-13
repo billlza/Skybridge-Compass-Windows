@@ -628,7 +628,12 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
             _crossNetworkConnectionClient,
             _workspaceViewStateBuilder,
             _connectionResultProjector,
-            () => CrossNetworkQrInput,
+            () =>
+            {
+                var value = CrossNetworkQrInput;
+                CrossNetworkQrInput = string.Empty;
+                return value;
+            },
             () => CrossNetworkCodeInput,
             () => CrossNetworkGeneratedCode,
             () => SelectedConnectionCodeLeaseMode,
@@ -982,10 +987,22 @@ public sealed partial class SessionViewModel : INotifyPropertyChanged, IDisposab
 
     public ObservableCollection<FileTransferSecurityFactView> FileTransferSecurityFacts { get; }
 
+    internal Task ConnectScannedInvitationAsync(string link)
+    {
+        if (!IsDiscoveryQrModeSelected || !_workspaceCommandAvailability.CanScanCapturedQr(link))
+            throw new InvalidOperationException("The discovery workspace is no longer ready to scan.");
+        return _crossNetworkConnectionActions.ScanInvitationAsync(link);
+    }
+
     internal void ApplyLiveConnectionCodeStatus(string status, bool clearCode)
     {
         CrossNetworkStatus = status;
-        if (clearCode) CrossNetworkGeneratedCode = string.Empty;
+        if (clearCode)
+        {
+            CrossNetworkGeneratedCode = string.Empty;
+            CrossNetworkGeneratedQrCodeImage = null;
+            CrossNetworkQrInput = string.Empty;
+        }
     }
 
     internal async Task<string> ClearFileTransferHistoryAsync()

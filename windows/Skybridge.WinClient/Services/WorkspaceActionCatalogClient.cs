@@ -405,7 +405,7 @@ public sealed class WorkspaceActionCatalogClient : IWorkspaceActionCatalogClient
                 "Generate QR Code",
                 "\uE8EF",
                 true,
-                "Mac-parity cross-network QR action; command does not start signaling.",
+                "Show a short-lived invitation after the service has registered the room.",
                 CommandId: WorkspaceActionCommandId.GenerateQrCode,
                 GateId: WorkspaceActionGateId.CanUseCrossNetworkConnection),
             new(
@@ -413,7 +413,7 @@ public sealed class WorkspaceActionCatalogClient : IWorkspaceActionCatalogClient
                 "Scan QR Code",
                 "\uE722",
                 true,
-                "Mac-parity cross-network QR action; command validates the QR envelope read-only.",
+                "Connect using the pasted invitation, then confirm the paired identity.",
                 CommandId: WorkspaceActionCommandId.ScanQrCode,
                 GateId: WorkspaceActionGateId.CanScanQrCode)
         };

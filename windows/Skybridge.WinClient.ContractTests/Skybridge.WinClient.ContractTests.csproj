@@ -11,6 +11,9 @@
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <Compile Include="../Skybridge.WinClient/Services/CurrentPathQrInvitation.cs" Link="Services/CurrentPathQrInvitation.cs" />
+    <Compile Include="../Skybridge.WinClient/Discovery/QrFrameReader.cs" Link="Discovery/QrFrameReader.cs" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <EmbeddedResource Include="../Skybridge.WinClient/Services/Messaging/schema.sql" LogicalName="SkyBridge.Messages.Schema" />
     <PackageReference Include="Concentus" Version="2.2.3" />
@@ -190,6 +193,8 @@
     <Compile Include="..\Skybridge.WebRtcHelper\ProductControlTransport.cs" Link="ProductControlTransport.cs" />
     <Compile Include="..\Skybridge.WebRtcHelper\WebRtcMediaAnswer.cs" Link="WebRtcMediaAnswer.cs" />
     <Compile Include="CurrentPathDescriptionReplayTests.cs" />
+    <Compile Include="QrInvitationTests.cs" />
+    <Compile Include="../Skybridge.WinClient/Services/CrossNetworkConnectionClient.cs" Link="Services/CrossNetworkConnectionClient.cs" />
     <Compile Include="SignalingContinuityTests.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\CurrentPathWebRtcHelperSignalingBridge.cs" Link="Services\CurrentPathWebRtcHelperSignalingBridge.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\WebRtcSignalDocument.cs" Link="Services\WebRtcSignalDocument.cs" />

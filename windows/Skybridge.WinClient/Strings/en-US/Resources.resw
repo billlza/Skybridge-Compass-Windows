@@ -438,7 +438,7 @@
     <comment>Manual-connect pairing-code placeholder (optional).</comment>
   </data>
   <data name="DynamicEncryptedQrCodeHeader.Text" xml:space="preserve">
-    <value>Dynamic Encrypted QR Code</value>
+    <value>Cross-network invitation</value>
     <comment>Cross-network QR section header. Mac discovery.qrCode.title.</comment>
   </data>
   <data name="DiscoverySmartCodeDescription.Text" xml:space="preserve"><value>Use a temporary connection code for remote assistance.</value></data>
@@ -1670,7 +1670,7 @@
     <comment>QR section info banner title. Mac discovery qrCodeSection banner.</comment>
   </data>
   <data name="DiscoveryQrBannerBody.Text" xml:space="preserve">
-    <value>Generate an encrypted QR on this device, or scan another device's code to start a cross-network connection.</value>
+    <value>Show a private invitation for up to five minutes, scan one QR code, or paste its link. Keep the invitation private.</value>
     <comment>QR section info banner body.</comment>
   </data>
   <data name="DiscoveryRecentNoteTitle.Text" xml:space="preserve">
@@ -2661,4 +2661,27 @@
   <data name="DeviceTrustFailure" xml:space="preserve">
     <value>Could not confirm the trust update and connection cleanup. Check the paired devices and active sessions.</value>
   </data>
+  <data name="DesktopActionQrCamera" xml:space="preserve"><value>Scan with camera</value></data>
+  <data name="DesktopActionQrImage" xml:space="preserve"><value>Open QR image</value></data>
+  <data name="DesktopActionEndQrSession" xml:space="preserve"><value>End invitation or session</value></data>
+  <data name="QrActionBusy" xml:space="preserve"><value>Another action is in progress. Try again when it finishes.</value></data>
+  <data name="QrAccessDenied" xml:space="preserve"><value>Access denied. Check camera or file permissions, or paste an invitation.</value></data>
+  <data name="QrTimeout" xml:space="preserve"><value>Scanning timed out. Try again or paste an invitation.</value></data>
+  <data name="QrInvalid" xml:space="preserve"><value>Use one current SkyBridge QR code. For an image, select a PNG, JPEG or BMP up to 16 MiB.</value></data>
+  <data name="QrUnavailable" xml:space="preserve"><value>Could not read the QR code. Try another source or paste the invitation.</value></data>
+  <data name="QrNoCamera" xml:space="preserve"><value>No camera is available. Open a QR image or paste the invitation.</value></data>
+  <data name="QrSelectCamera" xml:space="preserve"><value>Camera</value></data>
+  <data name="QrCameraTitle" xml:space="preserve"><value>Scan a SkyBridge QR code</value></data>
+  <data name="QrImageTitle" xml:space="preserve"><value>Read QR image</value></data>
+  <data name="QrReading" xml:space="preserve"><value>Reading the selected image…</value></data>
+  <data name="QrAim" xml:space="preserve"><value>Point the camera at one invitation. Scanning stops after 45 seconds.</value></data>
+  <data name="QrConnect" xml:space="preserve"><value>Continue</value></data>
+  <data name="QrClaim" xml:space="preserve"><value>Device details from QR · unverified</value></data>
+  <data name="QrReview" xml:space="preserve"><value>Continuing replaces the current invitation or session. Confirm the comparison code on both devices before trusting this peer.</value></data>
+  <data name="DesktopActionGenerateQrCode" xml:space="preserve"><value>Show QR code</value></data>
+  <data name="DesktopActionScanQrCode" xml:space="preserve"><value>Use pasted link</value></data>
+  <data name="Status.QrWaiting" xml:space="preserve"><value>Waiting for a device</value></data>
+  <data name="Status.QrJoining" xml:space="preserve"><value>Verifying the peer identity</value></data>
+  <data name="Status.QrPreparing" xml:space="preserve"><value>Preparing connection</value></data>
+  <data name="Status.QrExpired" xml:space="preserve"><value>Invalid or expired SkyBridge QR invitation.</value></data>
 </root>

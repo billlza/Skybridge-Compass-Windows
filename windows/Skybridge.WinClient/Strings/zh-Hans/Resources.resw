@@ -430,7 +430,7 @@
     <comment>Manual-connect pairing-code placeholder (optional).</comment>
   </data>
   <data name="DynamicEncryptedQrCodeHeader.Text" xml:space="preserve">
-    <value>动态加密二维码</value>
+    <value>跨网络邀请</value>
     <comment>Cross-network QR section header. Mac discovery.qrCode.title.</comment>
   </data>
   <data name="DiscoverySmartCodeDescription.Text" xml:space="preserve"><value>服务端签发的短期连接码，适用于远程协助</value></data>
@@ -1628,7 +1628,7 @@
     <value>扫码连接</value>
   </data>
   <data name="DiscoveryQrBannerBody.Text" xml:space="preserve">
-    <value>在本机生成加密二维码，或扫描其他设备的二维码以发起跨网络连接。</value>
+    <value>可生成最长有效五分钟的邀请，也可扫描二维码或粘贴邀请链接。请只向目标设备展示邀请。</value>
   </data>
   <data name="DiscoveryRecentNoteTitle.Text" xml:space="preserve">
     <value>最近连接</value>
@@ -2617,4 +2617,27 @@
   <data name="DeviceTrustFailure" xml:space="preserve">
     <value>未能确认信任记录更新和连接清理均已完成。请核对配对设备与活动会话。</value>
   </data>
+  <data name="DesktopActionQrCamera" xml:space="preserve"><value>相机扫码</value></data>
+  <data name="DesktopActionQrImage" xml:space="preserve"><value>打开二维码图片</value></data>
+  <data name="DesktopActionEndQrSession" xml:space="preserve"><value>结束邀请或连接</value></data>
+  <data name="QrActionBusy" xml:space="preserve"><value>另一项操作正在进行，请在完成后重试。</value></data>
+  <data name="QrAccessDenied" xml:space="preserve"><value>访问被拒绝，请检查相机或文件权限，也可粘贴邀请。</value></data>
+  <data name="QrTimeout" xml:space="preserve"><value>扫码已超时，可重试或粘贴邀请。</value></data>
+  <data name="QrInvalid" xml:space="preserve"><value>请只提供一个有效的 SkyBridge 二维码。图片支持 16 MiB 以内的 PNG、JPEG 或 BMP。</value></data>
+  <data name="QrUnavailable" xml:space="preserve"><value>无法读取二维码，请更换来源或粘贴邀请。</value></data>
+  <data name="QrNoCamera" xml:space="preserve"><value>没有可用的相机。可打开二维码图片或粘贴邀请。</value></data>
+  <data name="QrSelectCamera" xml:space="preserve"><value>选择相机</value></data>
+  <data name="QrCameraTitle" xml:space="preserve"><value>扫描 SkyBridge 二维码</value></data>
+  <data name="QrImageTitle" xml:space="preserve"><value>读取二维码图片</value></data>
+  <data name="QrReading" xml:space="preserve"><value>正在读取所选图片…</value></data>
+  <data name="QrAim" xml:space="preserve"><value>请将相机对准一个邀请二维码，45 秒后将停止扫描。</value></data>
+  <data name="QrConnect" xml:space="preserve"><value>继续连接</value></data>
+  <data name="QrClaim" xml:space="preserve"><value>二维码中的设备信息 · 尚未核验</value></data>
+  <data name="QrReview" xml:space="preserve"><value>继续将替换当前邀请或连接。请在两台设备上核对比较码后，再决定是否信任对方。</value></data>
+  <data name="DesktopActionGenerateQrCode" xml:space="preserve"><value>生成二维码</value></data>
+  <data name="DesktopActionScanQrCode" xml:space="preserve"><value>用粘贴的链接连接</value></data>
+  <data name="Status.QrWaiting" xml:space="preserve"><value>等待另一台设备连接</value></data>
+  <data name="Status.QrJoining" xml:space="preserve"><value>正在核验对端身份</value></data>
+  <data name="Status.QrPreparing" xml:space="preserve"><value>正在准备连接</value></data>
+  <data name="Status.QrExpired" xml:space="preserve"><value>邀请无效或已过期，请对方重新生成二维码。</value></data>
 </root>

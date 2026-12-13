@@ -28,6 +28,3 @@ public sealed record ManualConnectionTarget(
     string Host,
     int Port,
     string Service);
-
-public sealed record CrossNetworkConnectionSnapshot(
-    string Status);

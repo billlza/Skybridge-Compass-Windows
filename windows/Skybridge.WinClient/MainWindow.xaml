@@ -2404,7 +2404,7 @@
                                     <FontIcon Glyph="&#xE722;" FontSize="26" Foreground="{StaticResource SkyBridgeNavDashboardBrush}" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                         <TextBlock x:Uid="DiscoveryQrBannerTitle" Text="Scan to Connect" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-                                        <TextBlock x:Uid="DiscoveryQrBannerBody" Text="Generate an encrypted QR on this device, or scan another device's code to start a cross-network connection." FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" TextWrapping="Wrap" />
+                                        <TextBlock x:Uid="DiscoveryQrBannerBody" Text="Show a private invitation or scan a SkyBridge QR code." FontSize="12" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" TextWrapping="Wrap" />
                                         <ContentControl IsTabStop="False" x:Name="LanShareQrAction" HorizontalAlignment="Left" Margin="0,4,0,0"
                                             ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                     </StackPanel>
@@ -2415,7 +2415,7 @@
                                     AutomationProperties.AutomationId="Skybridge.Discovery.QrBody"
                                     Visibility="{Binding IsDiscoveryQrModeSelected, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <StackPanel Spacing="12">
-                                    <TextBlock x:Uid="DynamicEncryptedQrCodeHeader" Text="Dynamic Encrypted QR Code" FontWeight="SemiBold" />
+                                    <TextBlock x:Uid="DynamicEncryptedQrCodeHeader" Text="Cross-network invitation" FontWeight="SemiBold" />
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -2424,17 +2424,25 @@
                                         <ItemsControl
                                             ItemsSource="{Binding CrossNetworkQrActions}"
                                             ItemsPanel="{StaticResource HorizontalWorkspaceActionItemsPanel}"
-                                            ItemTemplate="{StaticResource WorkspaceActionButtonTemplate}" />
+                                            ItemTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                         <TextBox
                                             Grid.Column="1"
                                             Text="{Binding CrossNetworkQrInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            MaxLength="2049" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                            AutomationProperties.AutomationId="Skybridge.Discovery.QrInput"
                                             PlaceholderText="skybridge://connect/&lt;base64url-json&gt;"
                                             HorizontalAlignment="Stretch" />
                                     </Grid>
+                                    <StackPanel Spacing="10" Orientation="Horizontal">
+                                        <ContentControl x:Name="ReadQrCamera" IsTabStop="False"
+                                            ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                        <ContentControl x:Name="ReadQrFile" IsTabStop="False"
+                                            ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
+                                    </StackPanel>
                                     <Border
                                         AutomationProperties.AutomationId="CrossNetworkGeneratedQrCodePreview"
-                                        Width="280"
-                                        Height="280"
+                                        Width="360"
+                                        Height="360"
                                         Padding="16"
                                         HorizontalAlignment="Left"
                                         Visibility="{Binding IsCrossNetworkGeneratedQrCodeVisible, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -2447,6 +2455,8 @@
                                             Source="{Binding CrossNetworkGeneratedQrCodeImage}"
                                             Stretch="Uniform" />
                                     </Border>
+                                    <ContentControl x:Name="EndQrSession" IsTabStop="False" HorizontalAlignment="Left"
+                                        ContentTemplate="{StaticResource DesktopWorkspaceActionTemplate}" />
                                 </StackPanel>
                             </Border>
 

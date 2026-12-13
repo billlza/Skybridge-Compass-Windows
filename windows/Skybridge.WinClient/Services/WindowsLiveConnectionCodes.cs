@@ -23,10 +23,11 @@ internal sealed class WindowsLiveConnectionCodes(
     {
         internal readonly CancellationTokenSource Stop = new();
         internal string? IssuedCode;
+        internal bool Waiting;
         internal RemoteControlIdentityStore? Identity;
         internal long IssuedAt;
         internal TimeSpan IssuedFor;
-        internal readonly TaskCompletionSource<CrossNetworkConnectionSnapshot> Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<CrossNetworkConnectionSnapshot>? Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -45,6 +46,10 @@ internal sealed class WindowsLiveConnectionCodes(
                 return new(DateTimeOffset.UtcNow, "Connection code copied", issued.IssuedCode, []);
             }
         }
+        // Validate a scan locally before replacing any active room or acquiring admission.
+        var invitation = request.Action == CrossNetworkConnectionAction.ScanQrCode
+            ? CurrentPathQrInvitation.Parse(request.QrInput, CurrentPathSignalServerClient.DefaultBaseUrl,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) : null;
         Operation? old;
         var next = new Operation();
         lock (_gate)
@@ -56,15 +61,26 @@ internal sealed class WindowsLiveConnectionCodes(
             old?.Stop.Cancel();
         }
         PeerChanged?.Invoke();
-        _ = RunAsync(next, old, request);
-        var snapshot = await next.Started.Task.ConfigureAwait(false);
+        Changed?.Invoke(next, "Preparing connection", true);
+        var started = next.Started?.Task ?? throw new InvalidOperationException("Missing invitation state.");
+        _ = RunAsync(next, old, request, invitation);
+        var snapshot = await started.ConfigureAwait(false);
         if (!IsCurrent(next)) throw new OperationCanceledException("The connection request was replaced.");
         return snapshot;
     }
 
-    private async Task RunAsync(Operation op, Operation? old, CrossNetworkConnectionRequest request)
+    private bool IsWaiting(Operation owner)
     {
-        bool hosting = request.Action is CrossNetworkConnectionAction.GenerateCode or CrossNetworkConnectionAction.RegenerateCode;
+        lock (_gate)
+            return ReferenceEquals(owner, _current) && owner.Waiting && !owner.Stop.IsCancellationRequested &&
+                Stopwatch.GetElapsedTime(owner.IssuedAt) < owner.IssuedFor;
+    }
+
+    private async Task RunAsync(Operation op, Operation? old, CrossNetworkConnectionRequest request,
+        CurrentPathQrInvitation? invitation)
+    {
+        bool qrHost = request.Action == CrossNetworkConnectionAction.GenerateQrCode;
+        bool hosting = qrHost || request.Action is CrossNetworkConnectionAction.GenerateCode or CrossNetworkConnectionAction.RegenerateCode;
         string role = hosting ? "initiator" : "responder";
         string stage = "account sign-in";
         void Enter(string next)
@@ -100,13 +116,21 @@ internal sealed class WindowsLiveConnectionCodes(
             Enter("device admission");
             var admission = await AdmitAsync(setup.Token).ConfigureAwait(false);
             Enter(hosting ? "invitation registration" : "invitation lookup");
-            CurrentPathConnectionCodeLease? lease = null;
+            CurrentPathRoomOffer? lease = null;
             CurrentPathConnectionCodeLookup? lookup = null;
             var ttl = request.LeaseMode == CrossNetworkCodeLeaseMode.DayStable ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(10);
             long requestedAt = Stopwatch.GetTimestamp();
-            if (hosting) lease = await api.RegisterConnectionCodeAsync(admission.Token, local.DeviceName, ttl, setup.Token).ConfigureAwait(false);
-            else lookup = await api.LookupConnectionCodeAsync(admission.Token, CrossNetworkConnectionClient.NormalizeCodeInput(
-                request.CodeInput, CrossNetworkConnectionClient.DefaultCodeInputPolicy), setup.Token).ConfigureAwait(false);
+            if (qrHost)
+                lease = await api.RegisterQrAsync(admission.Token, binding, local.DeviceName, setup.Token).ConfigureAwait(false);
+            else if (hosting)
+                lease = new(await api.RegisterConnectionCodeAsync(admission.Token, local.DeviceName, ttl, setup.Token).ConfigureAwait(false));
+            else if (invitation is not null)
+                lookup = await api.RedeemQrAsync(admission.Token, invitation, setup.Token).ConfigureAwait(false);
+            else if (request.Action == CrossNetworkConnectionAction.ConnectWithCode)
+                lookup = await api.LookupConnectionCodeAsync(admission.Token, CrossNetworkConnectionClient.NormalizeCodeInput(
+                    request.CodeInput, CrossNetworkConnectionClient.DefaultCodeInputPolicy), setup.Token).ConfigureAwait(false);
+            else
+                throw new InvalidOperationException("Unsupported connection action.");
             var origin = lease?.SignalingServerOrigin ?? lookup!.SignalingServerOrigin;
             if (CurrentPathOriginPolicy.CanonicalOrigin(origin) != CurrentPathOriginPolicy.CanonicalOrigin(CurrentPathSignalServerClient.DefaultBaseUrl))
                 throw new InvalidDataException("The code returned a signaling authority outside the configured product origin.");
@@ -121,9 +145,10 @@ internal sealed class WindowsLiveConnectionCodes(
             using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
             if (lease is not null)
             {
-                if (lease.ExpiresIn <= 0 || !new CrossNetworkConnectionClient().CanConnectWithCode(lease.Code) ||
-                    CrossNetworkConnectionClient.NormalizeCodeInput(lease.Code, CrossNetworkConnectionClient.DefaultCodeInputPolicy) != lease.Code)
-                    throw new InvalidDataException("The server returned an invalid or expired connection code.");
+                if (lease.ExpiresIn <= 0 || (lease.Link is not null) != qrHost ||
+                    (!qrHost && (lease.Code is not { } code || !new CrossNetworkConnectionClient().CanConnectWithCode(code) ||
+                     CrossNetworkConnectionClient.NormalizeCodeInput(code, CrossNetworkConnectionClient.DefaultCodeInputPolicy) != code)))
+                    throw new InvalidDataException("The server returned an invalid or expired invitation.");
                 op.IssuedAt = requestedAt;
                 op.IssuedFor = TimeSpan.FromSeconds(Math.Min(lease.ExpiresIn, ttl.TotalSeconds));
                 var remaining = op.IssuedFor - Stopwatch.GetElapsedTime(requestedAt);
@@ -145,14 +170,20 @@ internal sealed class WindowsLiveConnectionCodes(
             if (lease is not null)
             {
                 waiting.Token.ThrowIfCancellationRequested();
+                // Present only the QR bitmap, never the room or media credentials.
+                string? png = lease.Link is { } link ? Convert.ToBase64String(CurrentPathQrInvitation.Render(link)) : null;
                 lock (_gate)
                 {
-                    token.ThrowIfCancellationRequested();
+                    waiting.Token.ThrowIfCancellationRequested();
                     op.IssuedCode = lease.Code;
-                    op.Started.TrySetResult(new(DateTimeOffset.UtcNow, "Waiting for a device", lease.Code, []));
+                    op.Waiting = true;
+                    Interlocked.Exchange(ref op.Started, null)?.TrySetResult(new(DateTimeOffset.UtcNow, "Waiting for a device", lease.Code, [],
+                        GeneratedQrCodePngBase64: png) { IsCurrentInvitation = () => IsWaiting(op) });
                 }
                 peer = await WaitForPeerAsync(ws, room, local.DeviceId, identity, null, null, waiting.Token).ConfigureAwait(false);
-                lock (_gate) op.IssuedCode = null;
+                lock (_gate) { op.IssuedCode = null; op.Waiting = false; }
+                lease = null;
+                if (IsCurrent(op)) Changed?.Invoke(op, "Verifying the peer identity", true);
             }
             else
             {
@@ -279,7 +310,7 @@ internal sealed class WindowsLiveConnectionCodes(
                         PeerChanged?.Invoke();
                         workspace.RecentDevices.Observe(auth.AudioAuthorization, admitted.DeviceId, admitted.ProtocolPublicKeyFingerprint, admitted.DeviceName, lifetime);
                         var status = $"Connected to {admitted.DeviceName} · WebRTC";
-                        op.Started.TrySetResult(new(DateTimeOffset.UtcNow, status, null, []));
+                        Interlocked.Exchange(ref op.Started, null)?.TrySetResult(new(DateTimeOffset.UtcNow, status, null, []));
                         Changed?.Invoke(op, status, true);
                         Enter("file transfer");
                         var outcome = await route.WatchAsync(lifetime, token, pairingApproved: true).ConfigureAwait(false);
@@ -317,18 +348,18 @@ internal sealed class WindowsLiveConnectionCodes(
                 finally { Directory.Delete(directory, recursive: true); }
             }
         }
-        catch (OperationCanceledException) when (op.Stop.IsCancellationRequested) { op.Started.TrySetCanceled(); }
+        catch (OperationCanceledException) when (op.Stop.IsCancellationRequested) { Interlocked.Exchange(ref op.Started, null)?.TrySetCanceled(); }
         catch (Exception error)
         {
             string detail = error is OperationCanceledException or TimeoutException ? "Timed out." : SafeFailure(error);
             string status = $"Connection stopped at {stage}. {detail}";
             WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "WebRTC", $"role={role} {status} check={ControlFailureClass(error)}");
-            op.Started.TrySetException(new IOException(status, error));
+            Interlocked.Exchange(ref op.Started, null)?.TrySetException(new IOException(status, error));
             if (IsCurrent(op)) Changed?.Invoke(op, status, true);
         }
         finally
         {
-            lock (_gate) op.IssuedCode = null;
+            lock (_gate) { op.IssuedCode = null; op.Waiting = false; }
             op.Ended.TrySetResult();
         }
     }

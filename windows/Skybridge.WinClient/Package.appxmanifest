@@ -52,5 +52,6 @@
     <rescap:Capability Name="runFullTrust" />
     <!-- DeviceCapability must come AFTER all Capability/rescap:Capability per the appx schema. -->
     <DeviceCapability Name="location" />
+    <DeviceCapability Name="webcam" />
   </Capabilities>
 </Package>

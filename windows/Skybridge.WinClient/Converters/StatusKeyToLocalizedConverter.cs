@@ -49,6 +49,10 @@ public sealed class StatusKeyToLocalizedConverter : IValueConverter
     private static readonly Dictionary<string, string> CanonicalToResourceKey =
         new(StringComparer.Ordinal)
         {
+            ["Waiting for a device"] = "Status.QrWaiting",
+            ["Verifying the peer identity"] = "Status.QrJoining",
+            ["Preparing connection"] = "Status.QrPreparing",
+            ["Invalid or expired SkyBridge QR invitation."] = "Status.QrExpired",
             ["Ready"] = "Status.Ready",
             ["Idle"] = "Status.Idle",
             ["Preview ready"] = "Status.PreviewReady",
@@ -87,6 +91,10 @@ public sealed class StatusKeyToLocalizedConverter : IValueConverter
     private static readonly Dictionary<string, Dictionary<string, string>> FallbackTable =
         new(StringComparer.Ordinal)
         {
+            ["Status.QrWaiting"] = new() { ["en"] = "Waiting for a device", ["zh"] = "等待另一台设备连接", ["ja"] = "相手の接続を待っています" },
+            ["Status.QrJoining"] = new() { ["en"] = "Verifying the peer identity", ["zh"] = "正在核验对端身份", ["ja"] = "相手の本人性を確認しています" },
+            ["Status.QrPreparing"] = new() { ["en"] = "Preparing connection", ["zh"] = "正在准备连接", ["ja"] = "接続を準備しています" },
+            ["Status.QrExpired"] = new() { ["en"] = "Invalid or expired SkyBridge QR invitation.", ["zh"] = "邀请无效或已过期，请对方重新生成二维码。", ["ja"] = "招待が無効または期限切れです。QR コードの再発行を依頼してください。" },
             ["Status.Ready"] = new() { ["en"] = "Ready", ["zh"] = "就绪", ["ja"] = "準備完了" },
             ["Status.Idle"] = new() { ["en"] = "Idle", ["zh"] = "空闲", ["ja"] = "アイドル" },
             ["Status.PreviewReady"] = new() { ["en"] = "Preview ready", ["zh"] = "预览就绪", ["ja"] = "プレビュー準備完了" },

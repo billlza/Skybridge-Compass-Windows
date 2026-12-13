@@ -7,6 +7,16 @@ using System.Text.Json;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.ViewModels;
 
+if (args.SequenceEqual(["--qr-invitations"]))
+{
+    foreach (var test in QrInvitationTests.Cases)
+    {
+        await test.Run();
+        Console.WriteLine("PASS " + test.Name);
+    }
+    return;
+}
+
 if (args.SequenceEqual(["--desktop-termination-wire"]))
 {
     foreach (var message in RemoteControlViewerSessionTests.SwiftEndResponses())
@@ -707,7 +717,7 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
         }
     })));
 var accountEdits = AccountProfileTests.Cases((subject, authority) => BuildJwt(DateTimeOffset.UtcNow.AddHours(1), subject, authority));
-var allTests = tests.Concat(DeviceMessageTests.Cases).Concat(accountEdits).Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
+var allTests = tests.Concat(QrInvitationTests.Cases).Concat(DeviceMessageTests.Cases).Concat(accountEdits).Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
     .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(UsbInventoryTests.Cases).Concat(WeatherReadingTests.Cases).Concat(SettingsPersistenceTests.Cases).Concat(DesktopHandshakeModeTests.Cases).Concat(remoteHostTests);
 var selectedTests = args.SequenceEqual(["--device-messages"]) ? DeviceMessageTests.Cases : args.SequenceEqual(["--audio-account"])
     ? tests.Where(test => test.Name.StartsWith("account ", StringComparison.Ordinal) || test.Name.StartsWith("supabase ", StringComparison.Ordinal))

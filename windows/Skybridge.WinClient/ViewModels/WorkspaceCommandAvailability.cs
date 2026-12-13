@@ -35,6 +35,9 @@ internal sealed class WorkspaceCommandAvailability
 
     public bool CanScanQrCode() => _coordinator.CanScanQrCode(BuildState());
 
+    internal bool CanScanCapturedQr(string invitation) =>
+        _coordinator.CanScanQrCode(BuildState() with { CrossNetworkQrInput = invitation });
+
     public bool CanCopyConnectionCode() => _coordinator.CanCopyConnectionCode(BuildState());
 
     public bool CanConnectConnectionCode() => _coordinator.CanConnectConnectionCode(BuildState());

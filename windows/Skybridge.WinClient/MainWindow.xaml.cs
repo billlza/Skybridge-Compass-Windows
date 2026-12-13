@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window
         RefreshClipboardPermission();
         RootShell.DataContext = ViewModel;
         InstallLanShareActions();
+        InstallQrActions();
         RemoteControlHost = new RemoteControlHostViewModel(
             _remoteControlWorkspace,
             RemoteControlText,
@@ -210,14 +211,18 @@ public sealed partial class MainWindow : Window
             if (!_hostShutdownInProgress && _liveCodes.IsCurrent(owner)) ViewModel.ApplyLiveConnectionCodeStatus(status, clearCode);
         });
 
-    private async void OnEndCodeSessionClicked(object sender, RoutedEventArgs args)
+    private async void OnEndCodeSessionClicked(object sender, RoutedEventArgs args) => await EndInvitationAsync();
+
+    private async Task EndInvitationAsync()
     {
+        CancelQrScan();
         try { await _liveCodes.StopAsync(); ViewModel.ApplyLiveConnectionCodeStatus(RemoteControlText("FileTransferLiveDisconnected"), true); }
         catch (Exception error) { ViewModel.ApplyLiveConnectionCodeStatus(error.Message, true); }
     }
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        CancelQrScan();
         RetireFilePreviews();
         DisposeDesktopMotion();
         DisposeWindowLifetime();
@@ -262,6 +267,7 @@ public sealed partial class MainWindow : Window
 
     private async void OnWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        CancelQrScan();
         if (_hostShutdownComplete) return;
         if (_windowLifetime.SessionEnding) return;
         args.Cancel = true;
@@ -751,6 +757,7 @@ public sealed partial class MainWindow : Window
 
     private void OnAppWindowChangedForChrome(AppWindow sender, AppWindowChangedEventArgs args)
     {
+        if (args.DidVisibilityChange && !sender.IsVisible) CancelQrScan();
         if (args.DidVisibilityChange || args.DidSizeChange || args.DidPresenterChange)
         {
             LayOutWindowChrome();

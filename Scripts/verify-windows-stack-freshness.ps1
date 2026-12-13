@@ -135,6 +135,7 @@ foreach ($id in @('Microsoft.WindowsAppSDK','Microsoft.Windows.SDK.BuildTools'))
     Assert-True -Condition ($previewVersion -eq (Get-PackageReferenceVersion -Project $project -PackageId $id)) -Message "The preview host must use the client version of $id"
 }
 $qrCoderVersion = Get-PackageReferenceVersion -Project $project -PackageId "QRCoder"
+$qrReaderVersion = Get-PackageReferenceVersion -Project $project -PackageId "ZXing.Net"
 $vorticeDirect3D12Version = Get-PackageReferenceVersion -Project $project -PackageId "Vortice.Direct3D12"
 $vorticeDxgiVersion = Get-PackageReferenceVersion -Project $project -PackageId "Vortice.DXGI"
 $vorticeMathematicsVersion = Get-PackageReferenceVersion -Project $project -PackageId "Vortice.Mathematics"
@@ -142,6 +143,8 @@ $vorticeWinUiVersion = Get-PackageReferenceVersion -Project $project -PackageId 
 $vorticeD3DCompilerVersion = Get-PackageReferenceVersion -Project $project -PackageId "Vortice.D3DCompiler"
 $protectedDataVersion = Get-PackageReferenceVersion -Project $project -PackageId "System.Security.Cryptography.ProtectedData"
 $contractTestsProject = [xml](Get-Content -Raw -LiteralPath $contractTestsProjectPath)
+$contractReaderVersion = Get-PackageReferenceVersion -Project $contractTestsProject -PackageId "ZXing.Net"
+Assert-True -Condition ($qrReaderVersion -eq '0.16.11' -and $contractReaderVersion -eq $qrReaderVersion) -Message "Windows and its QR tests require ZXing.Net 0.16.11."
 $contractQrVersion = Get-PackageReferenceVersion -Project $contractTestsProject -PackageId "QRCoder"
 Assert-True -Condition ($contractQrVersion -eq $qrCoderVersion) -Message "ContractTests QRCoder must match the product renderer."
 $contractProtectedDataVersion = Get-PackageReferenceVersion -Project $contractTestsProject -PackageId "System.Security.Cryptography.ProtectedData"
@@ -253,6 +256,7 @@ foreach ($architectureSignal in @(
     'Windows SDK BuildTools `10.0.28000.3231`',
     '`WindowsPackageType=None`',
     'QRCoder `1.9.0`',
+    'ZXing.Net `0.16.11`',
     '.NET 10',
     '11.0.1',
     '10.0.405',
@@ -309,6 +313,8 @@ if ($CheckOnline) {
     $latestBuildTools = Get-LatestStableNuGetVersion -PackageId "Microsoft.Windows.SDK.BuildTools"
     Assert-True -Condition ($latestBuildTools -eq $buildToolsVersion) -Message "Microsoft.Windows.SDK.BuildTools package is not current stable: project=$buildToolsVersion latest=$latestBuildTools"
 
+    $latestQrReader = Get-LatestStableNuGetVersion -PackageId "ZXing.Net"
+    Assert-True -Condition ($latestQrReader -eq $qrReaderVersion) -Message "ZXing.Net version differs from stable. Project $qrReaderVersion, latest $latestQrReader."
     $latestQrCoder = Get-LatestStableNuGetVersion -PackageId "QRCoder"
     Assert-True -Condition ($latestQrCoder -eq $qrCoderVersion) -Message "QRCoder package is not current stable: project=$qrCoderVersion latest=$latestQrCoder"
 
@@ -384,6 +390,7 @@ if ($CheckOnline) {
             MicrosoftWindowsAppSdk = $latestWindowsAppSdk
             MicrosoftWindowsSdkBuildTools = $latestBuildTools
             QRCoder = $latestQrCoder
+            ZXingNet = $latestQrReader
             VorticeDirect3D12 = $latestVorticeDirect3D12
             VorticeDxgi = $latestVorticeDxgi
             VorticeMathematics = $latestVorticeMathematics
@@ -435,6 +442,7 @@ if (-not [string]::IsNullOrWhiteSpace($EvidencePath)) {
                 MicrosoftWindowsAppSdk = $windowsAppSdkVersion
                 MicrosoftWindowsSdkBuildTools = $buildToolsVersion
                 QRCoder = $qrCoderVersion
+                ZXingNet = $qrReaderVersion
                 VorticeDirect3D12 = $vorticeDirect3D12Version
                 VorticeDxgi = $vorticeDxgiVersion
                 VorticeMathematics = $vorticeMathematicsVersion

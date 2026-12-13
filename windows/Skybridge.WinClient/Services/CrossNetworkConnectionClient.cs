@@ -131,8 +131,7 @@ public sealed class CrossNetworkConnectionClient : ICrossNetworkConnectionClient
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (_liveCodeAction is not null && request.Action is CrossNetworkConnectionAction.GenerateCode or
-            CrossNetworkConnectionAction.RegenerateCode or CrossNetworkConnectionAction.ConnectWithCode or CrossNetworkConnectionAction.CopyCode)
+        if (_liveCodeAction is not null && Enum.IsDefined(request.Action))
             return _liveCodeAction(request);
         return request.Action switch
         {
@@ -1078,7 +1077,10 @@ public sealed record CrossNetworkConnectionRequest(
     string QrInput,
     string CodeInput,
     string CurrentCode,
-    CrossNetworkCodeLeaseMode LeaseMode = CrossNetworkCodeLeaseMode.ShortLived);
+    CrossNetworkCodeLeaseMode LeaseMode = CrossNetworkCodeLeaseMode.ShortLived)
+{
+    public override string ToString() => $"Connection request {Action} <redacted>";
+}
 
 public sealed record CrossNetworkConnectionSnapshot(
     DateTimeOffset CapturedAt,
@@ -1086,7 +1088,11 @@ public sealed record CrossNetworkConnectionSnapshot(
     string? GeneratedCode,
     IReadOnlyList<CrossNetworkConnectionFact> Facts,
     string? GeneratedQrCodePayload = null,
-    string? GeneratedQrCodePngBase64 = null);
+    string? GeneratedQrCodePngBase64 = null)
+{
+    internal Func<bool>? IsCurrentInvitation { get; init; }
+    public override string ToString() => "Connection result <redacted>";
+}
 
 public sealed record CrossNetworkConnectionFact(
     string Label,

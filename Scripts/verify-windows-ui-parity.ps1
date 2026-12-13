@@ -1207,9 +1207,18 @@ Assert-ItemsControlTemplate -Text $mainWindow -Binding "RemoteDesktopRecentSessi
 Assert-ItemsControlTemplate -Text $mainWindow -Binding "SystemMonitorInsights" -ItemTemplate "SystemMonitorInsightRowTemplate"
 Assert-True -Condition (-not $mainWindow.Contains("<ListView.ItemTemplate>")) -Message "MainWindow.xaml must not use inline ListView item templates; add a named root Grid resource template instead."
 
+# Keep generation and pasted-link admission visible and localized beside the image and camera actions.
+Assert-ActionItemsControlResources -Text $mainWindow -Binding "CrossNetworkQrActions" -ItemsPanel "HorizontalWorkspaceActionItemsPanel" -ItemTemplate "DesktopWorkspaceActionTemplate"
+[xml]$qrMarkup = $mainWindow
+$qrCard = @($qrMarkup.SelectNodes("//*[local-name()='Border' and @AutomationProperties.AutomationId='Skybridge.Discovery.QrBody']"))
+Assert-True -Condition ($qrCard.Count -eq 1 -and $qrCard[0].OuterXml.Contains('ItemsSource="{Binding CrossNetworkQrActions}"')) -Message "The live QR actions must belong to the QR panel."
+foreach ($controlName in @('ReadQrCamera', 'ReadQrFile', 'EndQrSession')) {
+    $controls = @($qrCard[0].SelectNodes(".//*[local-name()='ContentControl' and @*[local-name()='Name']='$controlName']"))
+    Assert-True -Condition ($controls.Count -eq 1 -and $controls[0].GetAttribute('ContentTemplate') -eq '{StaticResource DesktopWorkspaceActionTemplate}') -Message "Missing labeled QR action: $controlName"
+}
+
 foreach ($actionBinding in @(
     "DeviceDiscoveryPrimaryActions",
-    "CrossNetworkQrActions",
     "CrossNetworkCodePrimaryActions",
     "UsbManagementHeaderActions",
     "FileTransferHeaderActions",
@@ -3643,7 +3652,7 @@ Assert-Ordered -Text $mainWindow -Context "Device Discovery action order" -Needl
     'x:Uid="ManualConnectionHostLabel" Text="Manual Host / IP"',
     'x:Uid="ManualConnectionPortLabel" Text="Port"',
     'x:Uid="ManualConnectionCodeLabel" Text="Code"',
-    'x:Uid="DynamicEncryptedQrCodeHeader" Text="Dynamic Encrypted QR Code"',
+    'x:Uid="DynamicEncryptedQrCodeHeader" Text="Cross-network invitation"',
     'ItemsSource="{Binding CrossNetworkQrActions}"',
     'x:Uid="SmartConnectionCodeHeader" Text="Smart Connection Code"',
     'ItemsSource="{Binding CrossNetworkCodePrimaryActions}"',

@@ -50,6 +50,9 @@ internal sealed class CrossNetworkConnectionActions
     public Task ScanQrCodeAsync() =>
         RunAsync(CrossNetworkConnectionAction.ScanQrCode);
 
+    internal Task ScanInvitationAsync(string link) =>
+        RunAsync(CrossNetworkConnectionAction.ScanQrCode, link);
+
     public Task GenerateCodeAsync() =>
         RunAsync(CrossNetworkConnectionAction.GenerateCode);
 
@@ -62,7 +65,7 @@ internal sealed class CrossNetworkConnectionActions
     public Task ConnectWithCodeAsync() =>
         RunAsync(CrossNetworkConnectionAction.ConnectWithCode);
 
-    private Task RunAsync(CrossNetworkConnectionAction action) =>
+    private Task RunAsync(CrossNetworkConnectionAction action, string? captured = null) =>
         _busyCoordinator.RunConnectionCodeAsync(async () =>
         {
             _setCrossNetworkStatus(_crossNetworkConnectionClient.BuildPendingStatus(action));
@@ -70,11 +73,12 @@ internal sealed class CrossNetworkConnectionActions
             var snapshot = await _crossNetworkConnectionClient.BuildReadOnlySnapshotAsync(
                 _viewStateBuilder.BuildCrossNetworkConnectionRequest(
                     action,
-                    _getCrossNetworkQrInput(),
+                    action == CrossNetworkConnectionAction.ScanQrCode ? captured ?? _getCrossNetworkQrInput() : string.Empty,
                     _getCrossNetworkCodeInput(),
                     _getCrossNetworkGeneratedCode(),
                     _getCrossNetworkCodeLeaseMode()));
 
+            if (snapshot.IsCurrentInvitation?.Invoke() == false) return;
             _connectionResultProjector.ApplyCrossNetworkPrepared(
                 snapshot,
                 _setCrossNetworkGeneratedCode,

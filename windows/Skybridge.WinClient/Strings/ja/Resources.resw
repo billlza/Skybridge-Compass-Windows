@@ -430,7 +430,7 @@
     <comment>Manual-connect pairing-code placeholder (optional).</comment>
   </data>
   <data name="DynamicEncryptedQrCodeHeader.Text" xml:space="preserve">
-    <value>動的暗号化QRコード</value>
+    <value>ネットワーク間の招待</value>
     <comment>Cross-network QR section header. Mac discovery.qrCode.title.</comment>
   </data>
   <data name="DiscoverySmartCodeDescription.Text" xml:space="preserve"><value>リモートサポートには一時的な接続コードを使用します。</value></data>
@@ -1628,7 +1628,7 @@
     <value>スキャンして接続</value>
   </data>
   <data name="DiscoveryQrBannerBody.Text" xml:space="preserve">
-    <value>このデバイスで暗号化QRコードを生成するか、他のデバイスのコードをスキャンしてクロスネットワーク接続を開始します。</value>
+    <value>有効期間が最長 5 分の招待を作成するか、QR コードの読み取りまたはリンクの貼り付けで接続できます。招待は相手にだけ見せてください。</value>
   </data>
   <data name="DiscoveryRecentNoteTitle.Text" xml:space="preserve">
     <value>最近の接続</value>
@@ -2617,4 +2617,27 @@
   <data name="DeviceTrustFailure" xml:space="preserve">
     <value>信頼情報の更新と接続の終了を確認できません。ペアリング一覧と接続中のセッションを確認してください。</value>
   </data>
+  <data name="DesktopActionQrCamera" xml:space="preserve"><value>カメラで読み取る</value></data>
+  <data name="DesktopActionQrImage" xml:space="preserve"><value>QR画像を開く</value></data>
+  <data name="DesktopActionEndQrSession" xml:space="preserve"><value>招待または接続を終了</value></data>
+  <data name="QrActionBusy" xml:space="preserve"><value>別の操作の終了後にもう一度お試しください。</value></data>
+  <data name="QrAccessDenied" xml:space="preserve"><value>カメラまたはファイルへのアクセス権を確認するか、招待を貼り付けてください。</value></data>
+  <data name="QrTimeout" xml:space="preserve"><value>読み取りがタイムアウトしました。再試行するか、招待を貼り付けてください。</value></data>
+  <data name="QrInvalid" xml:space="preserve"><value>有効な SkyBridge の QR コードを一つ指定してください。PNG、JPEG、BMP は 16 MiB まで対応します。</value></data>
+  <data name="QrUnavailable" xml:space="preserve"><value>QR コードを読み取れませんでした。別の方法で読み取るか、招待を貼り付けてください。</value></data>
+  <data name="QrNoCamera" xml:space="preserve"><value>カメラが利用できません。QR 画像を開くか、招待を貼り付けてください。</value></data>
+  <data name="QrSelectCamera" xml:space="preserve"><value>カメラを選択</value></data>
+  <data name="QrCameraTitle" xml:space="preserve"><value>SkyBridge の QR コードを読み取る</value></data>
+  <data name="QrImageTitle" xml:space="preserve"><value>QR 画像の読み取り</value></data>
+  <data name="QrReading" xml:space="preserve"><value>選択した画像を読み取っています…</value></data>
+  <data name="QrAim" xml:space="preserve"><value>招待コードを一つだけ映してください。45 秒後に読み取りを終了します。</value></data>
+  <data name="QrConnect" xml:space="preserve"><value>接続を続ける</value></data>
+  <data name="QrClaim" xml:space="preserve"><value>QR コードの端末情報・未確認</value></data>
+  <data name="QrReview" xml:space="preserve"><value>続けると現在の招待または接続を置き換えます。相手を信頼する前に両端末の確認コードを照合してください。</value></data>
+  <data name="DesktopActionGenerateQrCode" xml:space="preserve"><value>QR コードを表示</value></data>
+  <data name="DesktopActionScanQrCode" xml:space="preserve"><value>リンクで接続</value></data>
+  <data name="Status.QrWaiting" xml:space="preserve"><value>相手の接続を待っています</value></data>
+  <data name="Status.QrJoining" xml:space="preserve"><value>相手の本人性を確認しています</value></data>
+  <data name="Status.QrPreparing" xml:space="preserve"><value>接続を準備しています</value></data>
+  <data name="Status.QrExpired" xml:space="preserve"><value>招待が無効または期限切れです。QR コードの再発行を依頼してください。</value></data>
 </root>

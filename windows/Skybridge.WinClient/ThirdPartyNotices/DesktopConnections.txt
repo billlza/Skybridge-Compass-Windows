@@ -1,10 +1,16 @@
 SkyBridge Compass | Windows desktop connections
-Third-party notices for the USB and advanced remote adapters
+Third-party notices for USB, advanced remote connections and QR capture
 
 This index covers runtime dependencies of the desktop adapters. Each package
 entry identifies the upstream source and the numbered texts reproduced below.
 Identical texts are printed once. Upstream copyright and license terms apply.
 System applications, such as the external RDP client, are supplied separately.
+
+ZXing.Net 0.16.11   Apache-2.0
+  Michael Jahn and the ZXing contributors
+  https://www.nuget.org/packages/ZXing.Net/0.16.11
+  https://github.com/micjahn/ZXing.Net
+  LICENSE-APACHE  [1]
 
 aes 0.9.4   MIT OR Apache-2.0
   https://crates.io/crates/aes/0.9.4
