@@ -40,3 +40,26 @@ jobs:
         shell: pwsh
         run: |
           ./Scripts/DesktopPreviewSmoke/Run.ps1 -Project 'Scripts/DesktopPreviewSmoke/DesktopPreviewSmoke.csproj' -Report 'artifacts/preview-no-output.log' -Audio no-output
+      - name: Verify the standalone offline runner against the disconnected case
+        shell: pwsh
+        run: |
+          $out = 'Scripts/DesktopPreviewSmoke/bin/Release/net10.0-windows10.0.22621.0/win-x64'
+          Copy-Item -LiteralPath Scripts/DesktopPreviewSmoke/CheckPlayback.cmd -Destination $out
+          Set-Content -LiteralPath "$out/revision.txt" -Value $env:GITHUB_SHA -Encoding ascii
+          $expected = Get-Content -LiteralPath artifacts/preview-no-output.log -Raw
+          & "$out/CheckPlayback.cmd" --no-output
+          if ($LASTEXITCODE) { throw 'The offline runner did not complete its independent no-output test.' }
+          $reports = @(Get-ChildItem -Path "$out/preview-no-output-*.log" -File)
+          if ($reports.Count -ne 1 -or (Get-Content -LiteralPath $reports[0].FullName -Raw) -cne $expected) {
+            throw 'The offline runner did not verify the same five disconnected-device checks.'
+          }
+          Rename-Item -LiteralPath $reports[0].FullName -NewName 'ci-no-output.log'
+      - name: Retain the test tool separately from the client
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows-offline-preview-${{ github.sha }}
+          path: |
+            Scripts/DesktopPreviewSmoke/bin/Release/net10.0-windows10.0.22621.0/win-x64/
+            !Scripts/DesktopPreviewSmoke/bin/Release/net10.0-windows10.0.22621.0/win-x64/**/*.pdb
+          if-no-files-found: error
+          retention-days: 14
