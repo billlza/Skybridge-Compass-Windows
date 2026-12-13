@@ -469,6 +469,8 @@ internal static partial class WindowsWebRtcFileSessionTests
         {
             Require(config is { Width: 2560, Height: 1440, TargetFrameRate: 60, KeyFrameInterval: 60,
                 EnableHardwareAcceleration: false, QualityPreset: "high", VideoCompressionLevel: 22,
+                LowLatencyMode: true, EnableAppleSiliconOptimization: false, RefreshStrategy: "instant",
+                JitterBufferFrames: 1, LossRecoveryMode: "fast-retransmit",
                 ScreenFrameTransport: "webrtc", KeyboardCodeNamespace: "usb-hid-keyboard-v1" } &&
                 config.RemoteControlSecurityIdentity?.DeviceId == viewerLink.Local.DeviceId,
                 "The approved WebRTC stream lost the viewer profile or identity.");
@@ -481,7 +483,8 @@ internal static partial class WindowsWebRtcFileSessionTests
             new("Test", "account", viewerLink.Local.DeviceId, viewerLink.Local.DeviceName),
             (frame, _) => { first.SetResult(frame); return Task.CompletedTask; }, _ => { }, viewerHub.Request(),
             DesktopStreamPreferences.From(new SkyBridgeSettings { VideoResolution = "qhd1440p", VideoFrameRate = "fps60",
-                VideoCompressionQuality = "quality", RdCompressionLevelDisplay = 22, EnableHardwareAcceleration = false }));
+                VideoCompressionQuality = "quality", RdCompressionLevelDisplay = 22, EnableHardwareAcceleration = false,
+                RdLowLatency = true, RdPreferAppleEncoder = false }));
         using var leave = CancellationTokenSource.CreateLinkedTokenSource(token);
         var receive = host.RunAsync(token);
         var watch = viewer.RunAsync(leave.Token);

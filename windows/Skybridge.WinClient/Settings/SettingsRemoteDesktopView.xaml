@@ -17,14 +17,13 @@
                   cards (RadioButtons → VideoResolution), Frame-rate cards (RadioButtons →
                   VideoFrameRate), 压缩质量 dropdown (→ VideoCompressionQuality), 启用硬件加速 toggle
                   (→ EnableHardwareAcceleration), 自适应比特率 toggle (→ EnableAdaptiveBitrate),
-                  Apple Silicon 优化 (OMIT-APPLE-ONLY, disabled).
+                  请求对端使用 Apple Silicon 优化、低延迟模式和关键帧间隔。
     • 显示       — 压缩级别 slider 1…100 (→ RdCompressionLevelDisplay), 全屏模式 toggle
                   (→ RdFullScreenMode).
     • 交互       — 启用剪贴板同步 toggle REAL-FULL (→ EnableClipboardSync, gates the existing
                   WindowsClipboardSyncService), 启用文件传输 toggle (→ EnableRemoteFileTransfer),
-                  鼠标灵敏度 slider 0.1…3.0 (→ MouseSensitivity), 双击间隔 slider 200…1000
-                  (→ DoubleClickInterval); 音频重定向（受本机设置与逐次批准控制）, 触控板手势
-                  (OMIT-APPLE-ONLY).
+                  鼠标与滚动灵敏度 0.1…5.0、双击间隔 200…1000 ms、滚轮与触控板滚动、
+                  鼠标加速、右键菜单，以及受本机设置与逐次批准控制的音频重定向。
     • 网络优化   — 启用带宽自适应 toggle (→ RdEnableAdaptiveQuality), 启用UDP传输 toggle
                   (→ RdEnableUDPTransport), 启用数据压缩 — 网络压缩级别 slider 0…9
                   (→ RdNetworkCompressionLevel), 带宽限制 slider 0…1000 (→ RdBandwidthLimit),
@@ -39,7 +38,7 @@
   code-behind applies a REAL multi-key combo to the existing coordinator props (the same combo the
   Mac applyPresetConfiguration applies). The 画质与性能 status header is a read-only computed block
   recalculated by the code-behind whenever resolution / fps / compression / hardware-accel /
-  adaptive-bitrate change. OMIT-APPLE-ONLY rows render disabled with a "macOS 专属" caption;
+  adaptive-bitrate change.
   LOCKED-STATUS rows render as read-only status text. No <Button> anywhere — only ToggleSwitch /
   ComboBox / Slider / TextBlock / FontIcon / Border / RadioButtons (the gated 1/5/3 push-button
   surfaces stay frozen).
@@ -226,8 +225,26 @@
                         SelectedValue="{Binding Settings.VideoFrameRate, Mode=TwoWay}"
                         SelectedValuePath="Tag">
                         <ComboBoxItem Tag="fps15" Content="15 fps" />
+                        <ComboBoxItem Tag="fps20" Content="20 fps" />
+                        <ComboBoxItem Tag="fps25" Content="25 fps" />
                         <ComboBoxItem Tag="fps30" Content="30 fps" />
+                        <ComboBoxItem Tag="fps35" Content="35 fps" />
+                        <ComboBoxItem Tag="fps40" Content="40 fps" />
+                        <ComboBoxItem Tag="fps45" Content="45 fps" />
+                        <ComboBoxItem Tag="fps50" Content="50 fps" />
+                        <ComboBoxItem Tag="fps55" Content="55 fps" />
                         <ComboBoxItem Tag="fps60" Content="60 fps" />
+                        <ComboBoxItem Tag="fps65" Content="65 fps" />
+                        <ComboBoxItem Tag="fps70" Content="70 fps" />
+                        <ComboBoxItem Tag="fps75" Content="75 fps" />
+                        <ComboBoxItem Tag="fps80" Content="80 fps" />
+                        <ComboBoxItem Tag="fps85" Content="85 fps" />
+                        <ComboBoxItem Tag="fps90" Content="90 fps" />
+                        <ComboBoxItem Tag="fps95" Content="95 fps" />
+                        <ComboBoxItem Tag="fps100" Content="100 fps" />
+                        <ComboBoxItem Tag="fps105" Content="105 fps" />
+                        <ComboBoxItem Tag="fps110" Content="110 fps" />
+                        <ComboBoxItem Tag="fps115" Content="115 fps" />
                         <ComboBoxItem Tag="fps120" Content="120 fps" />
                     </ComboBox>
                 </Grid>
@@ -287,27 +304,88 @@
                         IsOn="{Binding Settings.EnableAdaptiveBitrate, Mode=TwoWay}" />
                 </Grid>
 
-                <!-- Apple Silicon 优化 — OMIT-APPLE-ONLY (disabled + macOS-only caption) -->
                 <Grid ColumnSpacing="12" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="2">
-                        <TextBlock
-                            x:Uid="SettingsRemoteDesktopAppleSiliconLabel"
-                            Text="Apple Silicon 优化"
-                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                        <TextBlock
-                            x:Uid="SettingsCommonMacOnly"
-                            Text="macOS 专属"
-                            FontSize="11"
-                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                    </StackPanel>
+                    <TextBlock
+                        x:Name="AppleSiliconCaption"
+                        x:Uid="SettingsRemoteDesktopAppleSiliconLabel"
+                        Text="请求对端使用 Apple Silicon 优化"
+                        TextWrapping="Wrap"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                     <ToggleSwitch
                         Grid.Column="1"
-                        IsOn="False"
-                        IsEnabled="False" />
+                        AutomationProperties.LabeledBy="{Binding ElementName=AppleSiliconCaption}"
+                        IsOn="{Binding Settings.RdPreferAppleEncoder, Mode=TwoWay}" />
+                </Grid>
+
+                <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="LowLatencyModeCaption"
+                        x:Uid="SettingsRemoteDesktopLowLatencyModeLabel"
+                        Text="请求低延迟视频"
+                        TextWrapping="Wrap"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ToggleSwitch
+                        Grid.Column="1"
+                        AutomationProperties.LabeledBy="{Binding ElementName=LowLatencyModeCaption}"
+                        IsOn="{Binding Settings.RdLowLatency, Mode=TwoWay}" />
+                </Grid>
+
+                <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="KeyFrameCaption"
+                        x:Uid="SettingsRemoteDesktopKeyFrameLabel"
+                        Text="关键帧间隔（帧）"
+                        TextWrapping="Wrap"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ComboBox
+                        Grid.Column="1"
+                        MinWidth="160"
+                        AutomationProperties.LabeledBy="{Binding ElementName=KeyFrameCaption}"
+                        SelectedValue="{Binding Settings.RdKeyFrameInterval, Mode=TwoWay}"
+                        SelectedValuePath="Tag">
+                        <ComboBoxItem x:Uid="SettingsRemoteDesktopKeyFrameAuto" Content="跟随帧率">
+                            <ComboBoxItem.Tag><x:Int32>0</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                        <ComboBoxItem Content="30">
+                            <ComboBoxItem.Tag><x:Int32>30</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                        <ComboBoxItem Content="60">
+                            <ComboBoxItem.Tag><x:Int32>60</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                        <ComboBoxItem Content="90">
+                            <ComboBoxItem.Tag><x:Int32>90</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                        <ComboBoxItem Content="120">
+                            <ComboBoxItem.Tag><x:Int32>120</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                        <ComboBoxItem Content="150">
+                            <ComboBoxItem.Tag><x:Int32>150</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                        <ComboBoxItem Content="180">
+                            <ComboBoxItem.Tag><x:Int32>180</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                        <ComboBoxItem Content="210">
+                            <ComboBoxItem.Tag><x:Int32>210</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                        <ComboBoxItem Content="240">
+                            <ComboBoxItem.Tag><x:Int32>240</x:Int32></ComboBoxItem.Tag>
+                        </ComboBoxItem>
+                    </ComboBox>
                 </Grid>
             </StackPanel>
         </Border>
@@ -427,30 +505,61 @@
                         IsOn="{Binding Settings.EnableRemoteFileTransfer, Mode=TwoWay}" />
                 </Grid>
 
-                <!-- 触控板手势 — OMIT-APPLE-ONLY (no trackpad-gesture remoting on Windows) -->
                 <Grid ColumnSpacing="12" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="2">
-                        <TextBlock
-                            x:Uid="SettingsRemoteDesktopTrackpadGestureLabel"
-                            Text="触控板手势"
-                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                        <TextBlock
-                            x:Uid="SettingsCommonMacOnly"
-                            Text="macOS 专属"
-                            FontSize="11"
-                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                    </StackPanel>
+                    <TextBlock
+                        x:Name="TrackpadGestureCaption"
+                        x:Uid="SettingsRemoteDesktopTrackpadGestureLabel"
+                        Text="滚轮与触控板滚动"
+                        TextWrapping="Wrap"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                     <ToggleSwitch
                         Grid.Column="1"
-                        IsOn="False"
-                        IsEnabled="False" />
+                        AutomationProperties.LabeledBy="{Binding ElementName=TrackpadGestureCaption}"
+                        IsOn="{Binding Settings.RdEnableTrackpadGestures, Mode=TwoWay}" />
                 </Grid>
 
-                <!-- 鼠标灵敏度 slider 0.1…3.0 step 0.1 → MouseSensitivity -->
+                <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="MouseAccelerationCaption"
+                        x:Uid="SettingsRemoteDesktopMouseAccelerationLabel"
+                        Text="鼠标加速"
+                        TextWrapping="Wrap"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ToggleSwitch
+                        Grid.Column="1"
+                        AutomationProperties.LabeledBy="{Binding ElementName=MouseAccelerationCaption}"
+                        IsOn="{Binding Settings.RdEnableMouseAcceleration, Mode=TwoWay}" />
+                </Grid>
+
+                <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="ContextMenuCaption"
+                        x:Uid="SettingsRemoteDesktopContextMenuLabel"
+                        Text="允许右键菜单"
+                        TextWrapping="Wrap"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ToggleSwitch
+                        Grid.Column="1"
+                        AutomationProperties.LabeledBy="{Binding ElementName=ContextMenuCaption}"
+                        IsOn="{Binding Settings.RdEnableContextMenu, Mode=TwoWay}" />
+                </Grid>
+
+                <!-- 鼠标灵敏度 slider 0.1…5.0 step 0.1 → MouseSensitivity -->
                 <StackPanel Spacing="4">
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
@@ -458,6 +567,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock
+                            x:Name="MouseSensitivityCaption"
                             x:Uid="SettingsRemoteDesktopMouseSensitivityLabel"
                             Text="鼠标灵敏度"
                             VerticalAlignment="Center"
@@ -469,10 +579,38 @@
                             Foreground="{StaticResource SkyBridgeAccentBrush}" />
                     </Grid>
                     <Slider
+                        AutomationProperties.LabeledBy="{Binding ElementName=MouseSensitivityCaption}"
                         Minimum="0.1"
-                        Maximum="3.0"
+                        Maximum="5.0"
                         StepFrequency="0.1"
                         Value="{Binding Settings.MouseSensitivity, Mode=TwoWay}" />
+                </StackPanel>
+
+                <!-- 滚动灵敏度 slider 0.1…5.0 step 0.1 → RdScrollSensitivity -->
+                <StackPanel Spacing="4">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="ScrollSensitivityCaption"
+                            x:Uid="SettingsRemoteDesktopScrollSensitivityLabel"
+                            Text="滚动灵敏度"
+                            VerticalAlignment="Center"
+                            Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            Text="{Binding Settings.RdScrollSensitivity, Mode=OneWay}"
+                            VerticalAlignment="Center"
+                            Foreground="{StaticResource SkyBridgeAccentBrush}" />
+                    </Grid>
+                    <Slider
+                        AutomationProperties.LabeledBy="{Binding ElementName=ScrollSensitivityCaption}"
+                        Minimum="0.1"
+                        Maximum="5.0"
+                        StepFrequency="0.1"
+                        Value="{Binding Settings.RdScrollSensitivity, Mode=TwoWay}" />
                 </StackPanel>
 
                 <!-- 双击间隔 slider 200…1000 step 50 (ms) → DoubleClickInterval -->

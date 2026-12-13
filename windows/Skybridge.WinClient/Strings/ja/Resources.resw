@@ -967,20 +967,28 @@
   <data name="SettingsDevicesShowConnectableOnly.Text" xml:space="preserve">
     <value>接続可能なデバイスのみ表示</value>
   </data>
+  <data name="SettingsReceiversIdle" xml:space="preserve"><value>未検索</value></data>
+  <data name="SettingsReceiversBusy" xml:space="preserve"><value>受信機を検索中…</value></data>
+  <data name="SettingsReceiversStopped" xml:space="preserve"><value>検索を停止しました</value></data>
+  <data name="SettingsReceiversStopping" xml:space="preserve"><value>検索を停止中…</value></data>
+  <data name="SettingsReceiversEnableBonjour" xml:space="preserve"><value>ネットワーク設定でBonjourとmDNS名前解決を有効にしてください。</value></data>
+  <data name="SettingsReceiversInvalidSettings" xml:space="preserve"><value>有効な設定を復元または読み込んでください。</value></data>
+  <data name="SettingsReceiversError" xml:space="preserve"><value>受信機を検出できませんでした。ローカルネットワークを確認してください。</value></data>
+  <data name="SettingsReceiversCount" xml:space="preserve"><value>一致する受信機名の数 · {0}</value></data>
   <data name="SettingsDevicesAirPlayDescription.Text" xml:space="preserve">
-    <value>AirPlay は Apple プラットフォームが提供するため Windows では利用できません。したがって以下のオプションは模倣しません。</value>
+    <value>このネットワーク上で公開された受信機名を表示します。名前は未確認です。検索だけではペアリングや再生は始まりません。</value>
   </data>
   <data name="SettingsDevicesAirPlayStatusLabel.Text" xml:space="preserve">
-    <value>AirPlay の状態</value>
+    <value>近くの受信機を検索</value>
   </data>
   <data name="SettingsDevicesAirPlayAutoDiscover.Text" xml:space="preserve">
-    <value>Apple TV を自動検出</value>
+    <value>このページを開いたときにApple TVを自動検出</value>
   </data>
   <data name="SettingsDevicesAirPlayShowHomePod.Text" xml:space="preserve">
     <value>HomePod デバイスを表示</value>
   </data>
   <data name="SettingsDevicesAirPlayShowThirdParty.Text" xml:space="preserve">
-    <value>サードパーティ製 AirPlay デバイスを表示</value>
+    <value>その他のAirPlayデバイスを表示</value>
   </data>
   <data name="SettingsDevicesFiltersHeader.Text" xml:space="preserve">
     <value>デバイスのフィルターと並べ替え</value>
@@ -1232,7 +1240,16 @@
     <value>適応ビットレート</value>
   </data>
   <data name="SettingsRemoteDesktopAppleSiliconLabel.Text" xml:space="preserve">
-    <value>Apple Silicon 最適化</value>
+    <value>接続先で Apple Silicon 最適化を要求</value>
+  </data>
+  <data name="SettingsRemoteDesktopLowLatencyModeLabel.Text" xml:space="preserve">
+    <value>低遅延映像を要求</value>
+  </data>
+  <data name="SettingsRemoteDesktopKeyFrameLabel.Text" xml:space="preserve">
+    <value>キーフレーム間隔（フレーム）</value>
+  </data>
+  <data name="SettingsRemoteDesktopKeyFrameAuto.Content" xml:space="preserve">
+    <value>フレームレートに合わせる</value>
   </data>
   <data name="SettingsRemoteDesktopDisplayHeader.Text" xml:space="preserve">
     <value>ディスプレイ</value>
@@ -1268,7 +1285,16 @@
     <value>ファイル転送を有効化</value>
   </data>
   <data name="SettingsRemoteDesktopTrackpadGestureLabel.Text" xml:space="preserve">
-    <value>トラックパッドジェスチャ</value>
+    <value>ホイールとトラックパッドのスクロール</value>
+  </data>
+  <data name="SettingsRemoteDesktopMouseAccelerationLabel.Text" xml:space="preserve">
+    <value>マウスの加速</value>
+  </data>
+  <data name="SettingsRemoteDesktopContextMenuLabel.Text" xml:space="preserve">
+    <value>右クリックメニューを許可</value>
+  </data>
+  <data name="SettingsRemoteDesktopScrollSensitivityLabel.Text" xml:space="preserve">
+    <value>スクロールの感度</value>
   </data>
   <data name="SettingsRemoteDesktopMouseSensitivityLabel.Text" xml:space="preserve">
     <value>マウス感度</value>
@@ -1740,15 +1766,19 @@
   <data name="WebRtcNotShared" xml:space="preserve"><value>画面は共有されませんでした。</value></data>
   <data name="WebRtcReleaseAgain" xml:space="preserve"><value>共有の停止を再試行</value></data>
   <data name="WebRtcPeerChanged" xml:space="preserve"><value>接続が変わりました。端末を選び直してください。</value></data>
-  <data name="WebRtcScreenNotice" xml:space="preserve"><value>メイン画面のアプリや通知も相手に表示されます。このウィンドウを閉じると共有が終了します。</value></data>
+  <data name="RemoteCaptureDisplay" xml:space="preserve"><value>共有するディスプレイ</value></data>
+  <data name="RemotePrimaryDisplay" xml:space="preserve"><value>メイン</value></data>
+  <data name="RemoteDisplayNotice" xml:space="preserve"><value>選択した画面のアプリや通知も相手に表示されます。</value></data>
+  <data name="RemoteConfirmDisplay" xml:space="preserve"><value>この画面を共有</value></data>
+  <data name="WebRtcScreenNotice" xml:space="preserve"><value>選択した画面のアプリや通知も相手に表示されます。このウィンドウを閉じると共有が終了します。</value></data>
   <data name="WebRtcClipboardNotice" xml:space="preserve"><value>操作を許可すると、双方で新しくコピーしたテキストと画像も共有されます。</value></data>
   <data name="WebRtcAllowScreen" xml:space="preserve"><value>WebRTC で画面を共有しますか？</value></data>
   <data name="WebRtcViewOnly" xml:space="preserve"><value>閲覧のみ</value></data>
   <data name="WebRtcAllowWithClipboard" xml:space="preserve"><value>操作とコピーを許可</value></data>
   <data name="WebRtcAllowInput" xml:space="preserve"><value>操作を許可</value></data>
-  <data name="WebRtcSharingView" xml:space="preserve"><value>メイン画面を共有中 · 閲覧のみ</value></data>
-  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>メイン画面を共有中 · 操作とクリップボード</value></data>
-  <data name="WebRtcSharingControl" xml:space="preserve"><value>メイン画面を共有中 · 操作を許可</value></data>
+  <data name="WebRtcSharingView" xml:space="preserve"><value>選択した画面を共有中 · 閲覧のみ</value></data>
+  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>選択した画面を共有中 · 操作とクリップボード</value></data>
+  <data name="WebRtcSharingControl" xml:space="preserve"><value>選択した画面を共有中 · 操作を許可</value></data>
   <data name="RemoteViewerTitle" xml:space="preserve"><value>リモートデスクトップ</value></data>
   <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>接続できるデスクトップ</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>更新</value></data>

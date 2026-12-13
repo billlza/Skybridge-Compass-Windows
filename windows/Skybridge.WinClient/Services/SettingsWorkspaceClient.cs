@@ -501,7 +501,7 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
         {
             new("General", "通用 · Language, Preferences, Interface, Data management"),
             new("Network", "网络 · Wi-Fi, Discovery, Top bar, Connection"),
-            new("Devices", "设备 · Bluetooth, AirPlay, Filters (display-only on Windows)"),
+            new("Devices", "设备 · Bluetooth, AirPlay and filters"),
             new("File Transfer", "文件传输 · Config, Options, Security"),
             new("Remote Desktop", "远程桌面 · Video transfer, Display, Interaction, Network"),
             new("System Monitor", "系统监控 · Config, Display, Alerts, Advanced"),
@@ -619,10 +619,10 @@ public sealed class SettingsWorkspaceClient : ISettingsWorkspaceClient
         d.Add(new("Devices", "Bluetooth · Show RSSI", "On (default)", DisplayOnly + "."));
         d.Add(new("Devices", "Bluetooth · Show connectable only", "Off (default)", DisplayOnly + "."));
         // Card: AirPlay
-        d.Add(new("Devices", "AirPlay · Status", "macOS-only", "AirPlay discovery is Apple-only; not available on Windows."));
-        d.Add(new("Devices", "AirPlay · Auto-discover Apple TV", "On (default · macOS-only)", DisplayOnly + "."));
-        d.Add(new("Devices", "AirPlay · Show HomePod devices", "On (default · macOS-only)", DisplayOnly + "."));
-        d.Add(new("Devices", "AirPlay · Show third-party AirPlay devices", "On (default · macOS-only)", DisplayOnly + "."));
+        d.Add(new("Devices", "AirPlay · Status", "Local DNS-SD", "View advertised receiver names while the Devices tab is open."));
+        d.Add(new("Devices", "AirPlay · Automatic search", "Off by default", "Opt in to a discovery window when opening the tab."));
+        d.Add(new("Devices", "AirPlay · Show HomePod devices", "On by default", "Filter the current list."));
+        d.Add(new("Devices", "AirPlay · Show other receivers", "On by default", "Listings do not grant connection or playback access."));
         // Card: Filters / 过滤
         d.Add(new("Devices", "Filters · Hide offline devices", "Off (default)", DisplayOnly + "."));
         d.Add(new("Devices", "Filters · Sort by signal strength", "On (default)", DisplayOnly + "."));

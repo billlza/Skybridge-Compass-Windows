@@ -19,7 +19,10 @@ public sealed partial class RemoteControlViewerWindow
     private double _pointerX, _pointerY;
     private readonly RemotePointerMotionFilter _pointerMotion = new();
     private readonly RemotePointerGain _pointerGain = new();
-    private int _wheelRemainder;
+    private readonly RemoteWheel _wheel = new();
+    private readonly RemoteClickSequence _clicks = new();
+    private DesktopPointerPreferences _pointerSettings;
+    private (uint Id, int Width, int Height)? _pointerSurface;
 
     private void AttachInput()
     {
@@ -123,14 +126,33 @@ public sealed partial class RemoteControlViewerWindow
         var mapped = WindowsRemoteInputPolicy.MapViewerPointer(point.X, point.Y,
             InputSurface.ActualWidth, InputSurface.ActualHeight, width, height, clamp);
         if (mapped is not { } pixel) { _pointerGain.Reset(); return false; }
-        (_pointerX, _pointerY) = _pointerGain.Move(args.Pointer.PointerId, pixel, width, height, _connection.Preferences.MouseSensitivity);
+        DesktopPointerPreferences settings;
+        try { settings = _workspace.PointerPreferences(); }
+        catch (Exception error) when (error is InvalidDataException or ObjectDisposedException)
+        {
+            _inputFailure = error;
+            _connectionLifetime?.Cancel();
+            return false;
+        }
+
+        var surface = (args.Pointer.PointerId, width, height);
+        if (_pointerSurface != surface || _pointerSettings != settings)
+        {
+            ResetPointerTracking();
+            _pointerSettings = settings;
+            _pointerSurface = surface;
+        }
+        (_pointerX, _pointerY) = _pointerGain.Move(args.Pointer.PointerId, pixel, width, height,
+            settings.Sensitivity, settings.Acceleration);
         return true;
     }
 
     private void Pointer(RemoteControlAccess access, string type)
     {
         if (type != "mouseMoved") _pointerMotion.Reset();
-        Enqueue(new PointerInput(access, new(type, _pointerX, _pointerY, InputTime, null)));
+        double time = InputTime;
+        int? clicks = _clicks.Classify(type, _pointerX, _pointerY, time, _pointerSettings.DoubleClickMilliseconds);
+        Enqueue(new PointerInput(access, new(type, _pointerX, _pointerY, time, clicks)));
     }
 
     private void OnRemotePointerPressed(object sender, PointerRoutedEventArgs args)
@@ -144,7 +166,7 @@ public sealed partial class RemoteControlViewerWindow
         }
         var properties = args.GetCurrentPoint(InputSurface).Properties;
         if (properties.IsLeftButtonPressed && !_leftPressed) { _leftPressed = true; Pointer(access, "leftMouseDown"); }
-        if (properties.IsRightButtonPressed && !_rightPressed) { _rightPressed = true; Pointer(access, "rightMouseDown"); }
+        if (_pointerSettings.ContextMenu && properties.IsRightButtonPressed && !_rightPressed) { _rightPressed = true; Pointer(access, "rightMouseDown"); }
         if (_leftPressed || _rightPressed) InputSurface.CapturePointer(args.Pointer);
         args.Handled = true;
     }
@@ -172,7 +194,7 @@ public sealed partial class RemoteControlViewerWindow
         if (CurrentInputAccess is not { } access || !ReadPointer(args, false)) return;
         var delta = args.GetCurrentPoint(InputSurface).Properties.MouseWheelDelta;
         if (args.GetCurrentPoint(InputSurface).Properties.IsHorizontalMouseWheel) return;
-        var steps = Math.DivRem(_wheelRemainder + delta, 120, out _wheelRemainder);
+        var steps = _wheel.Steps(args.Pointer.PointerId, false, delta, _pointerSettings);
         for (var count = 0; count < Math.Abs(steps); count++) Pointer(access, steps > 0 ? "scrollUp" : "scrollDown");
         args.Handled = true;
     }
@@ -202,7 +224,22 @@ public sealed partial class RemoteControlViewerWindow
         }
         ClearInputState();
     }
-    private void ClearInputState() { _pressedKeys.Clear(); _leftPressed = false; _rightPressed = false; _wheelRemainder = 0; _pointerMotion.Reset(); _pointerGain.Reset(); }
+    private void ResetPointerTracking()
+    {
+        _pointerSurface = null;
+        _wheel.Reset();
+        _clicks.Reset();
+        _pointerMotion.Reset();
+        _pointerGain.Reset();
+    }
+
+    private void ClearInputState()
+    {
+        _pressedKeys.Clear();
+        _leftPressed = false;
+        _rightPressed = false;
+        ResetPointerTracking();
+    }
 
     private abstract record InputCommand(RemoteControlAccess Access)
     {

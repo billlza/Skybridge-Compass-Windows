@@ -205,7 +205,8 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
             var local = client.Client.LocalEndPoint as IPEndPoint
                 ?? throw new InvalidDataException("The remote-control socket has no local IP endpoint.");
             session = new RemoteControlHostSession(transport, handshake.Keys, endpoint.Address,
-                (configuration, video, audio) => new WindowsRemoteControlStream(configuration, video, audio, _readPreferences()),
+                (configuration, video, audio) => new WindowsRemoteControlStream(configuration, video, audio, _readPreferences(),
+                    _access.RequireApprovedDisplay(entry.Id)),
                 (frames, packets) => _access.ReportCounters(entry.Id, frames, packets), _access, entry.Id, _clipboard, _audioPermission, local.Address);
             Volatile.Write(ref entry.Active, session);
             phase = "desktop-stream";
@@ -251,8 +252,13 @@ internal sealed class WindowsRemoteControlHost : IAsyncDisposable
         }
     }
 
-    internal Task ApproveSessionAsync(Guid id, bool allowInput, bool shareClipboard, bool shareAudio, CancellationToken cancellationToken) =>
-        _access.ApproveAsync(id, allowInput, cancellationToken, shareClipboard, shareAudio);
+    internal Task ApproveSessionAsync(Guid id, bool allowInput, bool shareClipboard, bool shareAudio,
+        WindowsDesktopDisplay display, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        display.RequireCurrent(WindowsDesktopCapture.EnumerateDisplays());
+        return _access.ApproveAsync(id, allowInput, cancellationToken, shareClipboard, shareAudio, display);
+    }
 
     internal Task TransferInputAsync(Guid id, bool shareClipboard, CancellationToken cancellationToken) =>
         _access.TransferInputAsync(id, cancellationToken, shareClipboard);

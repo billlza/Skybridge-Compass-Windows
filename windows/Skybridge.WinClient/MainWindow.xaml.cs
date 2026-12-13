@@ -98,6 +98,7 @@ public sealed partial class MainWindow : Window
             RemoteControlText,
             CopyRemoteControlPairingTextAsync,
             ReadRemoteControlPairingTextAsync,
+            PickSharingDisplayAsync,
             action =>
             {
                 if (!DispatcherQueue.TryEnqueue(() => action()) && !_hostShutdownComplete)

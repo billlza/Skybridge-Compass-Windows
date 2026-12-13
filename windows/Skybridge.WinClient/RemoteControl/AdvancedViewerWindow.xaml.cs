@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Skybridge.WinClient.Services;
+using Skybridge.WinClient.Services.RemoteControl;
 using Windows.System;
 using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
 
@@ -24,13 +25,19 @@ public sealed partial class AdvancedViewerWindow : Window
     private long _lastPicture;
     private readonly DispatcherTimer _refreshStats = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly HashSet<uint> _down = [];
+    private readonly Func<DesktopPointerPreferences> _readPointerPreferences;
+    private readonly RemotePointerGain _gain = new();
+    private readonly RemoteWheel _wheel = new();
+    private DesktopPointerPreferences _pointer;
     private byte _buttons;
     private ushort _x, _y, _cols = 96, _rows = 28;
     private string? _inputError;
     private char? _highSurrogate;
 
-    internal AdvancedViewerWindow(string name, AdvancedProtocol protocol, Func<string, string> text, Action stop)
+    internal AdvancedViewerWindow(string name, AdvancedProtocol protocol, Func<string, string> text, Action stop,
+        Func<DesktopPointerPreferences> readPointerPreferences)
     {
+        _readPointerPreferences = readPointerPreferences;
         _protocol = protocol;
         _text = text;
         _stop = stop;
@@ -97,6 +104,8 @@ public sealed partial class AdvancedViewerWindow : Window
         }
         if (_bitmap is null || _bitmap.PixelWidth != update.Width || _bitmap.PixelHeight != update.Height)
         {
+            _gain.Reset();
+            _wheel.Reset();
             _bitmap = new WriteableBitmap(update.Width, update.Height);
             Picture.Source = _bitmap;
         }
@@ -219,6 +228,8 @@ public sealed partial class AdvancedViewerWindow : Window
         _down.Clear();
         if (_buttons != 0) Interact(client => client.Pointer(_x, _y, 0));
         _buttons = 0;
+        _gain.Reset();
+        _wheel.Reset();
     }
 
     private static bool Down(VirtualKey key) =>
@@ -294,9 +305,17 @@ public sealed partial class AdvancedViewerWindow : Window
     {
         if (!Pointer(args, true)) return;
         var props = args.GetCurrentPoint(Surface).Properties;
-        byte bit = (byte)(props.IsHorizontalMouseWheel ? (props.MouseWheelDelta > 0 ? 64 : 32)
-            : (props.MouseWheelDelta > 0 ? 8 : 16));
-        Interact(client => { client.Pointer(_x, _y, (byte)(_buttons | bit)); client.Pointer(_x, _y, _buttons); });
+        int steps = _wheel.Steps(args.Pointer.PointerId, props.IsHorizontalMouseWheel, props.MouseWheelDelta, _pointer);
+        if (steps == 0) return;
+        byte bit = (byte)(props.IsHorizontalMouseWheel ? (steps > 0 ? 64 : 32) : (steps > 0 ? 8 : 16));
+        Interact(client =>
+        {
+            for (int i = 0; i < Math.Abs(steps); i++)
+            {
+                client.Pointer(_x, _y, (byte)(_buttons | bit));
+                client.Pointer(_x, _y, _buttons);
+            }
+        });
     }
     private bool Pointer(PointerRoutedEventArgs args, bool force)
     {
@@ -306,11 +325,36 @@ public sealed partial class AdvancedViewerWindow : Window
         if (scale <= 0) return false;
         double px = (point.Position.X - (Surface.ActualWidth - _bitmap.PixelWidth * scale) / 2) / scale;
         double py = (point.Position.Y - (Surface.ActualHeight - _bitmap.PixelHeight * scale) / 2) / scale;
-        if (_buttons == 0 && (px < 0 || py < 0 || px >= _bitmap.PixelWidth || py >= _bitmap.PixelHeight)) return false;
-        var x = (ushort)Math.Clamp((int)px, 0, _bitmap.PixelWidth - 1);
-        var y = (ushort)Math.Clamp((int)py, 0, _bitmap.PixelHeight - 1);
+        if (!double.IsFinite(px) || !double.IsFinite(py)) return false;
+        if (_buttons == 0 && (px < 0 || py < 0 || px >= _bitmap.PixelWidth || py >= _bitmap.PixelHeight))
+        {
+            _gain.Reset();
+            return false;
+        }
+        DesktopPointerPreferences preferences;
+        try { preferences = _readPointerPreferences(); }
+        catch (Exception error) when (error is InvalidDataException or ObjectDisposedException)
+        {
+            _inputError = StatusText.Text = error.Message;
+            _connection = null;
+            _stop?.Invoke();
+            return false;
+        }
+        if (preferences != _pointer)
+        {
+            _gain.Reset();
+            _wheel.Reset();
+            _pointer = preferences;
+        }
+        int w = _bitmap.PixelWidth, h = _bitmap.PixelHeight;
+        px = Math.Clamp(px, 0, w - 1);
+        py = Math.Clamp(py, 0, h - 1);
+        if (w >= 2 && h >= 2)
+            (px, py) = _gain.Move(args.Pointer.PointerId, (px, py), w, h, preferences.Sensitivity, preferences.Acceleration);
+        var x = (ushort)px;
+        var y = (ushort)py;
         var p = point.Properties;
-        var mask = (byte)((p.IsLeftButtonPressed ? 1 : 0) | (p.IsMiddleButtonPressed ? 2 : 0) | (p.IsRightButtonPressed ? 4 : 0));
+        var mask = (byte)((p.IsLeftButtonPressed ? 1 : 0) | (p.IsMiddleButtonPressed ? 2 : 0) | (p.IsRightButtonPressed && preferences.ContextMenu ? 4 : 0));
         if (force || mask != _buttons || x != _x || y != _y) Interact(client => client.Pointer(x, y, mask));
         (_buttons, _x, _y) = (mask, x, y);
         args.Handled = true;

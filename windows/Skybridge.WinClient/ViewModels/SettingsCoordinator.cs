@@ -250,6 +250,9 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     public int RetryCount { get => _service.RetryCount; set => _service.RetryCount = value; }
 
     // ---- Devices ---------------------------------------------------------------------
+    public bool AutoDiscoverAppleTv { get => _service.AutoDiscoverAppleTv; set => _service.AutoDiscoverAppleTv = value; }
+    public bool ShowHomePodDevices { get => _service.ShowHomePodDevices; set => _service.ShowHomePodDevices = value; }
+    public bool ShowThirdPartyAirPlayDevices { get => _service.ShowThirdPartyAirPlayDevices; set => _service.ShowThirdPartyAirPlayDevices = value; }
     public bool AutoConnectPairedDevices { get => _service.AutoConnectPairedDevices; set => _service.AutoConnectPairedDevices = value; }
     public bool ShowDeviceRSSI { get => _service.ShowDeviceRSSI; set => _service.ShowDeviceRSSI = value; }
     public bool ShowConnectableDevicesOnly { get => _service.ShowConnectableDevicesOnly; set => _service.ShowConnectableDevicesOnly = value; }
@@ -274,6 +277,9 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     // ---- Remote Desktop --------------------------------------------------------------
     internal void ApplyDesktopPreset(string key) => _service.ApplyDesktopPreset(key);
     public string VideoResolution { get => DesktopStreamPreferences.ResolutionTag(_service.VideoResolution); set => _service.VideoResolution = value; }
+    public int RdKeyFrameInterval { get => _service.RdKeyFrameInterval; set => _service.RdKeyFrameInterval = value; }
+    public bool RdLowLatency { get => _service.RdLowLatency; set => _service.RdLowLatency = value; }
+    public bool RdPreferAppleEncoder { get => _service.RdPreferAppleEncoder; set => _service.RdPreferAppleEncoder = value; }
     public string VideoFrameRate { get => _service.VideoFrameRate; set => _service.VideoFrameRate = value; }
     public string VideoCompressionQuality { get => DesktopStreamPreferences.CompressionTag(_service.VideoCompressionQuality); set => _service.VideoCompressionQuality = value; }
     public bool EnableHardwareAcceleration { get => _service.EnableHardwareAcceleration; set => _service.EnableHardwareAcceleration = value; }
@@ -284,6 +290,10 @@ public sealed class SettingsCoordinator : INotifyPropertyChanged, IDisposable
     public bool EnableRemoteAudio { get => _service.EnableRemoteAudio; set => _service.EnableRemoteAudio = value; }
     public bool EnableRemoteFileTransfer { get => _service.EnableRemoteFileTransfer; set => _service.EnableRemoteFileTransfer = value; }
     public double MouseSensitivity { get => _service.MouseSensitivity; set => _service.MouseSensitivity = value; }
+    public double RdScrollSensitivity { get => _service.RdScrollSensitivity; set => _service.RdScrollSensitivity = value; }
+    public bool RdEnableMouseAcceleration { get => _service.RdEnableMouseAcceleration; set => _service.RdEnableMouseAcceleration = value; }
+    public bool RdEnableTrackpadGestures { get => _service.RdEnableTrackpadGestures; set => _service.RdEnableTrackpadGestures = value; }
+    public bool RdEnableContextMenu { get => _service.RdEnableContextMenu; set => _service.RdEnableContextMenu = value; }
     public int DoubleClickInterval { get => _service.DoubleClickInterval; set => _service.DoubleClickInterval = value; }
     public bool RdEnableAdaptiveQuality { get => _service.RdEnableAdaptiveQuality; set => _service.RdEnableAdaptiveQuality = value; }
     public bool RdEnableUDPTransport { get => _service.RdEnableUDPTransport; set => _service.RdEnableUDPTransport = value; }

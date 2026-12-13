@@ -63,10 +63,11 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
     private void OnCoordinatorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         // A null/empty name is a bulk change (Import / Reset) — refresh everything. Otherwise only
-        // the five keys that feed the status header / preset reflection matter here.
+        // settings that affect the summary or active video preset matter here.
         var name = e.PropertyName;
         if (string.IsNullOrEmpty(name)
             || name == nameof(SettingsCoordinator.VideoResolution)
+            || name == nameof(SettingsCoordinator.RdLowLatency)
             || name == nameof(SettingsCoordinator.VideoFrameRate)
             || name == nameof(SettingsCoordinator.VideoCompressionQuality)
             || name == nameof(SettingsCoordinator.EnableHardwareAcceleration)
@@ -146,7 +147,7 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
 
     private static string? MatchPreset(SettingsCoordinator c) =>
         DesktopVideoPreset.Match(c.VideoResolution, c.VideoFrameRate, c.VideoCompressionQuality,
-            c.EnableAdaptiveBitrate, c.EnableHardwareAcceleration);
+            c.EnableAdaptiveBitrate, c.EnableHardwareAcceleration, c.RdLowLatency);
 
     private void UpdateStatusHeader()
     {
@@ -163,12 +164,17 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
 
         var res = coordinator.VideoResolution;
         var fps = coordinator.VideoFrameRate;
+        if (DesktopStreamPreferences.Rate(fps) is not { } frames)
+        {
+            ConfigSummaryText.Text = EstimatedRateText.Text = LoadTierText.Text = StatusBadgeText.Text = "—";
+            return;
+        }
         var comp = coordinator.VideoCompressionQuality;
         var hwOn = coordinator.EnableHardwareAcceleration;
         var adaptive = coordinator.EnableAdaptiveBitrate;
 
         // 当前配置 summary: "1080P (Full HD) · 30 fps · 平衡压缩 [· 硬件加速 · 自适应比特率]".
-        var summary = $"{ResolutionDisplayName(res)} · {FrameRateDisplayName(fps)} · {CompressionDisplayName(comp)}";
+        var summary = $"{ResolutionDisplayName(res)} · {frames} fps · {CompressionDisplayName(comp)}";
         if (hwOn)
         {
             summary += " · " + _status["SettingsRemoteHardware"];
@@ -183,7 +189,7 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
 
         // 预估传输率 — exact Mac formula: base-rate(res) × (fps/30) × compression-ratio, → MB/s.
         var baseRateBytesPerSec = ResolutionBaseRate(res);
-        var rateBytesPerSec = baseRateBytesPerSec * FrameRateMultiplier(fps) * CompressionRatio(comp);
+        var rateBytesPerSec = baseRateBytesPerSec * (frames / 30d) * CompressionRatio(comp);
         var rateMbps = rateBytesPerSec / (1024.0 * 1024.0);
         EstimatedRateText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB/s", rateMbps);
 
@@ -267,25 +273,6 @@ public sealed partial class SettingsRemoteDesktopView : UserControl
         "uhd4k" => 25_000_000d,
         "apple5k" => 40_000_000d,
         _ => 5_000_000d,
-    };
-
-    private static string FrameRateDisplayName(string tag) => tag switch
-    {
-        "fps15" => "15 fps",
-        "fps30" => "30 fps",
-        "fps60" => "60 fps",
-        "fps120" => "120 fps",
-        _ => "30 fps",
-    };
-
-    // VideoFrameRate.dataRateMultiplier = rawValue / 30.
-    private static double FrameRateMultiplier(string tag) => tag switch
-    {
-        "fps15" => 15d / 30d,
-        "fps30" => 30d / 30d,
-        "fps60" => 60d / 30d,
-        "fps120" => 120d / 30d,
-        _ => 1d,
     };
 
     private string CompressionDisplayName(string tag) => tag switch

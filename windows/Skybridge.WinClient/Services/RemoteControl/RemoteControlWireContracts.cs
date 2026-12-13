@@ -68,6 +68,8 @@ internal sealed record RemoteStreamConfiguration
     public bool? SeparateCursorChannelEnabled { get; init; }
     public bool? InteractionOverlayChannelEnabled { get; init; }
     public string? RefreshStrategy { get; init; }
+    public int? JitterBufferFrames { get; init; }
+    public string? LossRecoveryMode { get; init; }
     public string? ScreenFrameTransport { get; init; }
     public string? KeyboardCodeNamespace { get; init; }
     public bool? ScreenDataChannelEnabled { get; init; }

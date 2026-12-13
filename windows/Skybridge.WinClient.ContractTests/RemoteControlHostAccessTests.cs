@@ -6,6 +6,7 @@ internal static class RemoteControlHostAccessTests
 {
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Cases { get; } =
     [
+        ("host display choice stays local to each approved viewer across handoff and unplug", DisplayChoice),
         ("host access capacity includes authentication and stale UI actions cannot replace sessions", Admission),
         ("host access requires explicit approval and observer input is rejected", Approval),
         ("host handoff releases old input before publishing fresh grants", Handoff),
@@ -55,9 +56,9 @@ internal static class RemoteControlHostAccessTests
                 if (BeforePublish is not null) await BeforePublish(access);
             }), default);
 
-        internal async Task Approve(bool input)
+        internal async Task Approve(bool input, WindowsDesktopDisplay? display = null)
         {
-            await Coordinator.ApproveAsync(Id, input, default);
+            await Coordinator.ApproveAsync(Id, input, default, display: display);
             await (Approval ?? throw new InvalidOperationException("Approval was not requested"));
             Coordinator.MarkReady(Id);
         }
@@ -94,6 +95,44 @@ internal static class RemoteControlHostAccessTests
         Require(peer.Access.Role == "observer" && peer.Access.Lease is null, "Viewing approval issued input authority.");
         Require(!await peer.Input(null) && !await peer.Input(Guid.NewGuid()), "An observer injected input.");
         coordinator.Retire(peer.Id);
+    }
+
+    private static async Task DisplayChoice()
+    {
+        var primary = new WindowsDesktopDisplay("one", "Main", 0, 0, 1920, 1080, true);
+        var left = new WindowsDesktopDisplay("two", "Left", -1280, -100, 1280, 720, false);
+        var displays = WindowsDesktopDisplay.Choices([left, primary]);
+        Require(displays.SequenceEqual([primary, left]), "Display ordering did not start with the primary monitor.");
+        left.RequireCurrent([left, primary]);
+        Throws<WindowsDesktopException>(() => WindowsDesktopDisplay.Choices([]));
+        Throws<WindowsDesktopException>(() => WindowsDesktopDisplay.Choices([left]));
+        Throws<WindowsDesktopException>(() => WindowsDesktopDisplay.Choices([left, primary, left]));
+        Throws<WindowsDesktopException>(() => left.RequireCurrent([primary]));
+        Throws<WindowsDesktopException>(() => left.RequireCurrent([primary, left with { Name = "Other" }]));
+        Throws<WindowsDesktopException>(() => left.RequireCurrent([primary, left with { Left = -1279 }]));
+        Throws<WindowsDesktopException>(() => left.RequireCurrent([primary, left with { Height = 721 }]));
+        var coordinator = new RemoteControlHostAccessCoordinator();
+        var first = new Peer(coordinator, "first");
+        var second = new Peer(coordinator, "second");
+        first.Request();
+        second.Request();
+        Throws<InvalidOperationException>(() => coordinator.RequireApprovedDisplay(first.Id));
+        await first.Approve(true, left);
+        await second.Approve(false, primary);
+        await coordinator.TransferInputAsync(second.Id, default);
+        Require(coordinator.RequireApprovedDisplay(first.Id) == left &&
+            coordinator.RequireApprovedDisplay(second.Id) == primary, "A controller handoff changed the selected display.");
+        await ThrowsAsync<InvalidOperationException>(() => coordinator.ApproveAsync(first.Id, false, default, display: primary));
+        Require(coordinator.RequireApprovedDisplay(first.Id) == left, "A second approval replaced an active capture target.");
+        coordinator.Disconnect(second.Id);
+        Throws<InvalidOperationException>(() => coordinator.RequireApprovedDisplay(second.Id));
+        coordinator.Retire(second.Id);
+        coordinator.Retire(first.Id);
+        var replacement = new Peer(coordinator, "first");
+        replacement.Request();
+        await replacement.Approve(false);
+        Throws<InvalidOperationException>(() => coordinator.RequireApprovedDisplay(replacement.Id));
+        coordinator.Retire(replacement.Id);
     }
 
     private static async Task Handoff()

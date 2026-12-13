@@ -72,7 +72,7 @@ internal sealed class RemoteControlViewerSession : IRemoteDesktopViewer
         _clipboard = new(transport, _secure, WithClipboardAuthority);
         _configuration = (preferences ?? DesktopStreamPreferences.Default).VideoRequest() with
         {
-            EnableAppleSiliconOptimization = true, ClipboardSyncEnabled = clipboard is not null,
+            ClipboardSyncEnabled = clipboard is not null,
             ScreenFrameTransport = "sbrf-v1",
             RemoteControlAccessVersion = RemoteControlAccess.CurrentVersion,
             SessionTerminationVersion = RemoteStreamTermination.CurrentVersion,

@@ -67,6 +67,8 @@ public sealed class NativeWindowsDnsSdBrowseClient : IWindowsDnsSdBrowseClient
             {
                 if (seenInstances.Add(instanceName))
                 {
+                    if (AirPlayCatalog.Supports(browseResult.Service) && resolveTargets.Count >= AirPlayCatalog.Limit)
+                        throw new InvalidDataException("Too many local receiver names to resolve.");
                     resolveTargets.Add(new NativeResolveTarget(browseResult.Service, instanceName));
                 }
             }
@@ -257,6 +259,8 @@ public sealed class NativeWindowsDnsSdBrowseClient : IWindowsDnsSdBrowseClient
             var completed = await Task.WhenAny(context.CallbackCompleted, windowOrCancellation).ConfigureAwait(false);
             if (completed != context.CallbackCompleted && !context.CallbackCompleted.IsCompleted)
             {
+                if (!cancellationToken.IsCancellationRequested && AirPlayCatalog.Supports(target.Service))
+                    context.AddFailure(new TimeoutException("A receiver did not finish DNS-SD resolution within the time limit."));
                 var cancelStatus = DnsServiceResolveCancel(cancelHandle.AddrOfPinnedObject());
                 if (cancelStatus != ErrorSuccess && cancelStatus != ErrorCancelled)
                 {
@@ -478,7 +482,9 @@ public sealed class NativeWindowsDnsSdBrowseClient : IWindowsDnsSdBrowseClient
     {
         var native = Marshal.PtrToStructure<DnsServiceInstanceNative>(instance);
         var txtRecord = BuildTxtRecord(native);
-        if (string.IsNullOrWhiteSpace(txtRecord))
+        // A presentation-only receiver may publish a name with no TXT.
+        // SkyBridge endpoints still require their own structured metadata.
+        if (string.IsNullOrWhiteSpace(txtRecord) && !AirPlayCatalog.Supports(target.Service))
         {
             return null;
         }
@@ -553,8 +559,15 @@ public sealed class NativeWindowsDnsSdBrowseClient : IWindowsDnsSdBrowseClient
         {
             lock (_sync)
             {
+                if (AirPlayCatalog.Supports(Service) && !AirPlayCatalog.Matches(Service, instanceName))
+                    return; // An unrelated additional PTR does not belong to this service.
                 if (!_instanceNames.Contains(instanceName, StringComparer.OrdinalIgnoreCase))
                 {
+                    if (AirPlayCatalog.Supports(Service) && _instanceNames.Count >= AirPlayCatalog.Limit)
+                    {
+                        _failure ??= new InvalidDataException("The local receiver list exceeded its size limit.");
+                        return;
+                    }
                     _instanceNames.Add(instanceName);
                     _facts.Add(new DiscoveryBrowserFact(
                         "Native browse",

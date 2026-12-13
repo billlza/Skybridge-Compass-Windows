@@ -7,6 +7,7 @@ internal sealed class WindowsRemoteControlStream : IRemoteControlHostStream
 {
     private readonly RemoteStreamConfiguration _configuration;
     private readonly DesktopStreamPreferences _preferences;
+    private readonly WindowsDesktopDisplay _display;
     private readonly Func<WindowsDesktopEncodedFrame, CancellationToken, Task> _sendVideo;
     private readonly Func<WindowsOpusAudioFrame, CancellationToken, ValueTask> _sendAudio;
     private readonly TaskCompletionSource _prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -22,8 +23,9 @@ internal sealed class WindowsRemoteControlStream : IRemoteControlHostStream
     internal WindowsRemoteControlStream(RemoteStreamConfiguration configuration,
         Func<WindowsDesktopEncodedFrame, CancellationToken, Task> sendVideo,
         Func<WindowsOpusAudioFrame, CancellationToken, ValueTask> sendAudio,
-        DesktopStreamPreferences preferences)
+        DesktopStreamPreferences preferences, WindowsDesktopDisplay display)
     {
+        _display = display ?? throw new ArgumentNullException(nameof(display));
         _preferences = preferences;
         _configuration = configuration;
         _sendVideo = sendVideo;
@@ -70,15 +72,17 @@ internal sealed class WindowsRemoteControlStream : IRemoteControlHostStream
             // Idle display power-off stops DXGI updates while the authenticated
             // connection remains alive. Only an accepted stream owns this request.
             using var awake = WindowsPowerKeepAwake.Arm(keepDisplayAwake: true);
-            var displays = WindowsDesktopCapture.EnumerateDisplays();
-            var display = displays.SingleOrDefault(display => display.IsPrimary)
-                ?? throw new WindowsDesktopException(WindowsDesktopFailure.DisplayUnavailable, "No primary desktop display is available.");
+            var display = _display;
+            display.RequireCurrent(WindowsDesktopCapture.EnumerateDisplays());
             var (width, height) = FitOutput(display.Width, display.Height, _configuration.Width, _configuration.Height);
             // Scale on the capture device before CPU readback when the viewer
             // explicitly enables acceleration. Input retains physical display coordinates.
             using var capture = _configuration.EnableHardwareAcceleration && _preferences.HardwareScaling
                 ? new WindowsDesktopCapture(display.Id, width, height)
                 : new WindowsDesktopCapture(display.Id);
+            if (capture.Display != display)
+                throw new WindowsDesktopException(WindowsDesktopFailure.DisplayConfigurationChanged,
+                    "The desktop changed while preparing the approved display.");
             Width = width;
             Height = height;
             var target = CalculateBitrate(width, height, _configuration.TargetFrameRate,

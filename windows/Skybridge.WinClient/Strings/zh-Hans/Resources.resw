@@ -967,20 +967,28 @@
   <data name="SettingsDevicesShowConnectableOnly.Text" xml:space="preserve">
     <value>仅显示可连接设备</value>
   </data>
+  <data name="SettingsReceiversIdle" xml:space="preserve"><value>尚未扫描</value></data>
+  <data name="SettingsReceiversBusy" xml:space="preserve"><value>正在查找接收设备…</value></data>
+  <data name="SettingsReceiversStopped" xml:space="preserve"><value>扫描已停止</value></data>
+  <data name="SettingsReceiversStopping" xml:space="preserve"><value>正在停止扫描…</value></data>
+  <data name="SettingsReceiversEnableBonjour" xml:space="preserve"><value>请在网络设置中开启 Bonjour 和 mDNS 解析。</value></data>
+  <data name="SettingsReceiversInvalidSettings" xml:space="preserve"><value>请先修复或导入有效的设置。</value></data>
+  <data name="SettingsReceiversError" xml:space="preserve"><value>无法完成接收设备发现，请检查本地网络后重试。</value></data>
+  <data name="SettingsReceiversCount" xml:space="preserve"><value>符合条件的接收设备名称共 {0} 个</value></data>
   <data name="SettingsDevicesAirPlayDescription.Text" xml:space="preserve">
-    <value>AirPlay 由 Apple 平台提供，Windows 端不可用，因此以下选项不予仿造。</value>
+    <value>仅列出局域网公告的接收设备。名称未经验证，扫描不会配对或开始播放。</value>
   </data>
   <data name="SettingsDevicesAirPlayStatusLabel.Text" xml:space="preserve">
-    <value>AirPlay 状态</value>
+    <value>扫描附近的接收设备</value>
   </data>
   <data name="SettingsDevicesAirPlayAutoDiscover.Text" xml:space="preserve">
-    <value>自动发现Apple TV</value>
+    <value>打开设备页时自动发现 Apple TV</value>
   </data>
   <data name="SettingsDevicesAirPlayShowHomePod.Text" xml:space="preserve">
     <value>显示HomePod设备</value>
   </data>
   <data name="SettingsDevicesAirPlayShowThirdParty.Text" xml:space="preserve">
-    <value>显示第三方AirPlay设备</value>
+    <value>显示其他 AirPlay 设备</value>
   </data>
   <data name="SettingsDevicesFiltersHeader.Text" xml:space="preserve">
     <value>设备过滤与排序</value>
@@ -1232,7 +1240,16 @@
     <value>自适应比特率</value>
   </data>
   <data name="SettingsRemoteDesktopAppleSiliconLabel.Text" xml:space="preserve">
-    <value>Apple Silicon 优化</value>
+    <value>请求对端使用 Apple Silicon 优化</value>
+  </data>
+  <data name="SettingsRemoteDesktopLowLatencyModeLabel.Text" xml:space="preserve">
+    <value>请求低延迟视频</value>
+  </data>
+  <data name="SettingsRemoteDesktopKeyFrameLabel.Text" xml:space="preserve">
+    <value>关键帧间隔（帧）</value>
+  </data>
+  <data name="SettingsRemoteDesktopKeyFrameAuto.Content" xml:space="preserve">
+    <value>跟随帧率</value>
   </data>
   <data name="SettingsRemoteDesktopDisplayHeader.Text" xml:space="preserve">
     <value>显示</value>
@@ -1268,7 +1285,16 @@
     <value>启用文件传输</value>
   </data>
   <data name="SettingsRemoteDesktopTrackpadGestureLabel.Text" xml:space="preserve">
-    <value>触控板手势</value>
+    <value>滚轮与触控板滚动</value>
+  </data>
+  <data name="SettingsRemoteDesktopMouseAccelerationLabel.Text" xml:space="preserve">
+    <value>鼠标加速</value>
+  </data>
+  <data name="SettingsRemoteDesktopContextMenuLabel.Text" xml:space="preserve">
+    <value>允许右键菜单</value>
+  </data>
+  <data name="SettingsRemoteDesktopScrollSensitivityLabel.Text" xml:space="preserve">
+    <value>滚动灵敏度</value>
   </data>
   <data name="SettingsRemoteDesktopMouseSensitivityLabel.Text" xml:space="preserve">
     <value>鼠标灵敏度</value>
@@ -1740,15 +1766,19 @@
   <data name="WebRtcNotShared" xml:space="preserve"><value>本次未共享屏幕。</value></data>
   <data name="WebRtcReleaseAgain" xml:space="preserve"><value>重试停止共享</value></data>
   <data name="WebRtcPeerChanged" xml:space="preserve"><value>当前连接已变化，请重新选择设备。</value></data>
-  <data name="WebRtcScreenNotice" xml:space="preserve"><value>共享后，对方可以看到主屏幕上的其他应用和通知。关闭此窗口可停止共享。</value></data>
+  <data name="RemoteCaptureDisplay" xml:space="preserve"><value>选择共享显示器</value></data>
+  <data name="RemotePrimaryDisplay" xml:space="preserve"><value>主显示器</value></data>
+  <data name="RemoteDisplayNotice" xml:space="preserve"><value>对方能看到所选显示器上的应用和通知。</value></data>
+  <data name="RemoteConfirmDisplay" xml:space="preserve"><value>共享此显示器</value></data>
+  <data name="WebRtcScreenNotice" xml:space="preserve"><value>共享后，对方可以看到所选屏幕上的其他应用和通知。关闭此窗口可停止共享。</value></data>
   <data name="WebRtcClipboardNotice" xml:space="preserve"><value>允许控制后，双方新复制的文字和图片也会同步。</value></data>
   <data name="WebRtcAllowScreen" xml:space="preserve"><value>允许对方查看本机屏幕？</value></data>
   <data name="WebRtcViewOnly" xml:space="preserve"><value>仅查看</value></data>
   <data name="WebRtcAllowWithClipboard" xml:space="preserve"><value>控制并同步剪贴板</value></data>
   <data name="WebRtcAllowInput" xml:space="preserve"><value>允许键鼠控制</value></data>
-  <data name="WebRtcSharingView" xml:space="preserve"><value>正在共享主屏幕 · 仅查看</value></data>
-  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>正在共享主屏幕 · 允许控制和剪贴板同步</value></data>
-  <data name="WebRtcSharingControl" xml:space="preserve"><value>正在共享主屏幕 · 允许控制</value></data>
+  <data name="WebRtcSharingView" xml:space="preserve"><value>正在共享所选屏幕 · 仅查看</value></data>
+  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>正在共享所选屏幕 · 允许控制和剪贴板同步</value></data>
+  <data name="WebRtcSharingControl" xml:space="preserve"><value>正在共享所选屏幕 · 允许控制</value></data>
   <data name="RemoteViewerTitle" xml:space="preserve"><value>远程桌面</value></data>
   <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>可用桌面</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>刷新</value></data>

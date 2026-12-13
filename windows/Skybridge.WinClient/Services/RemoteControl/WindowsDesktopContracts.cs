@@ -25,7 +25,30 @@ internal sealed class WindowsDesktopException : InvalidOperationException
 }
 
 internal sealed record WindowsDesktopDisplay(
-    string Id, string Name, int Left, int Top, int Width, int Height, bool IsPrimary);
+    string Id, string Name, int Left, int Top, int Width, int Height, bool IsPrimary)
+{
+    // DXGI output indexes can be reused after a dock or monitor change.
+    // A fresh approval is required if the approved surface no longer matches.
+    internal static WindowsDesktopDisplay[] Choices(IReadOnlyList<WindowsDesktopDisplay> displays)
+    {
+        if (displays.Count == 0 || displays.Any(d => string.IsNullOrWhiteSpace(d.Id) ||
+                string.IsNullOrWhiteSpace(d.Name) || d.Width < 2 || d.Height < 2 ||
+                (long)d.Left + d.Width > int.MaxValue || (long)d.Top + d.Height > int.MaxValue) ||
+            displays.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count() != displays.Count ||
+            displays.Count(d => d.IsPrimary) != 1)
+            throw new WindowsDesktopException(WindowsDesktopFailure.DisplayUnavailable,
+                "Windows could not identify the available displays. Check the display settings and try again.");
+        return displays.OrderByDescending(d => d.IsPrimary).ThenBy(d => d.Left).ThenBy(d => d.Top)
+            .ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    internal void RequireCurrent(IReadOnlyList<WindowsDesktopDisplay> displays)
+    {
+        if (!Choices(displays).Contains(this))
+            throw new WindowsDesktopException(WindowsDesktopFailure.DisplayConfigurationChanged,
+                "The selected display changed. Review the display before sharing again.");
+    }
+}
 
 /// <summary>One owned, top-down BGRA image; dimensions may be scaled from the physical display.</summary>
 internal sealed class WindowsDesktopFrame : IDisposable

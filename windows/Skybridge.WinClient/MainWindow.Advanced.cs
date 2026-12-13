@@ -4,12 +4,43 @@ using Microsoft.UI.Xaml.Controls;
 using Skybridge.WinClient.RemoteControl;
 using Skybridge.WinClient.Services;
 using Skybridge.WinClient.Services.Audio;
+using Skybridge.WinClient.Services.RemoteControl;
 using Skybridge.WinClient.ViewModels;
 
 namespace Skybridge.WinClient;
 
 public sealed partial class MainWindow
 {
+    private async Task<WindowsDesktopDisplay?> PickSharingDisplayAsync(RemoteControlHostSessionStatus peer)
+    {
+        var displays = WindowsDesktopDisplay.Choices(WindowsDesktopCapture.EnumerateDisplays());
+        if (displays.Length == 1) return displays[0];
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        SharingDisplayPicker? picker = null;
+        var answer = await _dialogs.ShowAsync(() =>
+        {
+            picker = new SharingDisplayPicker(displays, RemoteControlText);
+            var panel = new StackPanel { Spacing = 12 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"{peer.DeviceName}\n{peer.DeviceId}",
+                TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
+            });
+            panel.Children.Add(new TextBlock { Text = RemoteControlText("RemoteDisplayNotice"), TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(picker.Control);
+            return new NativeWindowDialog(new ContentDialog
+            {
+                XamlRoot = RootShell.XamlRoot, Title = RemoteControlText("RemoteCaptureDisplay"), Content = panel,
+                PrimaryButtonText = RemoteControlText("RemoteConfirmDisplay"),
+                CloseButtonText = RemoteControlText("FileTransferLiveCancel"), DefaultButton = ContentDialogButton.Close
+            });
+        }, deadline.Token);
+        if (answer != WindowDialogResult.Primary) return null;
+        deadline.Token.ThrowIfCancellationRequested();
+        return (picker ?? throw new InvalidOperationException("The display picker was not opened.")).RequireSelection();
+    }
+
     private sealed class DesktopRun(AdvancedProtocol protocol, string title, AccountAudioAuthorization account)
     {
         internal readonly AdvancedProtocol Protocol = protocol;
@@ -310,7 +341,8 @@ public sealed partial class MainWindow
                     () => ViewModel.SetManualDesktopSessions(DesktopSummaries(), RemoteControlText("ManualRdpOpened")), token);
                 return;
             }
-            var viewer = new AdvancedViewerWindow(run.Title, run.Protocol, RemoteControlText, run.Stop.Cancel);
+            var viewer = new AdvancedViewerWindow(run.Title, run.Protocol, RemoteControlText, run.Stop.Cancel,
+                _operatorSettings.RequirePointerPreferences);
             run.Viewer = viewer;
             viewer.Activate();
             var pin = run.Protocol == AdvancedProtocol.Ssh

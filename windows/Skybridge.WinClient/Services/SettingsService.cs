@@ -60,6 +60,9 @@ public sealed class SkyBridgeSettings
     public int RetryCount { get; set; } = 3; // single source of truth; shared w/ File Transfer + Advanced
 
     // ---- Devices ---------------------------------------------------------------------
+    public bool AutoDiscoverAppleTv { get; set; } = false;
+    public bool ShowHomePodDevices { get; set; } = true;
+    public bool ShowThirdPartyAirPlayDevices { get; set; } = true;
     public bool AutoConnectPairedDevices { get; set; } = true;
     public bool ShowDeviceRSSI { get; set; } = true;
     public bool ShowConnectableDevicesOnly { get; set; } = false;
@@ -84,6 +87,9 @@ public sealed class SkyBridgeSettings
     // ---- Remote Desktop --------------------------------------------------------------
     public string VideoResolution { get; set; } = "hd1080p";
     public string VideoFrameRate { get; set; } = "fps30";
+    public int RdKeyFrameInterval { get; set; } = 60;
+    public bool RdLowLatency { get; set; } = false;
+    public bool RdPreferAppleEncoder { get; set; } = true;
     public string VideoCompressionQuality { get; set; } = "balanced";
     public bool EnableHardwareAcceleration { get; set; } = true;
     public bool EnableAdaptiveBitrate { get; set; } = true;
@@ -93,6 +99,10 @@ public sealed class SkyBridgeSettings
     public bool EnableRemoteFileTransfer { get; set; } = true;
     public bool EnableRemoteAudio { get; set; }
     public double MouseSensitivity { get; set; } = 1.0;
+    public double RdScrollSensitivity { get; set; } = 1.0;
+    public bool RdEnableMouseAcceleration { get; set; } = true;
+    public bool RdEnableTrackpadGestures { get; set; } = true;
+    public bool RdEnableContextMenu { get; set; } = true;
     public int DoubleClickInterval { get; set; } = 500;
     public bool RdEnableAdaptiveQuality { get; set; } = true;
     public bool RdEnableUDPTransport { get; set; } = true;
@@ -491,6 +501,9 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     }
 
     // ---- Devices ---------------------------------------------------------------------
+    public bool AutoDiscoverAppleTv { get => _model.AutoDiscoverAppleTv; set => Set(_model.AutoDiscoverAppleTv, value, v => _model.AutoDiscoverAppleTv = v); }
+    public bool ShowHomePodDevices { get => _model.ShowHomePodDevices; set => Set(_model.ShowHomePodDevices, value, v => _model.ShowHomePodDevices = v); }
+    public bool ShowThirdPartyAirPlayDevices { get => _model.ShowThirdPartyAirPlayDevices; set => Set(_model.ShowThirdPartyAirPlayDevices, value, v => _model.ShowThirdPartyAirPlayDevices = v); }
     public bool AutoConnectPairedDevices { get => _model.AutoConnectPairedDevices; set => Set(_model.AutoConnectPairedDevices, value, v => _model.AutoConnectPairedDevices = v); }
     public bool ShowDeviceRSSI { get => _model.ShowDeviceRSSI; set => Set(_model.ShowDeviceRSSI, value, v => _model.ShowDeviceRSSI = v); }
     public bool ShowConnectableDevicesOnly { get => _model.ShowConnectableDevicesOnly; set => Set(_model.ShowConnectableDevicesOnly, value, v => _model.ShowConnectableDevicesOnly = v); }
@@ -521,14 +534,30 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public string ScanLevel { get => _model.ScanLevel; set => Set(_model.ScanLevel, value, v => _model.ScanLevel = v); }
 
     // ---- Remote Desktop --------------------------------------------------------------
+    private void RequireTrustedDesktopSettings()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_runtimeTruth.Trusted)
+            throw new InvalidDataException("Restore or import valid settings before starting remote desktop.");
+    }
+
     internal RemoteControl.DesktopStreamPreferences RequireDesktopPreferences()
     {
         lock (_sync)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_runtimeTruth.Trusted)
-                throw new InvalidDataException("Restore or import valid settings before starting remote desktop.");
+            RequireTrustedDesktopSettings();
             return RemoteControl.DesktopStreamPreferences.From(_model);
+        }
+    }
+
+    // Read only local pointer settings while viewing. A change must never
+    // change the negotiated video profile or grant input to an observer.
+    internal RemoteControl.DesktopPointerPreferences RequirePointerPreferences()
+    {
+        lock (_sync)
+        {
+            RequireTrustedDesktopSettings();
+            return RemoteControl.DesktopPointerPreferences.From(_model);
         }
     }
 
@@ -536,16 +565,19 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     internal void ApplyDesktopPreset(string key)
     {
         var preset = RemoteControl.DesktopVideoPreset.Resolve(key);
-        var changes = new List<string>(5);
+        var changes = new List<string>(6);
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            bool lowLatency = preset.Key == "lowLatency";
+            if (_model.RdLowLatency != lowLatency) changes.Add(nameof(RdLowLatency));
             if (_model.VideoResolution != preset.Resolution) changes.Add(nameof(VideoResolution));
             if (_model.VideoFrameRate != preset.Rate) changes.Add(nameof(VideoFrameRate));
             if (_model.VideoCompressionQuality != preset.Compression) changes.Add(nameof(VideoCompressionQuality));
             if (_model.EnableAdaptiveBitrate != preset.Adaptive) changes.Add(nameof(EnableAdaptiveBitrate));
             if (!_model.EnableHardwareAcceleration) changes.Add(nameof(EnableHardwareAcceleration));
             if (changes.Count == 0) return;
+            _model.RdLowLatency = lowLatency;
             _model.VideoResolution = preset.Resolution;
             _model.VideoFrameRate = preset.Rate;
             _model.VideoCompressionQuality = preset.Compression;
@@ -557,6 +589,9 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     }
 
     public string VideoResolution { get => _model.VideoResolution; set => Set(_model.VideoResolution, value, v => _model.VideoResolution = v); }
+    public int RdKeyFrameInterval { get => _model.RdKeyFrameInterval; set => Set(_model.RdKeyFrameInterval, value, v => _model.RdKeyFrameInterval = v); }
+    public bool RdLowLatency { get => _model.RdLowLatency; set => Set(_model.RdLowLatency, value, v => _model.RdLowLatency = v); }
+    public bool RdPreferAppleEncoder { get => _model.RdPreferAppleEncoder; set => Set(_model.RdPreferAppleEncoder, value, v => _model.RdPreferAppleEncoder = v); }
     public string VideoFrameRate { get => _model.VideoFrameRate; set => Set(_model.VideoFrameRate, value, v => _model.VideoFrameRate = v); }
     public string VideoCompressionQuality { get => _model.VideoCompressionQuality; set => Set(_model.VideoCompressionQuality, value, v => _model.VideoCompressionQuality = v); }
     public bool EnableHardwareAcceleration { get => _model.EnableHardwareAcceleration; set => Set(_model.EnableHardwareAcceleration, value, v => _model.EnableHardwareAcceleration = v); }
@@ -567,6 +602,10 @@ public sealed class SettingsService : INotifyPropertyChanged, IDisposable
     public bool EnableRemoteFileTransfer { get { lock (_sync) return _model.EnableRemoteFileTransfer; } set => SetPermission(Permission.Files, value); }
     public bool EnableRemoteAudio { get { lock (_sync) return _model.EnableRemoteAudio; } set => SetPermission(Permission.Audio, value); }
     public double MouseSensitivity { get => _model.MouseSensitivity; set => Set(_model.MouseSensitivity, value, v => _model.MouseSensitivity = v); }
+    public double RdScrollSensitivity { get => _model.RdScrollSensitivity; set => Set(_model.RdScrollSensitivity, value, v => _model.RdScrollSensitivity = v); }
+    public bool RdEnableMouseAcceleration { get => _model.RdEnableMouseAcceleration; set => Set(_model.RdEnableMouseAcceleration, value, v => _model.RdEnableMouseAcceleration = v); }
+    public bool RdEnableTrackpadGestures { get => _model.RdEnableTrackpadGestures; set => Set(_model.RdEnableTrackpadGestures, value, v => _model.RdEnableTrackpadGestures = v); }
+    public bool RdEnableContextMenu { get => _model.RdEnableContextMenu; set => Set(_model.RdEnableContextMenu, value, v => _model.RdEnableContextMenu = v); }
     public int DoubleClickInterval { get => _model.DoubleClickInterval; set => Set(_model.DoubleClickInterval, value, v => _model.DoubleClickInterval = v); }
     public bool RdEnableAdaptiveQuality { get => _model.RdEnableAdaptiveQuality; set => Set(_model.RdEnableAdaptiveQuality, value, v => _model.RdEnableAdaptiveQuality = v); }
     public bool RdEnableUDPTransport { get { lock (_sync) return _model.RdEnableUDPTransport; } set => SetPermission(Permission.RoomScreen, value); }

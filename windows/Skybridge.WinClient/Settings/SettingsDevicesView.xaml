@@ -6,8 +6,7 @@
     • 蓝牙 (Bluetooth)        — HARDWARE-REAL status + count (Effects phase fills the live read),
                                 a "扫描" ToggleSwitch (settable, NOT a button — surface-count safe),
                                 自动连接已配对设备 / 显示设备RSSI / 仅显示可连接设备 toggles.
-    • AirPlay                  — OMIT-APPLE-ONLY: every row DISABLED + captioned "macOS 专属",
-                                never faked (Windows has no AirPlay).
+    • AirPlay                  — display-only local DNS-SD names, with an opt-in automatic search.
     • 设备过滤与排序            — 隐藏离线设备 / 按信号强度排序 / 显示设备图标 toggles +
                                 最小信号强度 slider (-100…-30 dBm).
 
@@ -22,7 +21,7 @@
     HARDWARE-REAL 蓝牙状态 / 已发现数          → read-only Status rows (BluetoothLEAdvertisementWatcher;
                                                 the Effects phase fills the live read — NOT a stored toggle,
                                                 NOT coordinator-bound per contract).
-    OMIT-APPLE-ONLY AirPlay 全部行             → disabled + "macOS 专属" caption.
+    AirPlay 设备列表仅供查看，不建立信任或播放会话。
 
   GUARDRAILS honored: cards contain ONLY ToggleSwitch / Slider / FontIcon / TextBlock / Border —
   NEVER a <Button> (the gated push-button surface counts stay 1/5/3). Bluetooth Start/Stop is a
@@ -186,120 +185,55 @@
             </StackPanel>
         </Border>
 
-        <!-- =====================================================================
-             AirPlay — OMIT-APPLE-ONLY: disabled rows, captioned "macOS 专属". Never faked.
-             ===================================================================== -->
         <Border Style="{StaticResource GlassCard}">
             <StackPanel Spacing="14">
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock
-                        Grid.Column="0"
-                        Text="AirPlay"
-                        FontSize="13"
-                        FontWeight="SemiBold"
-                        Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
-                    <Border
-                        Grid.Column="1"
-                        Background="{StaticResource SkyBridgeShellSurfaceFillBrush}"
-                        BorderBrush="{StaticResource SkyBridgeShellSurfaceStrokeBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="8,3"
-                        VerticalAlignment="Center">
-                        <TextBlock
-                            x:Uid="SettingsCommonMacOnly"
-                            Text="macOS 专属"
-                            FontSize="11"
-                            Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                    </Border>
-                </Grid>
-
-                <TextBlock
-                    x:Uid="SettingsDevicesAirPlayDescription"
-                    Text="AirPlay 由 Apple 平台提供，Windows 端不可用，因此以下选项不予仿造。"
-                    FontSize="11"
-                    TextWrapping="Wrap"
-                    Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-
-                <!-- AirPlay 状态 — disabled status -->
+                <TextBlock Text="AirPlay" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                <TextBlock x:Uid="SettingsDevicesAirPlayDescription" FontSize="12"
+                           TextWrapping="Wrap" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock
-                        x:Uid="SettingsDevicesAirPlayStatusLabel"
-                        Grid.Column="0"
-                        Text="AirPlay 状态"
-                        VerticalAlignment="Center"
-                        Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                    <TextBlock
-                        x:Uid="SettingsCommonMacOnly"
-                        Grid.Column="1"
-                        Text="macOS 专属"
-                        VerticalAlignment="Center"
-                        Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
+                    <TextBlock x:Name="AirPlayStatusLabelCaption" x:Uid="SettingsDevicesAirPlayStatusLabel"
+                               TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ToggleSwitch Grid.Column="1" x:Name="AirPlayScan" IsOn="False" IsEnabled="False" Toggled="OnAirPlayToggled"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=AirPlayStatusLabelCaption}" />
                 </Grid>
-
-                <!-- 自动发现Apple TV — disabled toggle -->
+                <TextBlock x:Name="AirPlayStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                           Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                <TextBlock x:Name="AirPlayNames" Visibility="Collapsed" TextWrapping="Wrap"
+                           Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock
-                        x:Uid="SettingsDevicesAirPlayAutoDiscover"
-                        Grid.Column="0"
-                        Text="自动发现Apple TV"
-                        VerticalAlignment="Center"
-                        Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                    <ToggleSwitch
-                        Grid.Column="1"
-                        IsOn="False"
-                        IsEnabled="False"
-                        VerticalAlignment="Center" />
+                    <TextBlock x:Name="AirPlayAutoDiscoverCaption" x:Uid="SettingsDevicesAirPlayAutoDiscover"
+                               TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ToggleSwitch Grid.Column="1" IsOn="{Binding Settings.AutoDiscoverAppleTv, Mode=TwoWay}"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=AirPlayAutoDiscoverCaption}" />
                 </Grid>
-
-                <!-- 显示HomePod设备 — disabled toggle -->
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock
-                        x:Uid="SettingsDevicesAirPlayShowHomePod"
-                        Grid.Column="0"
-                        Text="显示HomePod设备"
-                        VerticalAlignment="Center"
-                        Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                    <ToggleSwitch
-                        Grid.Column="1"
-                        IsOn="False"
-                        IsEnabled="False"
-                        VerticalAlignment="Center" />
+                    <TextBlock x:Name="AirPlayShowHomePodCaption" x:Uid="SettingsDevicesAirPlayShowHomePod"
+                               TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ToggleSwitch Grid.Column="1" IsOn="{Binding Settings.ShowHomePodDevices, Mode=TwoWay}"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=AirPlayShowHomePodCaption}" />
                 </Grid>
-
-                <!-- 显示第三方AirPlay设备 — disabled toggle -->
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock
-                        x:Uid="SettingsDevicesAirPlayShowThirdParty"
-                        Grid.Column="0"
-                        Text="显示第三方AirPlay设备"
-                        VerticalAlignment="Center"
-                        Foreground="{StaticResource SkyBridgeTextMutedBrush}" />
-                    <ToggleSwitch
-                        Grid.Column="1"
-                        IsOn="False"
-                        IsEnabled="False"
-                        VerticalAlignment="Center" />
+                    <TextBlock x:Name="AirPlayShowThirdPartyCaption" x:Uid="SettingsDevicesAirPlayShowThirdParty"
+                               TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                    <ToggleSwitch Grid.Column="1" IsOn="{Binding Settings.ShowThirdPartyAirPlayDevices, Mode=TwoWay}"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=AirPlayShowThirdPartyCaption}" />
                 </Grid>
             </StackPanel>
         </Border>

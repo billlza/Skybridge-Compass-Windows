@@ -54,9 +54,11 @@ public sealed partial class RemoteControlViewerWindow
             RequestSound.IsChecked = false;
             var preferences = _workspace.DesktopPreferences();
             var link = _codes.OpenDesktop(choice.Peer);
+            WindowsDesktopDisplay? approved = null;
             var host = new WebRtcDesktopHost(link,
-                (config, video, audio) => new WindowsRemoteControlStream(config, video, audio, preferences),
-                (prompt, token) => ConfirmRoomShareAsync(prompt, account, token), clipboard,
+                (config, video, audio) => new WindowsRemoteControlStream(config, video, audio, preferences,
+                    approved ?? throw new InvalidOperationException("No display was approved for this viewer.")),
+                (prompt, token) => ConfirmRoomShareAsync(prompt, account, display => approved = display, token), clipboard,
                 (access, enabled) => PresentRoomShare(choice.Peer, access, enabled));
             var operation = new RoomShare(host, _lifetime.Token, transport);
             _share = operation;
@@ -116,8 +118,9 @@ public sealed partial class RemoteControlViewerWindow
     }
 
     private async Task<WebRtcDesktopDecision> ConfirmRoomShareAsync(WebRtcDesktopPrompt prompt,
-        RemoteControlViewerAccount account, CancellationToken token)
+        RemoteControlViewerAccount account, Action<WindowsDesktopDisplay> approveDisplay, CancellationToken token)
     {
+        SharingDisplayPicker? picker = null;
         bool soundApproved = false;
         var result = await _dialogs.ShowAsync(() =>
         {
@@ -130,6 +133,8 @@ public sealed partial class RemoteControlViewerWindow
             var content = new StackPanel { Spacing = 12 };
             content.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
             content.Children.Add(new TextBlock { Text = _text("WebRtcScreenNotice"), TextWrapping = TextWrapping.Wrap });
+            picker = new SharingDisplayPicker(WindowsDesktopDisplay.Choices(WindowsDesktopCapture.EnumerateDisplays()), _text);
+            content.Children.Add(picker.Control);
             if (prompt.ClipboardRequested && prompt.CanControl)
                 content.Children.Add(new TextBlock { Text = _text("WebRtcClipboardNotice"), TextWrapping = TextWrapping.Wrap });
             var dialog = new ContentDialog
@@ -166,7 +171,7 @@ public sealed partial class RemoteControlViewerWindow
         if (_currentAccount() != account || _codes.DesktopPeer != prompt.Peer)
             throw new InvalidOperationException(_text("WebRtcPeerChanged"));
         if (prompt.SoundRequested != soundApproved) return WebRtcDesktopDecision.Decline;
-        return result switch
+        var decision = result switch
         {
             WindowDialogResult.Primary when soundApproved => WebRtcDesktopDecision.ViewWithSound,
             WindowDialogResult.Secondary when soundApproved && prompt.CanControl => WebRtcDesktopDecision.ControlWithSound,
@@ -174,6 +179,12 @@ public sealed partial class RemoteControlViewerWindow
             WindowDialogResult.Secondary when prompt.CanControl => WebRtcDesktopDecision.Control,
             _ => WebRtcDesktopDecision.Decline
         };
+        if (decision != WebRtcDesktopDecision.Decline)
+        {
+            var display = (picker ?? throw new InvalidOperationException("The display picker was not opened.")).RequireSelection();
+            approveDisplay(display);
+        }
+        return decision;
     }
 
     private void PresentRoomShare(WindowsWebRtcFileRecipient peer, RemoteControlAccess access, bool clipboard)

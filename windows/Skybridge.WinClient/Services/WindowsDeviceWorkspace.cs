@@ -366,6 +366,8 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
     internal CancellationToken RoomScreenPermission => _desktopSettings?.RoomScreenPermission ?? new CancellationToken(true);
 
     internal DesktopStreamPreferences DesktopPreferences() => _desktopPreferences();
+    internal DesktopPointerPreferences PointerPreferences() =>
+        _desktopSettings is { } settings ? settings.RequirePointerPreferences() : _desktopPreferences().Pointer;
 
     internal RemoteClipboardHub? RemoteClipboard { get; init; }
 
@@ -871,8 +873,9 @@ internal sealed class WindowsDeviceWorkspace : IAsyncDisposable
         }
     }
 
-    internal Task ApproveSessionAsync(Guid sessionId, bool allowInput, bool shareClipboard, bool shareAudio, CancellationToken cancellationToken = default) =>
-        RunHostOperationAsync(host => host.ApproveSessionAsync(sessionId, allowInput, shareClipboard, shareAudio, cancellationToken), cancellationToken);
+    internal Task ApproveSessionAsync(Guid sessionId, bool allowInput, bool shareClipboard, bool shareAudio,
+        WindowsDesktopDisplay display, CancellationToken cancellationToken = default) =>
+        RunHostOperationAsync(host => host.ApproveSessionAsync(sessionId, allowInput, shareClipboard, shareAudio, display, cancellationToken), cancellationToken);
 
     internal Task TransferInputAsync(Guid sessionId, bool shareClipboard, CancellationToken cancellationToken = default) =>
         RunHostOperationAsync(host => host.TransferInputAsync(sessionId, shareClipboard, cancellationToken), cancellationToken);

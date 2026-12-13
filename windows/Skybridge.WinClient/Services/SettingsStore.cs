@@ -289,6 +289,15 @@ public sealed class SettingsStore : ISettingsStore
                 "battery" => "powerSaving",
                 _ => settings.PerformanceMode
             };
+        // Older clients always requested low-latency video and one key
+        // frame per second. Zero retains that frame-rate-relative choice.
+        if (settings is not null)
+        {
+            if (!document.RootElement.TryGetProperty(nameof(SkyBridgeSettings.RdKeyFrameInterval), out _))
+                settings.RdKeyFrameInterval = 0;
+            if (!document.RootElement.TryGetProperty(nameof(SkyBridgeSettings.RdLowLatency), out _))
+                settings.RdLowLatency = true;
+        }
         // Old files used the network slider for both purposes. Retain a non-default
         // choice up to the file protocol's limit without changing the network preference.
         if (settings is not null && !document.RootElement.TryGetProperty(nameof(SkyBridgeSettings.MaxConcurrentFileTransfers), out _) &&
@@ -307,6 +316,7 @@ public sealed class SettingsStore : ISettingsStore
         if (settings.CustomServiceTypes is null) return "settings_service_type_invalid";
         if (!double.IsFinite(settings.MinimumSignalStrength) || !double.IsFinite(settings.TransferSpeedLimitMBps) ||
             !double.IsFinite(settings.RdCompressionLevelDisplay) || !double.IsFinite(settings.MouseSensitivity) ||
+            !double.IsFinite(settings.RdScrollSensitivity) ||
             !double.IsFinite(settings.RdBandwidthLimit) || !double.IsFinite(settings.SystemMonitorRefreshInterval) ||
             !double.IsFinite(settings.MaxHistoryPoints) || !double.IsFinite(settings.CpuThreshold) ||
             !double.IsFinite(settings.MemoryThreshold) || !double.IsFinite(settings.TemperatureThreshold) ||
@@ -361,8 +371,6 @@ public sealed class SettingsStore : ISettingsStore
         }
 
         if (!RemoteControl.DesktopStreamPreferences.IsSupported(settings)
-            || settings.DoubleClickInterval < 100
-            || settings.DoubleClickInterval > 2000
             || settings.RdNetworkCompressionLevel < 0
             || settings.RdNetworkCompressionLevel > 9)
         {

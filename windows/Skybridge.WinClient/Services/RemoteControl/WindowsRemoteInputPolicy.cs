@@ -24,19 +24,21 @@ internal sealed class RemotePointerGain
 {
     private (uint Pointer, int Width, int Height, double RawX, double RawY, double X, double Y)? _last;
 
-    internal (double X, double Y) Move(uint pointer, (double X, double Y) raw, int width, int height, double sensitivity)
+    internal (double X, double Y) Move(uint pointer, (double X, double Y) raw, int width, int height, double sensitivity, bool accelerate = false)
     {
-        if (sensitivity is not (>= 0.1 and <= 3) || width < 2 || height < 2 ||
+        if (sensitivity is not (>= 0.1 and <= 5) || width < 2 || height < 2 ||
             !double.IsFinite(raw.X) || !double.IsFinite(raw.Y) ||
             raw.X < 0 || raw.X > width - 1d || raw.Y < 0 || raw.Y > height - 1d)
             throw new ArgumentOutOfRangeException(nameof(raw));
-        double Coordinate(double last, double previous, double next, double edge) =>
-            next == 0 || next == edge ? next : Math.Clamp(last + (next - previous) * sensitivity, 0, edge);
-
         var (x, y) = raw;
-        if (sensitivity != 1 && _last is { } prior && prior.Pointer == pointer &&
+        if ((sensitivity != 1 || accelerate) && _last is { } prior && prior.Pointer == pointer &&
             prior.Width == width && prior.Height == height)
         {
+            double gain = sensitivity;
+            if (accelerate)
+                gain *= Math.Clamp(double.Hypot(raw.X - prior.RawX, raw.Y - prior.RawY) / 48, 1, 2);
+            double Coordinate(double last, double previous, double next, double edge) =>
+                next == 0 || next == edge ? next : Math.Clamp(last + (next - previous) * gain, 0, edge);
             x = Coordinate(prior.X, prior.RawX, raw.X, width - 1d);
             y = Coordinate(prior.Y, prior.RawY, raw.Y, height - 1d);
         }
@@ -45,6 +47,69 @@ internal sealed class RemotePointerGain
     }
 
     internal void Reset() => _last = null;
+}
+
+/// Preserve fractional wheel movement on precision devices. A large event
+/// cannot monopolize the input queue, even at maximum sensitivity.
+internal sealed class RemoteWheel
+{
+    private uint? _pointer;
+    private double _vertical, _horizontal;
+
+    internal int Steps(uint pointer, bool horizontal, int delta, DesktopPointerPreferences settings)
+    {
+        if (_pointer != pointer || !settings.Scrolling)
+        {
+            Reset();
+            if (!settings.Scrolling) return 0;
+            _pointer = pointer;
+        }
+        ref double remainder = ref (horizontal ? ref _horizontal : ref _vertical);
+        double units = remainder + delta * settings.ScrollSensitivity;
+        remainder = units % 120;
+        return (int)Math.Clamp(Math.Truncate(units / 120), -8, 8);
+    }
+
+    internal void Reset() { _pointer = null; _vertical = _horizontal = 0; }
+}
+
+/// The Mac receiver uses the click count of a matching down/up pair.
+/// Never combine separate buttons, grants, focus lifetimes or geometries.
+internal sealed class RemoteClickSequence
+{
+    private struct Button
+    {
+        private (double X, double Y, double Time)? _last;
+        private int? _pending;
+
+        internal int Down(double x, double y, double timestamp, int interval)
+        {
+            int count = _last is { } last && timestamp > 0 &&
+                timestamp >= last.Time && timestamp - last.Time <= interval / 1000d &&
+                double.Hypot(x - last.X, y - last.Y) <= 8 ? 2 : 1;
+            _last = (x, y, timestamp);
+            _pending = count;
+            return count;
+        }
+
+        internal int Up()
+        {
+            int count = _pending ?? 1;
+            _pending = null;
+            return count;
+        }
+    }
+
+    private Button _left, _right;
+    internal int? Classify(string type, double x, double y, double timestamp, int interval) => type switch
+    {
+        "leftMouseDown" => _left.Down(x, y, timestamp, interval),
+        "leftMouseUp" => _left.Up(),
+        "rightMouseDown" => _right.Down(x, y, timestamp, interval),
+        "rightMouseUp" => _right.Up(),
+        _ => null
+    };
+    internal void Reset() { _left = _right = default; }
 }
 
 [Flags]

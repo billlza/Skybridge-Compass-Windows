@@ -21,6 +21,7 @@ public sealed class RemoteControlHostViewModel : INotifyPropertyChanged, IAsyncD
     private readonly Func<string, Task> _copyText;
     private readonly Func<Task<string>> _readText;
     private readonly Action<Action> _dispatch;
+    private readonly Func<RemoteControlHostSessionStatus, Task<WindowsDesktopDisplay?>> _pickDisplay;
     private bool _initialized;
     private bool _disposed;
     private bool _isEnabled;
@@ -44,12 +45,14 @@ public sealed class RemoteControlHostViewModel : INotifyPropertyChanged, IAsyncD
         Func<string, string> text,
         Func<string, Task> copyText,
         Func<Task<string>> readText,
+        Func<RemoteControlHostSessionStatus, Task<WindowsDesktopDisplay?>> pickDisplay,
         Action<Action> dispatch)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _copyText = copyText ?? throw new ArgumentNullException(nameof(copyText));
         _readText = readText ?? throw new ArgumentNullException(nameof(readText));
+        _pickDisplay = pickDisplay ?? throw new ArgumentNullException(nameof(pickDisplay));
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => !IsBusy && !IsEnabled);
         CopyPairingCommand = new AsyncRelayCommand(CopyPairingAsync, () => _initialized && !IsBusy);
@@ -298,7 +301,15 @@ public sealed class RemoteControlHostViewModel : INotifyPropertyChanged, IAsyncD
                 return existing;
             }
             return new RemoteControlHostSessionViewModel(session, _text, () => IsBusy,
-                (id, allowInput, shareClipboard, shareAudio) => RunOperationAsync(() => _workspace.ApproveSessionAsync(id, allowInput, shareClipboard, shareAudio)),
+                (id, allowInput, shareClipboard, shareAudio) => RunOperationAsync(async () =>
+                {
+                    var pending = _status?.Sessions?.SingleOrDefault(item => item.Id == id &&
+                        item.Phase == RemoteControlHostSessionPhase.AwaitingApproval)
+                        ?? throw new InvalidOperationException("The pending viewer changed.");
+                    var display = await _pickDisplay(pending);
+                    if (display is null || _disposed || _stopRequested) return;
+                    await _workspace.ApproveSessionAsync(id, allowInput, shareClipboard, shareAudio, display);
+                }),
                 (id, shareClipboard) => RunOperationAsync(() => _workspace.TransferInputAsync(id, shareClipboard)),
                 id => RunOperationAsync(() => _workspace.DisconnectSessionAsync(id)));
         });

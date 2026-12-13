@@ -28,6 +28,7 @@ internal sealed class RemoteControlHostAccessCoordinator
         internal bool? Managed;
         internal RemoteControlHostAccessOperations? Operations;
         internal RemoteControlAccess? Access;
+        internal WindowsDesktopDisplay? ApprovedDisplay;
     }
 
     private readonly object _gate = new();
@@ -99,7 +100,22 @@ internal sealed class RemoteControlHostAccessCoordinator
         await entry.Approval.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task ApproveAsync(Guid id, bool allowInput, CancellationToken cancellationToken, bool shareClipboard = false, bool shareAudio = false)
+    // Only the native capture factory consumes a physical display. An
+    // access grant alone never selects a different monitor on a refresh.
+    internal WindowsDesktopDisplay RequireApprovedDisplay(Guid id)
+    {
+        lock (_gate)
+        {
+            var entry = Require(id);
+            if (entry.Status.Phase is not (RemoteControlHostSessionPhase.Preparing or RemoteControlHostSessionPhase.Viewing
+                or RemoteControlHostSessionPhase.Controlling) || entry.ApprovedDisplay is not { } display)
+                throw new InvalidOperationException("This viewer has no approved display.");
+            return display;
+        }
+    }
+
+    internal async Task ApproveAsync(Guid id, bool allowInput, CancellationToken cancellationToken,
+        bool shareClipboard = false, bool shareAudio = false, WindowsDesktopDisplay? display = null)
     {
         await BeginHandoffAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -125,6 +141,7 @@ internal sealed class RemoteControlHostAccessCoordinator
             {
                 RequireCurrent(target);
                 if (allowInput && _releaseBlockedOwners.Count > 0) throw new InvalidOperationException("An earlier controller's input release still requires cleanup.");
+                target.ApprovedDisplay = display;
                 target.Access = NextAccess(target, allowInput);
                 if (allowInput) _inputOwner = id;
                 target.Status = target.Status with { Phase = RemoteControlHostSessionPhase.Preparing };

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.ComponentModel;
+using Skybridge.WinClient.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Devices.Bluetooth.Advertisement;
@@ -30,13 +32,156 @@ public sealed partial class SettingsDevicesView : UserControl
     public SettingsDevicesView()
     {
         InitializeComponent();
+        Loaded += (_, _) => BindAirPlay(DataContext as SessionViewModel);
+        DataContextChanged += (_, e) => { if (IsLoaded) BindAirPlay(e.NewValue as SessionViewModel); };
         Unloaded += OnUnloaded;
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        BindAirPlay(null);
         StopScan();
         BluetoothScanToggle.IsOn = false;
+    }
+
+    private SessionViewModel? _context;
+    private CancellationTokenSource? _airPlayOperation;
+    private IReadOnlyList<ReceiverLabel>? _receivers;
+    private bool _pageActive, _searchOnReturn;
+
+    private void BindAirPlay(SessionViewModel? context)
+    {
+        if (ReferenceEquals(_context, context)) return;
+        if (_context is { } previous)
+        {
+            previous.PropertyChanged -= OnDeviceSettingsChanged;
+            previous.Settings.PropertyChanged -= OnDeviceSettingsChanged;
+        }
+        _context = context;
+        if (context is not null)
+        {
+            context.PropertyChanged += OnDeviceSettingsChanged;
+            context.Settings.PropertyChanged += OnDeviceSettingsChanged;
+        }
+        _airPlayOperation?.Cancel();
+        _receivers = null;
+        _pageActive = false;
+        UpdateReceiverPage();
+    }
+
+    private void OnDeviceSettingsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(e.PropertyName) && e.PropertyName is not (
+            nameof(SessionViewModel.IsSettingsSelected) or nameof(SessionViewModel.SelectedSettingsTab) or
+            nameof(SettingsCoordinator.AutoDiscoverAppleTv) or nameof(SettingsCoordinator.ShowHomePodDevices) or
+            nameof(SettingsCoordinator.ShowThirdPartyAirPlayDevices) or nameof(SettingsCoordinator.EnableBonjourDiscovery) or
+            nameof(SettingsCoordinator.EnableMDNSResolution))) return;
+        void Update()
+        {
+            if (_context is not null && (ReferenceEquals(_context, sender) || ReferenceEquals(_context.Settings, sender)))
+                UpdateReceiverPage(e.PropertyName == nameof(SettingsCoordinator.AutoDiscoverAppleTv));
+        }
+        if (DispatcherQueue.HasThreadAccess) Update();
+        else if (!DispatcherQueue.TryEnqueue(Update))
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings", "Receiver preferences could not update during shutdown.");
+    }
+
+    private void UpdateReceiverPage(bool automaticChanged = false)
+    {
+        var settings = _context?.Settings;
+        var active = _context is { IsSettingsSelected: true, SelectedSettingsTab.Title: "Devices" } &&
+            settings is { EnableBonjourDiscovery: true, EnableMDNSResolution: true, Service.RuntimeTruth.Trusted: true };
+        bool entered = active && !_pageActive;
+        _pageActive = active;
+        if (!active)
+        {
+            _searchOnReturn = false;
+            _receivers = null;
+            _airPlayOperation?.Cancel();
+            AirPlayScan.IsOn = AirPlayScan.IsEnabled = false;
+            AirPlayNames.Text = "";
+            AirPlayNames.Visibility = Visibility.Collapsed;
+            AirPlayStatus.Text = _status[settings?.Service.RuntimeTruth.Trusted == false
+                ? "SettingsReceiversInvalidSettings" : "SettingsReceiversEnableBonjour"];
+            return;
+        }
+        AirPlayScan.IsEnabled = _airPlayOperation is null || !_airPlayOperation.IsCancellationRequested;
+        if (entered) AirPlayStatus.Text = _status["SettingsReceiversIdle"];
+        if (settings?.AutoDiscoverAppleTv == true && (entered || automaticChanged))
+        {
+            _searchOnReturn = _airPlayOperation?.IsCancellationRequested == true;
+            if (_airPlayOperation is null) AirPlayScan.IsOn = true;
+        }
+        else if (automaticChanged) _searchOnReturn = false;
+        RenderReceivers();
+    }
+
+    private async void OnAirPlayToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleSwitch toggle) return;
+        if (!toggle.IsOn)
+        {
+            if (_airPlayOperation is { } active)
+            {
+                toggle.IsEnabled = false;
+                AirPlayStatus.Text = _status["SettingsReceiversStopping"];
+                active.Cancel();
+            }
+            return;
+        }
+        if (!_pageActive || _context is not { } owner || !owner.Settings.Service.RuntimeTruth.Trusted)
+        {
+            toggle.IsOn = false;
+            return;
+        }
+        if (_airPlayOperation is not null) return;
+        using var scan = new CancellationTokenSource();
+        _airPlayOperation = scan;
+        _receivers = null;
+        AirPlayNames.Text = "";
+        AirPlayNames.Visibility = Visibility.Collapsed;
+        AirPlayStatus.Text = _status["SettingsReceiversBusy"];
+        try
+        {
+            var rows = await AirPlayCatalog.BrowseAsync(new NativeWindowsDnsSdBrowseClient(),
+                owner.Settings.DiscoveryTimeout, scan.Token);
+            scan.Token.ThrowIfCancellationRequested();
+            if (ReferenceEquals(owner, _context) && _pageActive && owner.Settings.Service.RuntimeTruth.Trusted)
+            {
+                _receivers = rows;
+                RenderReceivers();
+            }
+        }
+        catch (OperationCanceledException) when (scan.IsCancellationRequested)
+        {
+            if (_pageActive) AirPlayStatus.Text = _status["SettingsReceiversStopped"];
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            WindowsRuntimeLog.Write(WindowsLogLevel.Warning, "settings",
+                $"Receiver discovery failed ({error.GetType().Name}, {error.HResult:X8}).");
+            if (_pageActive && ReferenceEquals(owner, _context))
+                AirPlayStatus.Text = _status["SettingsReceiversError"];
+        }
+        finally
+        {
+            _airPlayOperation = null;
+            toggle.IsOn = false;
+            toggle.IsEnabled = _pageActive;
+            bool restart = _searchOnReturn && _pageActive && _context?.Settings.AutoDiscoverAppleTv == true;
+            _searchOnReturn = false;
+            if (restart) toggle.IsOn = true;
+        }
+    }
+
+    private void RenderReceivers()
+    {
+        if (!_pageActive || _receivers is null || _context?.Settings is not { } settings) return;
+        var names = _receivers.Where(item => item.Visible(settings.ShowHomePodDevices,
+            settings.ShowThirdPartyAirPlayDevices)).Select(item => item.Name).ToArray();
+        AirPlayStatus.Text = string.Format(CultureInfo.CurrentCulture, _status["SettingsReceiversCount"], names.Length);
+        AirPlayNames.Text = string.Join(Environment.NewLine, names);
+        AirPlayNames.Visibility = names.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // 扫描蓝牙设备 ToggleSwitch — start (on) or stop (off) the real BLE advertisement watcher.

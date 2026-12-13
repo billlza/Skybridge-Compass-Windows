@@ -33,6 +33,22 @@ The app does not change the Windows mix format or master volume. Completion mean
 
 ## Desktop connections
 
+When sharing the desktop, select the display on this PC. With multiple monitors, LAN approval asks which one to share. WebRTC includes the selection in the permission dialog. Each viewer keeps its own selection when you hand over control. A removed or moved display requires fresh approval.
+
+### Nearby media receivers
+
+Open **Settings → Devices → AirPlay** and start a search. Enable network discovery first. Automatic searching on page entry is opt-in. HomePod and other receiver filters apply to the current results. Moving away from the page cancels the search. A result is a local DNS-SD name, which can be advertised by more than one service or device. These names never grant pairing, access to a screen or media playback.
+
+### Video and pointer settings
+
+In **Settings → Remote Desktop**, choose the frame rate, key frame interval and low-latency mode before connecting. The viewer requests a refresh period in frames, a jitter buffer of one frame in low-latency mode or two otherwise, and the corresponding recovery policy. The Apple Silicon option is a request to a compatible host. The host still determines the encoder, performance budget and actual delivery rate.
+
+Pointer and scroll sensitivity range from 0.1 to 5.0. Acceleration depends on movement in frame pixels. You can turn off right-click menus or wheel and trackpad scrolling while retaining normal pointer motion. These choices apply in the built-in LAN, WebRTC and VNC viewers. For a paired LAN session the client also sends the double-click count, with an interval of 200–1,000 ms. The system RDP client uses its own input settings.
+
+The Windows frame-rate selector supports 15 through 120 FPS in steps of five. **Match frame rate** requests one key frame per second, preserving the timing of earlier Windows profiles.
+
+### Network and sharing
+
 The WebRTC helper accepts the TURN addresses and temporary account supplied with
 the session. A TLS relay must present a certificate valid for its own name and
 trusted by the system. If a relay fails that check, fix its certificate or use
@@ -59,6 +75,12 @@ For **USB**, pair the phone first and keep its SkyBridge app active. Select the 
 A Linux device using discovery protocol v2 can identify a file recipient before it advertises a file port. Select the device, compare the pairing code when prompted, and keep reception enabled on Linux. Windows waits for the authenticated session to confirm the receiver’s port and file approval capability.
 
 For **classic file resume**, enable reception on the receiver. Select the same source and paired recipient after an interruption. If both sides advertise support, the receiver confirms the retained prefix before transmission continues. Retry settings apply to recoverable interruptions before completion. WebRTC uses its own delivery receipt. A missing final receipt remains unconfirmed.
+
+## Offline media preview test
+
+The Windows media preview workflow produces a separate x64 test bundle. Extract it into a new writable folder. Run `CheckPlayback.cmd` with an audio output enabled. It opens local, silent fixtures and writes a new `preview-playback-*.log` in that folder. Playback must begin paused, advance when started, and release the file on close. The test requires no account, developer tools, network or audio driver installation.
+
+On a system with no audio output, `CheckPlayback.cmd --no-output` exercises the unavailable-output message and file release. That result does not establish playback. The client bundle contains neither this test tool nor a virtual audio driver.
 
 ## Current entrypoints
 

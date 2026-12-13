@@ -18,6 +18,7 @@ internal static class RemoteControlViewerSessionTests
         ("desktop audio waits through a quiet endpoint without inventing frames or withdrawing access", QuietEndpoint),
         ("desktop audio cannot start with a missing output or inconsistent stream receipt", AudioNoFallback),
         ("LAN desktop sends the selected profile without changing identity or access", SelectedProfile),
+        ("viewer scales precise scrolling, accelerates motion and isolates click counts by button and grant", PointerOptions),
         ("viewer applies pointer gain once per movement and resets it with the grant", PointerGain),
         ("desktop video delivery enforces local budget and adapts without idle credit", DeliveryBudget),
         ("viewer SBRF decoding validates framing, codec, geometry and keyframe metadata", DecodeScreen),
@@ -253,7 +254,8 @@ internal static class RemoteControlViewerSessionTests
         {
             VideoResolution = "apple5k", VideoFrameRate = "fps120", VideoCompressionQuality = "none",
             RdCompressionLevelDisplay = 50.5, EnableHardwareAcceleration = false, RdFullScreenMode = true,
-            RdBufferSize = 65536, ConnectionTimeout = 17, MouseSensitivity = 1.5
+            RdBufferSize = 65536, ConnectionTimeout = 17, MouseSensitivity = 1.5,
+            RdKeyFrameInterval = 0, RdLowLatency = false, RdPreferAppleEncoder = false
         };
         var profile = DesktopStreamPreferences.From(model);
         model.VideoResolution = "hd720p";
@@ -264,6 +266,8 @@ internal static class RemoteControlViewerSessionTests
         config.Validate(System.Net.IPAddress.Loopback, "lan");
         Require(config is { Width: 5120, Height: 2880, TargetFrameRate: 120, KeyFrameInterval: 120,
             QualityPreset: "ultra", VideoCompressionLevel: 51, EnableHardwareAcceleration: false,
+            EnableAppleSiliconOptimization: false, LowLatencyMode: false, RefreshStrategy: "balanced",
+            JitterBufferFrames: 2, LossRecoveryMode: "balanced",
             AudioRedirectionEnabled: false, ClipboardSyncEnabled: false, ScreenFrameTransport: "sbrf-v1" } &&
             config.RemoteControlSecurityIdentity == ViewerIdentity && config.SupportedVideoFormats.SequenceEqual(["h264"]) &&
             config.RemoteControlAccessVersion == RemoteControlAccess.CurrentVersion && session.Access is null,
@@ -274,6 +278,49 @@ internal static class RemoteControlViewerSessionTests
         Require(!(await session.Ready).AllowsInput, "A display preset granted input.");
         fixture.Cancel();
         await ThrowsAsync<OperationCanceledException>(() => run);
+    }
+
+    private static Task PointerOptions()
+    {
+        var defaults = DesktopPointerPreferences.From(new SkyBridgeSettings());
+        Require(defaults == new DesktopPointerPreferences(1, 1, true, true, true, 500), "Unexpected new pointer defaults.");
+        Require(DesktopPointerPreferences.From(new() { DoubleClickInterval = 100 }).DoubleClickMilliseconds == 200 &&
+            DesktopPointerPreferences.From(new() { DoubleClickInterval = 2000 }).DoubleClickMilliseconds == 1000,
+            "Legacy double-click time escaped the shared bounds.");
+        var gain = new RemotePointerGain();
+        (double X, double Y) Move(double x, double y, double speed = 1, bool accel = true) =>
+            gain.Move(4, (x, y), 800, 600, speed, accel);
+        Require(Move(10, 20) == (10, 20) && Move(58, 20) == (58, 20) && Move(130, 20) == (166, 20) &&
+            Move(130, 20) == (166, 20) && Move(240, 20) == (386, 20) && Move(245, 20, 5) == (411, 20),
+            "Acceleration did not follow the 48-pixel threshold and twofold ceiling.");
+        gain.Reset();
+        Require(Move(10, 20) == (10, 20) && Move(130, 20, 1, false) == (130, 20), "Acceleration persisted after disable.");
+        Throws<ArgumentOutOfRangeException>(() => Move(15, 15, 5.01));
+        var wheel = new RemoteWheel();
+        int Steps(int amount, double scale = 1, uint id = 3, bool horizontal = false, bool enabled = true) =>
+            wheel.Steps(id, horizontal, amount, defaults with { ScrollSensitivity = scale, Scrolling = enabled });
+        Require(Steps(60) == 0 && Steps(-60, horizontal: true) == 0 && Steps(60) == 1 &&
+            Steps(-60, horizontal: true) == -1, "Precision scroll or axis attribution failed.");
+        Require(Steps(120, .1) == 0 && Steps(1080, .1) == 1 && Steps(120, 5) == 5 &&
+            Steps(int.MaxValue, 5) == 8 && Steps(int.MinValue, 5) == -8, "Scroll gain or burst limit failed.");
+        wheel.Reset();
+        Require(Steps(60) == 0 && Steps(60, id: 4) == 0 && Steps(120, id: 4, enabled: false) == 0 &&
+            Steps(60, id: 4) == 0, "Scrolling leaked across devices or permissions.");
+        wheel.Reset();
+        Require(Steps(60, id: 4) == 0, "Old wheel events survived focus loss.");
+
+        var clicks = new RemoteClickSequence();
+        int? Click(string type, double t, double x = 10) => clicks.Classify(type, x, 20, t, 500);
+        Require(Click("leftMouseDown", 1) == 1 && Click("leftMouseUp", 1.1) == 1 &&
+            Click("rightMouseDown", 1.2) == 1 && Click("mouseMoved", 1.4) is null &&
+            Click("leftMouseDown", 1.5, 18) == 2 && Click("rightMouseUp", 1.6) == 1 &&
+            Click("leftMouseUp", 1.7) == 2, "Button independence, distance or interval boundary lost.");
+        Require(Click("leftMouseDown", 1.8, 9) == 1 && Click("leftMouseUp", 2) == 1 &&
+            Click("leftMouseDown", 2.301, 9) == 1 && Click("leftMouseDown", 2.2, 9) == 1,
+            "Distant, expired or reversed clicks combined.");
+        clicks.Reset();
+        Require(Click("leftMouseDown", 2.3) == 1, "A new grant inherited a click.");
+        return Task.CompletedTask;
     }
 
     private static Task PointerGain()

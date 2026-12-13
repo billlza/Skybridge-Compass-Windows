@@ -1000,20 +1000,28 @@
   <data name="SettingsDevicesShowConnectableOnly.Text" xml:space="preserve">
     <value>Show connectable devices only</value>
   </data>
+  <data name="SettingsReceiversIdle" xml:space="preserve"><value>No scan yet</value></data>
+  <data name="SettingsReceiversBusy" xml:space="preserve"><value>Looking for receivers…</value></data>
+  <data name="SettingsReceiversStopped" xml:space="preserve"><value>Scan stopped</value></data>
+  <data name="SettingsReceiversStopping" xml:space="preserve"><value>Stopping the scan…</value></data>
+  <data name="SettingsReceiversEnableBonjour" xml:space="preserve"><value>Turn on Bonjour and mDNS resolution in Network settings.</value></data>
+  <data name="SettingsReceiversInvalidSettings" xml:space="preserve"><value>Restore or import valid settings to continue.</value></data>
+  <data name="SettingsReceiversError" xml:space="preserve"><value>Receiver discovery failed. Check the local network and try again.</value></data>
+  <data name="SettingsReceiversCount" xml:space="preserve"><value>Matching receiver names · {0}</value></data>
   <data name="SettingsDevicesAirPlayDescription.Text" xml:space="preserve">
-    <value>AirPlay is provided by the Apple platform and is unavailable on Windows, so the following options are not emulated.</value>
+    <value>Shows advertised receiver names on this network. Names are unverified. Scanning does not pair devices or start playback.</value>
   </data>
   <data name="SettingsDevicesAirPlayStatusLabel.Text" xml:space="preserve">
-    <value>AirPlay status</value>
+    <value>Find nearby receivers</value>
   </data>
   <data name="SettingsDevicesAirPlayAutoDiscover.Text" xml:space="preserve">
-    <value>Auto-discover Apple TV</value>
+    <value>Discover Apple TV when this page opens</value>
   </data>
   <data name="SettingsDevicesAirPlayShowHomePod.Text" xml:space="preserve">
     <value>Show HomePod devices</value>
   </data>
   <data name="SettingsDevicesAirPlayShowThirdParty.Text" xml:space="preserve">
-    <value>Show third-party AirPlay devices</value>
+    <value>Show other AirPlay devices</value>
   </data>
   <data name="SettingsDevicesFiltersHeader.Text" xml:space="preserve">
     <value>Device filters &amp; sorting</value>
@@ -1269,7 +1277,16 @@
     <value>Adaptive Bitrate</value>
   </data>
   <data name="SettingsRemoteDesktopAppleSiliconLabel.Text" xml:space="preserve">
-    <value>Apple Silicon Optimization</value>
+    <value>Request Apple Silicon optimization on the host</value>
+  </data>
+  <data name="SettingsRemoteDesktopLowLatencyModeLabel.Text" xml:space="preserve">
+    <value>Request low-latency video</value>
+  </data>
+  <data name="SettingsRemoteDesktopKeyFrameLabel.Text" xml:space="preserve">
+    <value>Key frame interval (frames)</value>
+  </data>
+  <data name="SettingsRemoteDesktopKeyFrameAuto.Content" xml:space="preserve">
+    <value>Match frame rate</value>
   </data>
   <data name="SettingsRemoteDesktopDisplayHeader.Text" xml:space="preserve">
     <value>Display</value>
@@ -1305,7 +1322,16 @@
     <value>Enable File Transfer</value>
   </data>
   <data name="SettingsRemoteDesktopTrackpadGestureLabel.Text" xml:space="preserve">
-    <value>Trackpad Gestures</value>
+    <value>Wheel and trackpad scrolling</value>
+  </data>
+  <data name="SettingsRemoteDesktopMouseAccelerationLabel.Text" xml:space="preserve">
+    <value>Mouse acceleration</value>
+  </data>
+  <data name="SettingsRemoteDesktopContextMenuLabel.Text" xml:space="preserve">
+    <value>Allow right-click menus</value>
+  </data>
+  <data name="SettingsRemoteDesktopScrollSensitivityLabel.Text" xml:space="preserve">
+    <value>Scroll sensitivity</value>
   </data>
   <data name="SettingsRemoteDesktopMouseSensitivityLabel.Text" xml:space="preserve">
     <value>Mouse Sensitivity</value>
@@ -1784,15 +1810,19 @@
   <data name="WebRtcNotShared" xml:space="preserve"><value>Your screen was not shared.</value></data>
   <data name="WebRtcReleaseAgain" xml:space="preserve"><value>Retry stopping sharing</value></data>
   <data name="WebRtcPeerChanged" xml:space="preserve"><value>The connection changed. Select the device again.</value></data>
-  <data name="WebRtcScreenNotice" xml:space="preserve"><value>Sharing shows the other person your primary screen, including apps and notifications. Close this window to stop sharing.</value></data>
+  <data name="RemoteCaptureDisplay" xml:space="preserve"><value>Display to share</value></data>
+  <data name="RemotePrimaryDisplay" xml:space="preserve"><value>Primary</value></data>
+  <data name="RemoteDisplayNotice" xml:space="preserve"><value>The other person will see the apps and notifications on this display.</value></data>
+  <data name="RemoteConfirmDisplay" xml:space="preserve"><value>Share this display</value></data>
+  <data name="WebRtcScreenNotice" xml:space="preserve"><value>Sharing shows the other person your selected screen, including apps and notifications. Close this window to stop sharing.</value></data>
   <data name="WebRtcClipboardNotice" xml:space="preserve"><value>Allowing control will also share newly copied text and images in both directions.</value></data>
   <data name="WebRtcAllowScreen" xml:space="preserve"><value>Share your screen over WebRTC?</value></data>
   <data name="WebRtcViewOnly" xml:space="preserve"><value>View only</value></data>
   <data name="WebRtcAllowWithClipboard" xml:space="preserve"><value>Control and clipboard</value></data>
   <data name="WebRtcAllowInput" xml:space="preserve"><value>Allow control</value></data>
-  <data name="WebRtcSharingView" xml:space="preserve"><value>Sharing primary screen · View only</value></data>
-  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>Sharing primary screen · Control and clipboard</value></data>
-  <data name="WebRtcSharingControl" xml:space="preserve"><value>Sharing primary screen · Control allowed</value></data>
+  <data name="WebRtcSharingView" xml:space="preserve"><value>Sharing selected screen · View only</value></data>
+  <data name="WebRtcSharingClipboard" xml:space="preserve"><value>Sharing selected screen · Control and clipboard</value></data>
+  <data name="WebRtcSharingControl" xml:space="preserve"><value>Sharing selected screen · Control allowed</value></data>
   <data name="RemoteViewerTitle" xml:space="preserve"><value>Remote Desktop</value></data>
   <data name="RemoteViewerPeers.Header" xml:space="preserve"><value>Available desktops</value></data>
   <data name="RemoteViewerRefresh.Content" xml:space="preserve"><value>Refresh</value></data>

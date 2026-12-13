@@ -5,9 +5,13 @@ internal static class SettingsPersistenceTests
 {
     internal static readonly (string Name, Func<Task> Run)[] Cases =
     [
+        ("AirPlay listings hide hardware identifiers, filter names and retain no SkyBridge connection authority", AirPlayListings),
+        ("AirPlay preferences persist without changing receiver trust or starting discovery", AirPlayPreferences),
         ("desktop UDP and sound settings revoke only the corresponding resource owners", AudioPermission),
         ("WebRTC file permission cannot survive a disable, restore, untrusted write or disposal", RemoteFilePermission),
         ("desktop presets publish complete settings and the active profile stays isolated", DesktopPresets),
+        ("all Mac desktop frame targets are saved and requested without rounding to a preset", DesktopFrameTargets),
+        ("the full pointer gain range survives startup with the chosen scroll and context controls", DesktopInteraction),
         ("invalid desktop budgets, sizes and gains cannot start a session", InvalidDesktopChoices),
         ("every selectable desktop size, frame rate and compression profile survives a restart", DesktopChoices),
         ("unreadable or newer settings survive debounce and shutdown until explicit recovery", PreserveUntrusted),
@@ -34,6 +38,71 @@ internal static class SettingsPersistenceTests
         var store = new SettingsStore(root.FullName);
         Require(store.Save(new SkyBridgeSettings { Language = "ja" }).Succeeded, "Cannot prepare settings.");
         return store;
+    }
+
+    private static async Task AirPlayListings()
+    {
+        static WindowsDnsSdResolvedTxtRecord Ad(string service, string name, string text = "") =>
+            new(service, text, $"{name}.{service}.local.", "test.invalid.", 7000);
+        WindowsDnsSdResolvedTxtRecord[] rows =
+        [
+            Ad("_airplay._tcp", "Office", "model=AppleTV14,1"),
+            Ad("_raop._tcp", "112233445566@Office"),
+            Ad("_raop._tcp", "334455667788@Study", "am=AudioAccessory5,1"),
+            Ad("_companion-link._tcp", "Dining HomePod"),
+            Ad("_homekit._tcp", "Unknown accessory"),
+            Ad("_airplay._tcp", "Other\nReceiver\u202E"),
+            Ad("_homekit._tcp", "Living room Apple TV")
+        ];
+        var display = AirPlayCatalog.Project(new(rows, []));
+        Require(display.Select(r => r.Name).SequenceEqual(["Dining HomePod", "Living room Apple TV", "Office", "OtherReceiver", "Study"]),
+            "Expected five distinct labels without RAOP hardware identifiers or layout controls.");
+        Require(display.Count(r => r.Visible(false, false)) == 2 &&
+            display.Count(r => r.Visible(true, false)) == 4 && display.Count(r => r.Visible(false, true)) == 3,
+            "Receiver category switches did not operate on the actual announcements.");
+        Require(!AirPlayCatalog.Supports(SkyBridgeProtocolConstants.TcpControlDnsSdService) &&
+            !AirPlayCatalog.Matches("_airplay._tcp", "A._raop._tcp.local") &&
+            !AirPlayCatalog.Matches("_airplay._tcp", "B._airplay._tcp.local.invalid") &&
+            AirPlayCatalog.Matches("_airplay._tcp", "C._AirPlay._TCP.LoCaL"),
+            "Unrelated registrations were treated as AirPlay devices.");
+        foreach (var bad in new WindowsDnsSdBrowseSnapshot[]
+        {
+            new([Ad("_skybridge._tcp", "Not a receiver")], []),
+            new(Enumerable.Repeat(rows[0], AirPlayCatalog.Limit + 1).ToArray(), []),
+            new([], [new("Native browse", "unavailable", "missing")])
+        })
+        {
+            try { _ = AirPlayCatalog.Project(bad); }
+            catch (Exception e) when (e is InvalidOperationException or InvalidDataException) { continue; }
+            throw new InvalidOperationException("A failed or oversized catalog was presented as a completed scan.");
+        }
+        var cancelled = false;
+        try { await AirPlayCatalog.BrowseAsync(new NativeWindowsDnsSdBrowseClient(), 1, new CancellationToken(true)); }
+        catch (OperationCanceledException) { cancelled = true; }
+        Require(cancelled, "An already cancelled request started service discovery.");
+    }
+
+    private static Task AirPlayPreferences()
+    {
+        var root = Directory.CreateTempSubdirectory("airplay-settings-");
+        try
+        {
+            var store = NewStore(root);
+            using (var settings = new SettingsService(store))
+            {
+                Require(!settings.AutoDiscoverAppleTv && settings.ShowHomePodDevices && settings.ShowThirdPartyAirPlayDevices,
+                    "Automatic searching must be opt-in.");
+                settings.AutoDiscoverAppleTv = true;
+                settings.ShowHomePodDevices = false;
+                settings.ShowThirdPartyAirPlayDevices = false;
+            }
+            var profile = store.Load();
+            Require(profile.Trusted && profile.Settings is { AutoDiscoverAppleTv: true, ShowHomePodDevices: false,
+                ShowThirdPartyAirPlayDevices: false, EnableRemoteAudio: false } && profile.Settings.CustomServiceTypes.Length == 0,
+                "Receiver search settings were lost or changed audio or service settings.");
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
     }
 
     private static Task AudioPermission()
@@ -144,7 +213,7 @@ internal static class SettingsPersistenceTests
                         item.FramesPerSecond == rate && item.Quality == quality && item.HardwareScaling &&
                         item.AdaptiveBitrate == adaptive), "A subscriber saw an intermediate desktop preset.");
                     Require(DesktopVideoPreset.Match(service.VideoResolution, service.VideoFrameRate, service.VideoCompressionQuality,
-                        service.EnableAdaptiveBitrate, service.EnableHardwareAcceleration) == name, "Picker and preset disagree.");
+                        service.EnableAdaptiveBitrate, service.EnableHardwareAcceleration, service.RdLowLatency) == name, "Picker and preset disagree.");
                     updates.Clear();
                     service.ApplyDesktopPreset(name);
                     Require(updates.Count == 0, "An unchanged preset notified observers.");
@@ -163,15 +232,92 @@ internal static class SettingsPersistenceTests
         return Task.CompletedTask;
     }
 
+    private static Task DesktopFrameTargets()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-fps-");
+        try
+        {
+            var store = NewStore(root);
+            for (int fps = 15; fps <= 120; fps += 5)
+            {
+                int keyFrames = (fps / 5 % 8 + 1) * 30;
+                bool fast = fps % 10 == 0;
+                var model = new SkyBridgeSettings
+                {
+                    VideoFrameRate = $"fps{fps}", RdKeyFrameInterval = keyFrames, RdLowLatency = fast, RdPreferAppleEncoder = !fast
+                };
+                Require(store.Save(model).Succeeded, $"Desktop frame target {fps} was rejected.");
+                var loaded = store.Load();
+                var requested = DesktopStreamPreferences.From(loaded.Settings).VideoRequest();
+                Require(loaded.Trusted && requested.TargetFrameRate == fps && requested.KeyFrameInterval == keyFrames &&
+                    requested.LowLatencyMode == fast && requested.EnableAppleSiliconOptimization == !fast &&
+                    requested.RefreshStrategy == (fast ? "instant" : "balanced") &&
+                    requested.LossRecoveryMode == (fast ? "fast-retransmit" : "balanced") &&
+                    requested.JitterBufferFrames == (fast ? 1 : 2) && requested.AudioRedirectionEnabled == false,
+                    $"Desktop frame target {fps} or its refresh policy was replaced.");
+            }
+            var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(store.FilePath))?.AsObject()
+                ?? throw new InvalidDataException("A saved desktop profile was empty.");
+            Require(legacy.Remove("RdLowLatency") && legacy.Remove("RdKeyFrameInterval"), "Could not create a legacy video profile.");
+            File.WriteAllText(store.FilePath, legacy.ToJsonString());
+            var old = store.Load();
+            var oldRequest = DesktopStreamPreferences.From(old.Settings).VideoRequest();
+            Require(old.Trusted && oldRequest is { TargetFrameRate: 120, KeyFrameInterval: 120, LowLatencyMode: true },
+                "An old one-second key frame period changed on upgrade.");
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
+    }
+
+    private static Task DesktopInteraction()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-input-");
+        try
+        {
+            var store = NewStore(root);
+            foreach (var gain in new[] { 5d, 3.1, .1 })
+            {
+                using (var service = new SettingsService(store))
+                {
+                    service.MouseSensitivity = gain;
+                    service.RdScrollSensitivity = gain;
+                    service.RdEnableMouseAcceleration = gain != 5;
+                    service.RdEnableContextMenu = gain != 3.1;
+                    service.RdEnableTrackpadGestures = gain != .1;
+                    var snapshot = service.RequireDesktopPreferences();
+                    Require(snapshot.MouseSensitivity == gain && snapshot.Pointer == service.RequirePointerPreferences(),
+                        "The session rejected a supported mouse sensitivity.");
+                    service.RdScrollSensitivity = gain == 5 ? 2 : 5;
+                    Require(snapshot.Pointer.ScrollSensitivity == gain &&
+                        service.RequirePointerPreferences().ScrollSensitivity == service.RdScrollSensitivity,
+                        "Live input settings changed the original negotiated profile.");
+                    service.RdScrollSensitivity = gain;
+                }
+                using var current = new SettingsService(store);
+                var p = current.RequirePointerPreferences();
+                Require(p == new DesktopPointerPreferences(gain, gain, gain != 5, gain != .1, gain != 3.1, 500) &&
+                    current.RequireDesktopPreferences().Pointer == p, "Restart lost the chosen input settings.");
+            }
+        }
+        finally { root.Delete(true); }
+        return Task.CompletedTask;
+    }
+
     private static Task InvalidDesktopChoices()
     {
         foreach (var invalid in new SkyBridgeSettings[]
         {
-            new() { MouseSensitivity = double.NaN }, new() { MouseSensitivity = 3.1 },
+            new() { MouseSensitivity = double.NaN }, new() { MouseSensitivity = 5.1 }, new() { MouseSensitivity = .09 },
+            new() { RdScrollSensitivity = double.NaN }, new() { RdScrollSensitivity = double.PositiveInfinity },
+            new() { RdScrollSensitivity = 5.1 }, new() { RdScrollSensitivity = 0.05 },
+            new() { DoubleClickInterval = 99 }, new() { DoubleClickInterval = 2001 },
             new() { RdBandwidthLimit = double.PositiveInfinity }, new() { RdBandwidthLimit = 0.001 },
             new() { RdCompressionLevelDisplay = -0.1 }, new() { RdCompressionLevelDisplay = 101 },
             new() { RdBufferSize = 65537 }, new() { ConnectionTimeout = 0 }, new() { VideoResolution = "8k" },
-            new() { VideoCompressionQuality = "auto" }, new() { VideoFrameRate = "fps240" }
+            new() { VideoCompressionQuality = "auto" }, new() { VideoFrameRate = "fps240" },
+            new() { VideoFrameRate = "fps16" }, new() { VideoFrameRate = "fps015" },
+            new() { VideoFrameRate = "fps30 " }, new() { VideoFrameRate = "fps-30" },
+            new() { RdKeyFrameInterval = -1 }, new() { RdKeyFrameInterval = 270 }, new() { RdKeyFrameInterval = 59 }
         })
         {
             try { _ = DesktopStreamPreferences.From(invalid); }
