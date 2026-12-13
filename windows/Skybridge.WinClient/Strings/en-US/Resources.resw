@@ -2427,4 +2427,121 @@
   <data name="SettingsActionDismiss" xml:space="preserve">
     <value>OK</value>
   </data>
+  <data name="AccountProfileTitle.Text" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="AccountProfileId.Text" xml:space="preserve">
+    <value>Nebula ID</value>
+  </data>
+  <data name="AccountProfileName.Text" xml:space="preserve">
+    <value>Display name</value>
+  </data>
+  <data name="AccountProfileEmail.Text" xml:space="preserve">
+    <value>Email</value>
+  </data>
+  <data name="AccountProfilePhone.Text" xml:space="preserve">
+    <value>Contact phone</value>
+  </data>
+  <data name="AccountProfileEdit.Text" xml:space="preserve">
+    <value>Edit profile</value>
+  </data>
+  <data name="AccountProfileSignOut.Text" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="AccountUnbound.Text" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="AccountEditLink.Content" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="AccountBindLink.Content" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="AccountEditName.Header" xml:space="preserve">
+    <value>Display name</value>
+  </data>
+  <data name="AccountEditEmail.Header" xml:space="preserve">
+    <value>Email</value>
+  </data>
+  <data name="AccountEditPhone.Header" xml:space="preserve">
+    <value>Phone including country code</value>
+  </data>
+  <data name="AccountEditPhone.PlaceholderText" xml:space="preserve">
+    <value>+44…</value>
+  </data>
+  <data name="AccountContactNotice.Text" xml:space="preserve">
+    <value>Changing your email may require confirmation. The contact number is for your profile only and does not change how you sign in.</value>
+  </data>
+  <data name="AccountPhotoNotice.Text" xml:space="preserve">
+    <value>Saving uploads this photo as your public avatar. It will be converted to JPEG without the original metadata.</value>
+  </data>
+  <data name="AccountEditCancel.Content" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="AccountEditSave.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="AccountChoosePhoto.Content" xml:space="preserve">
+    <value>Change photo</value>
+  </data>
+  <data name="AccountCopied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="AccountCopyFailed" xml:space="preserve">
+    <value>Could not write to the clipboard.</value>
+  </data>
+  <data name="AccountPhotoFailed" xml:space="preserve">
+    <value>Choose a still JPEG or PNG up to 12 MiB and 33 megapixels.</value>
+  </data>
+  <data name="AccountSaving" xml:space="preserve">
+    <value>Saving and checking your profile…</value>
+  </data>
+  <data name="AccountResultSaved" xml:space="preserve">
+    <value>Saved and verified with the server.</value>
+  </data>
+  <data name="AccountResultConfirmEmail" xml:space="preserve">
+    <value>Check your email for confirmation. Your current address stays visible until confirmed.</value>
+  </data>
+  <data name="AccountResultAvatarProjected" xml:space="preserve">
+    <value>Your profile has the new photo. The sign-in record has not synced yet.</value>
+  </data>
+  <data name="AccountResultInvalid" xml:space="preserve">
+    <value>Check your details. Use up to 64 characters for the name and + with a country code for the phone. Existing fields cannot be cleared.</value>
+  </data>
+  <data name="AccountResultUnchanged" xml:space="preserve">
+    <value>No changes to save.</value>
+  </data>
+  <data name="AccountResultSessionChanged" xml:space="preserve">
+    <value>The account or session changed. Reopen your profile before editing.</value>
+  </data>
+  <data name="AccountResultRejected" xml:space="preserve">
+    <value>The server declined the update. Check the details and your account permissions.</value>
+  </data>
+  <data name="AccountResultUnconfirmed" xml:space="preserve">
+    <value>The server result is uncertain. Sign in again and check your profile before another update.</value>
+  </data>
+  <data name="AccountResultLocalWriteFailed" xml:space="preserve">
+    <value>The server saved the change but local storage failed. Check secure storage and sign in again.</value>
+  </data>
+  <data name="AccountResultAvatarNotPublished" xml:space="preserve">
+    <value>Photo not published. Removal of the upload could not be confirmed.</value>
+  </data>
+  <data name="AccountProfileCopyId.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Copy Nebula ID</value>
+  </data>
+  <data name="AccountProfileCopyId.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Copy Nebula ID</value>
+  </data>
+  <data name="AccountProfileCopyEmail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Copy email</value>
+  </data>
+  <data name="AccountProfileCopyEmail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Copy email</value>
+  </data>
+  <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Close</value>
+  </data>
 </root>

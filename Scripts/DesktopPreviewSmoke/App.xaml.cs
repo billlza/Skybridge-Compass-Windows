@@ -43,6 +43,7 @@ public sealed partial class App : Application
                     [255, 50, 0, 255, 10, 105, 255, 255]);
                 await encoder.FlushAsync();
             }
+            await CheckProfileEncoderAsync(image.Path);
             await CheckWindow(host, image.Path, DraftMediaKind.Image);
             log.WriteLine("PASS native WinUI preview loaded a Unicode image and released the selected file");
             var failures = 0;
@@ -126,6 +127,31 @@ public sealed partial class App : Application
         {
             root.Delete(recursive: true);
             host.Close();
+        }
+    }
+
+    private static async Task CheckProfileEncoderAsync(string path)
+    {
+        var bytes = await Services.ProfilePhoto.EncodeAsync(path, 2 * 1024 * 1024, CancellationToken.None);
+        using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        using (var output = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
+        {
+            output.WriteBytes(bytes);
+            if (await output.StoreAsync() != bytes.Length) throw new IOException("Incomplete profile JPEG.");
+            output.DetachStream();
+        }
+        stream.Seek(0);
+        var decoder = await BitmapDecoder.CreateAsync(BitmapDecoder.JpegDecoderId, stream);
+        using var pixels = await decoder.GetSoftwareBitmapAsync();
+        if (pixels.PixelWidth != 2 || pixels.PixelHeight != 1) throw new InvalidDataException("Profile geometry changed.");
+        try
+        {
+            await Services.ProfilePhoto.EncodeAsync(path, bytes.Length - 1, CancellationToken.None);
+            throw new InvalidOperationException("An over-budget JPEG was returned.");
+        }
+        catch (InvalidDataException error) when (error.Message == "Photo exceeds the upload limit.")
+        {
+            return;
         }
     }
 

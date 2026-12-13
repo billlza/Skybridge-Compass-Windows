@@ -2383,4 +2383,121 @@
   <data name="SettingsActionDismiss" xml:space="preserve">
     <value>OK</value>
   </data>
+  <data name="AccountProfileTitle.Text" xml:space="preserve">
+    <value>プロフィール</value>
+  </data>
+  <data name="AccountProfileId.Text" xml:space="preserve">
+    <value>星雲 ID</value>
+  </data>
+  <data name="AccountProfileName.Text" xml:space="preserve">
+    <value>表示名</value>
+  </data>
+  <data name="AccountProfileEmail.Text" xml:space="preserve">
+    <value>メールアドレス</value>
+  </data>
+  <data name="AccountProfilePhone.Text" xml:space="preserve">
+    <value>連絡先電話番号</value>
+  </data>
+  <data name="AccountProfileEdit.Text" xml:space="preserve">
+    <value>プロフィールを編集</value>
+  </data>
+  <data name="AccountProfileSignOut.Text" xml:space="preserve">
+    <value>サインアウト</value>
+  </data>
+  <data name="AccountUnbound.Text" xml:space="preserve">
+    <value>未設定</value>
+  </data>
+  <data name="AccountEditLink.Content" xml:space="preserve">
+    <value>編集</value>
+  </data>
+  <data name="AccountBindLink.Content" xml:space="preserve">
+    <value>追加</value>
+  </data>
+  <data name="AccountEditName.Header" xml:space="preserve">
+    <value>表示名</value>
+  </data>
+  <data name="AccountEditEmail.Header" xml:space="preserve">
+    <value>メールアドレス</value>
+  </data>
+  <data name="AccountEditPhone.Header" xml:space="preserve">
+    <value>電話番号（国番号を含む）</value>
+  </data>
+  <data name="AccountEditPhone.PlaceholderText" xml:space="preserve">
+    <value>+81…</value>
+  </data>
+  <data name="AccountContactNotice.Text" xml:space="preserve">
+    <value>メールアドレスの変更には確認が必要な場合があります。連絡先電話番号はプロフィール用で、サインイン方法は変わりません。</value>
+  </data>
+  <data name="AccountPhotoNotice.Text" xml:space="preserve">
+    <value>保存するとこの写真が公開プロフィール画像になります。元のメタデータを除き、JPEG に変換してアップロードします。</value>
+  </data>
+  <data name="AccountEditCancel.Content" xml:space="preserve">
+    <value>キャンセル</value>
+  </data>
+  <data name="AccountEditSave.Content" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="AccountChoosePhoto.Content" xml:space="preserve">
+    <value>写真を変更</value>
+  </data>
+  <data name="AccountCopied" xml:space="preserve">
+    <value>コピーしました</value>
+  </data>
+  <data name="AccountCopyFailed" xml:space="preserve">
+    <value>クリップボードに書き込めませんでした。</value>
+  </data>
+  <data name="AccountPhotoFailed" xml:space="preserve">
+    <value>12 MiB、3,300 万画素以下の静止画（JPEG または PNG）を選択してください。</value>
+  </data>
+  <data name="AccountSaving" xml:space="preserve">
+    <value>保存内容を確認しています…</value>
+  </data>
+  <data name="AccountResultSaved" xml:space="preserve">
+    <value>保存し、サーバーで確認しました。</value>
+  </data>
+  <data name="AccountResultConfirmEmail" xml:space="preserve">
+    <value>確認メールをご確認ください。確認が済むまで現在のアドレスが表示されます。</value>
+  </data>
+  <data name="AccountResultAvatarProjected" xml:space="preserve">
+    <value>プロフィール画像を更新しました。サインイン情報への同期はまだ完了していません。</value>
+  </data>
+  <data name="AccountResultInvalid" xml:space="preserve">
+    <value>表示名は 64 文字まで、電話番号は + と国番号から入力してください。登録済みの項目は空欄にできません。</value>
+  </data>
+  <data name="AccountResultUnchanged" xml:space="preserve">
+    <value>変更はありません。</value>
+  </data>
+  <data name="AccountResultSessionChanged" xml:space="preserve">
+    <value>アカウントまたはセッションが変わりました。プロフィールを開き直してください。</value>
+  </data>
+  <data name="AccountResultRejected" xml:space="preserve">
+    <value>更新が拒否されました。入力内容と権限を確認してください。</value>
+  </data>
+  <data name="AccountResultUnconfirmed" xml:space="preserve">
+    <value>更新結果を確認できませんでした。再送信の前にサインインし直して内容を確認してください。</value>
+  </data>
+  <data name="AccountResultLocalWriteFailed" xml:space="preserve">
+    <value>サーバーで更新されましたが、端末への保存に失敗しました。安全なストレージを確認して再度サインインしてください。</value>
+  </data>
+  <data name="AccountResultAvatarNotPublished" xml:space="preserve">
+    <value>写真は公開されませんでした。アップロードファイルの削除を確認できません。</value>
+  </data>
+  <data name="AccountProfileCopyId.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>星雲 ID をコピー</value>
+  </data>
+  <data name="AccountProfileCopyId.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>星雲 ID をコピー</value>
+  </data>
+  <data name="AccountProfileCopyEmail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>メールアドレスをコピー</value>
+  </data>
+  <data name="AccountProfileCopyEmail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>メールアドレスをコピー</value>
+  </data>
+  <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>閉じる</value>
+  </data>
+  <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>閉じる</value>
+  </data>
 </root>

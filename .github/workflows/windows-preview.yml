@@ -12,6 +12,7 @@ on:
       - global.json
       - windows/Skybridge.WinClient/app.manifest
       - windows/Skybridge.WinClient/Services/WindowsRuntimeLog.cs
+      - windows/Skybridge.WinClient/Services/ProfilePhoto.cs
       - windows/Skybridge.WinClient/DraftPreviewWindow.cs
       - windows/Skybridge.WinClient/Services/FileTransfer/DraftFile.cs
   workflow_dispatch:

@@ -28,7 +28,7 @@ namespace Skybridge.WinClient.Services;
 //  (sign-in + RLS-guarded reads), never service-role access.
 // =====================================================================================
 
-public sealed class SupabaseAuthClient : ISupabaseAuthClient
+public sealed partial class SupabaseAuthClient : ISupabaseAuthClient, IAccountProfileClient
 {
     private const string BaseUrl = "https://hloqytmhjludmuhwyyzb.supabase.co";
 
@@ -72,7 +72,7 @@ public sealed class SupabaseAuthClient : ISupabaseAuthClient
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient
+        var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
         {
             Timeout = TimeSpan.FromSeconds(12)
         };
@@ -355,7 +355,9 @@ public sealed class SupabaseAuthClient : ISupabaseAuthClient
         return string.IsNullOrWhiteSpace(metadata.DisplayName)
             && string.IsNullOrWhiteSpace(metadata.FullName)
             && string.IsNullOrWhiteSpace(metadata.NebulaId)
-            && string.IsNullOrWhiteSpace(metadata.AvatarUrl);
+            && string.IsNullOrWhiteSpace(metadata.AvatarUrl)
+            && string.IsNullOrWhiteSpace(metadata.ContactPhone)
+            && string.IsNullOrWhiteSpace(metadata.Phone);
     }
 
     private static AuthFailureKind MapHttpFailure(HttpStatusCode statusCode, AuthFailureKind defaultFailureKind) =>

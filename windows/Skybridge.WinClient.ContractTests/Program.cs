@@ -696,11 +696,12 @@ var remoteHostTests = Skybridge.WinClient.ContractTests.WindowsRemoteControlAudi
             Console.WriteLine("PASS Windows policy-bound identity recovery and native two-direction product handshake");
         }
     })));
-var allTests = tests.Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
+var accountEdits = AccountProfileTests.Cases((subject, authority) => BuildJwt(DateTimeOffset.UtcNow.AddHours(1), subject, authority));
+var allTests = tests.Concat(accountEdits).Concat(AdvancedRemoteSessionTests.Cases).Concat(AppOperatorTests.Cases).Concat(AccountDeviceTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases)
     .Concat(AccountAudioAuthorizationTests.Cases).Concat(ShellInteractionTests.Cases).Concat(UsbInventoryTests.Cases).Concat(WeatherReadingTests.Cases).Concat(SettingsPersistenceTests.Cases).Concat(DesktopHandshakeModeTests.Cases).Concat(remoteHostTests);
 var selectedTests = args.SequenceEqual(["--audio-account"])
     ? tests.Where(test => test.Name.StartsWith("account ", StringComparison.Ordinal) || test.Name.StartsWith("supabase ", StringComparison.Ordinal))
-        .Concat(AccountDeviceTests.Cases).Concat(AccountAudioAuthorizationTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases).Concat(LanProductControlSessionTests.Cases)
+        .Concat(accountEdits).Concat(AccountDeviceTests.Cases).Concat(AccountAudioAuthorizationTests.Cases).Concat(AudioAccountMembershipTests.Cases).Concat(AudioAccountRegistryTests.Cases).Concat(LanProductControlSessionTests.Cases)
     : allTests;
 foreach (var test in selectedTests)
 {

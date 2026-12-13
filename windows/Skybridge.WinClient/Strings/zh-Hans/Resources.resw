@@ -2383,4 +2383,121 @@
   <data name="SettingsActionDismiss" xml:space="preserve">
     <value>好</value>
   </data>
+  <data name="AccountProfileTitle.Text" xml:space="preserve">
+    <value>用户资料</value>
+  </data>
+  <data name="AccountProfileId.Text" xml:space="preserve">
+    <value>星云 ID</value>
+  </data>
+  <data name="AccountProfileName.Text" xml:space="preserve">
+    <value>昵称</value>
+  </data>
+  <data name="AccountProfileEmail.Text" xml:space="preserve">
+    <value>邮箱</value>
+  </data>
+  <data name="AccountProfilePhone.Text" xml:space="preserve">
+    <value>联系电话</value>
+  </data>
+  <data name="AccountProfileEdit.Text" xml:space="preserve">
+    <value>编辑资料</value>
+  </data>
+  <data name="AccountProfileSignOut.Text" xml:space="preserve">
+    <value>退出登录</value>
+  </data>
+  <data name="AccountUnbound.Text" xml:space="preserve">
+    <value>未填写</value>
+  </data>
+  <data name="AccountEditLink.Content" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="AccountBindLink.Content" xml:space="preserve">
+    <value>添加</value>
+  </data>
+  <data name="AccountEditName.Header" xml:space="preserve">
+    <value>昵称</value>
+  </data>
+  <data name="AccountEditEmail.Header" xml:space="preserve">
+    <value>邮箱</value>
+  </data>
+  <data name="AccountEditPhone.Header" xml:space="preserve">
+    <value>联系电话（含国际区号）</value>
+  </data>
+  <data name="AccountEditPhone.PlaceholderText" xml:space="preserve">
+    <value>+44…</value>
+  </data>
+  <data name="AccountContactNotice.Text" xml:space="preserve">
+    <value>修改邮箱后可能需要查收确认邮件。联系电话仅用于个人资料，不会更改登录或验证方式。</value>
+  </data>
+  <data name="AccountPhotoNotice.Text" xml:space="preserve">
+    <value>保存后，这张照片将作为公开头像上传。图片会转为 JPEG，并移除原始文件的元数据。</value>
+  </data>
+  <data name="AccountEditCancel.Content" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="AccountEditSave.Content" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="AccountChoosePhoto.Content" xml:space="preserve">
+    <value>更换头像</value>
+  </data>
+  <data name="AccountCopied" xml:space="preserve">
+    <value>已复制</value>
+  </data>
+  <data name="AccountCopyFailed" xml:space="preserve">
+    <value>无法写入剪贴板。</value>
+  </data>
+  <data name="AccountPhotoFailed" xml:space="preserve">
+    <value>无法使用这张图片。请选择 12 MiB 以内、不超过 3,355 万像素的静态 JPEG 或 PNG。</value>
+  </data>
+  <data name="AccountSaving" xml:space="preserve">
+    <value>正在保存并核对资料…</value>
+  </data>
+  <data name="AccountResultSaved" xml:space="preserve">
+    <value>已保存，云端资料已核对。</value>
+  </data>
+  <data name="AccountResultConfirmEmail" xml:space="preserve">
+    <value>请查收确认邮件。确认前仍显示原邮箱。</value>
+  </data>
+  <data name="AccountResultAvatarProjected" xml:space="preserve">
+    <value>云端资料已显示新头像，登录资料中的头像尚未同步。</value>
+  </data>
+  <data name="AccountResultInvalid" xml:space="preserve">
+    <value>请检查昵称、邮箱和电话。昵称最多 64 个字符，电话须以 + 和国际区号开头。已有内容不能直接清空。</value>
+  </data>
+  <data name="AccountResultUnchanged" xml:space="preserve">
+    <value>没有需要保存的更改。</value>
+  </data>
+  <data name="AccountResultSessionChanged" xml:space="preserve">
+    <value>当前账号或登录状态已改变。请重新打开资料后再编辑。</value>
+  </data>
+  <data name="AccountResultRejected" xml:space="preserve">
+    <value>服务端拒绝了本次更新。请检查输入和当前账号的权限。</value>
+  </data>
+  <data name="AccountResultUnconfirmed" xml:space="preserve">
+    <value>无法确认云端更新结果。请先重新登录核对资料，避免重复提交。</value>
+  </data>
+  <data name="AccountResultLocalWriteFailed" xml:space="preserve">
+    <value>云端已更新，但本机保存失败。请检查安全存储并重新登录。</value>
+  </data>
+  <data name="AccountResultAvatarNotPublished" xml:space="preserve">
+    <value>头像未发布。上传文件的清理未得到确认。</value>
+  </data>
+  <data name="AccountProfileCopyId.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>复制星云 ID</value>
+  </data>
+  <data name="AccountProfileCopyId.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>复制星云 ID</value>
+  </data>
+  <data name="AccountProfileCopyEmail.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>复制邮箱</value>
+  </data>
+  <data name="AccountProfileCopyEmail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>复制邮箱</value>
+  </data>
+  <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="AccountProfileClose.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>关闭</value>
+  </data>
 </root>

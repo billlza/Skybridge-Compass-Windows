@@ -26,7 +26,7 @@ namespace Skybridge.WinClient.ViewModels;
 //  forwarding setters run on the UI thread — no DispatcherQueue, matching the house idiom.
 // =====================================================================================
 
-public sealed class AccountSessionCoordinator
+public sealed partial class AccountSessionCoordinator
 {
     private readonly ISupabaseAuthClient _authClient;
     private readonly ISessionStore _sessionStore;
@@ -301,6 +301,7 @@ public sealed class AccountSessionCoordinator
                 saveResult.Status.ToString());
         }
 
+        if (!requestRefresh || previous.Subject != subject) _profileOwner = new object();
         PublishAudioAuthorization(preserveExisting: requestRefresh);
         RaiseIdentityChanged();
         return AccountSessionResult.Succeeded();
@@ -515,6 +516,7 @@ public sealed class AccountSessionCoordinator
                 saveResult.Status.ToString());
         }
 
+        _profileOwner = new object();
         PublishAudioAuthorization(preserveExisting: false);
         RaiseIdentityChanged();
         return AccountSessionResult.Succeeded();
@@ -542,7 +544,7 @@ public sealed class AccountSessionCoordinator
         AvatarUrl = metadata?.AvatarUrl ?? string.Empty;
         // Prefer the top-level AuthUser.Email; fall back to a metadata email if present.
         Email = FirstNonEmpty(email, metadata?.Email) ?? string.Empty;
-        PhoneNumber = metadata?.Phone ?? string.Empty;
+        PhoneNumber = FirstNonEmpty(metadata?.ContactPhone, metadata?.Phone) ?? string.Empty;
         IsSignedIn = true;
     }
 
@@ -603,6 +605,7 @@ public sealed class AccountSessionCoordinator
 
     private void ClearInMemoryAndNotify()
     {
+        _profileOwner = new object();
         RevokeAudioAuthorization();
         _accessToken = null;
         _refreshToken = null;

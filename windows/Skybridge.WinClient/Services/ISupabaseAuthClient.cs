@@ -332,6 +332,9 @@ public sealed record AuthUser
     [JsonPropertyName("email")]
     public string? Email { get; init; }
 
+    [JsonPropertyName("new_email")]
+    public string? NewEmail { get; init; }
+
     [JsonPropertyName("user_metadata")]
     public AuthUserMetadata? UserMetadata { get; init; }
 }
@@ -356,6 +359,10 @@ public sealed record AuthUserMetadata
     // empty — never fabricated.
     [JsonPropertyName("email")]
     public string? Email { get; init; }
+
+    // Mac stores a contact number separately from the sign-in identity.
+    [JsonPropertyName("phone_number")]
+    public string? ContactPhone { get; init; }
 
     [JsonPropertyName("phone")]
     public string? Phone { get; init; }

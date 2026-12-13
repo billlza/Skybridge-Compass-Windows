@@ -23,6 +23,10 @@
     <Compile Include="..\Skybridge.WinClient\Services\DesktopPqcMode.cs" Link="Services\DesktopPqcMode.cs" />
     <Compile Include="..\Skybridge.WinClient\Services\DesktopXWing.cs" Link="Services\DesktopXWing.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="AccountProfileTests.cs" />
+    <Compile Include="../Skybridge.WinClient/ViewModels/AccountSessionCoordinator.Profile.cs" Link="ViewModels/AccountSessionCoordinator.Profile.cs" />
+    <Compile Include="../Skybridge.WinClient/Services/SupabaseProfile.cs" Link="Services/SupabaseProfile.cs" />
+    <Compile Include="../Skybridge.WinClient/Services/AccountProfile.cs" Link="Services/AccountProfile.cs" />
     <Compile Include="SettingsPersistenceTests.cs" />
     <Compile Include="WeatherReadingTests.cs" />
     <Compile Include="UsbInventoryTests.cs" />

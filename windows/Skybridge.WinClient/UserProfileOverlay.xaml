@@ -10,7 +10,7 @@
     • 120px circular avatar (real Image from AvatarUrl, glyph fallback)
     • info card with 4 rows: 星云ID (+ copy), 昵称 (+ 编辑), 邮箱 (未绑定 + 绑定),
       手机号 (未绑定 + 绑定)
-    • a full-width 编辑信息 action button
+    • separate confirmations for contact details and a public profile photo
 
   All buttons live HERE (a UserControl), so MainWindow.xaml's gated <Button> count is unchanged.
 -->
@@ -60,10 +60,11 @@
         <!-- Centered card. Its own Tapped is marked handled so a tap on the card does NOT
              bubble to the backdrop and close the overlay. -->
         <Border
-            Width="420"
+            MaxWidth="420"
+            Margin="12"
             MaxHeight="640"
             VerticalAlignment="Center"
-            HorizontalAlignment="Center"
+            HorizontalAlignment="Stretch"
             Tapped="OnCardTapped"
             Style="{StaticResource GlassPanel}"
             CornerRadius="20"
@@ -81,16 +82,16 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock
-                        Text="用户资料"
+                        x:Uid="AccountProfileTitle"
                         FontSize="20"
                         FontWeight="SemiBold"
                         VerticalAlignment="Center"
                         Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                     <Button
                         Grid.Column="1"
-                        Click="OnClose"
+                        x:Name="DismissProfileButton" Click="OnClose"
                         Style="{StaticResource ProfileLinkButtonStyle}"
-                        ToolTipService.ToolTip="关闭">
+                        x:Uid="AccountProfileClose">
                         <FontIcon Glyph="&#xEF2C;" FontSize="20" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
                     </Button>
                 </Grid>
@@ -133,12 +134,12 @@
                             Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
 
                         <!-- ===================== INFO CARD (4 rows) ===================== -->
-                        <Border Style="{StaticResource GlassCard}" CornerRadius="16" Padding="20">
+                        <Border x:Name="ProfileDetails" Style="{StaticResource GlassCard}" CornerRadius="16" Padding="20">
                             <StackPanel Spacing="20">
 
                                 <!-- Row 1 — 星云ID (read-only, copyable) -->
                                 <StackPanel Spacing="8">
-                                    <TextBlock Text="星云ID" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                    <TextBlock x:Uid="AccountProfileId" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -151,7 +152,7 @@
                                             Grid.Column="1"
                                             Click="OnCopyNebulaId"
                                             Style="{StaticResource ProfileCopyButtonStyle}"
-                                            ToolTipService.ToolTip="复制星云ID">
+                                            x:Uid="AccountProfileCopyId">
                                             <FontIcon Glyph="&#xE8C8;" FontSize="15" Foreground="{StaticResource SkyBridgeAccentHoverBrush}" />
                                         </Button>
                                     </Grid>
@@ -159,19 +160,20 @@
 
                                 <Border Height="1" Background="{StaticResource SkyBridgeHairlineBrush}" />
 
-                                <!-- Row 2 — 昵称 (display name; 编辑 hint for now) -->
+                                <!-- Row 2 — 昵称 (display name) -->
                                 <StackPanel Spacing="8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="昵称" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                        <TextBlock x:Uid="AccountProfileName" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                                         <Button
                                             Grid.Column="1"
-                                            Click="OnEditHint"
+                                            x:Name="EditNameButton" Click="OnEdit"
+                                            Tag="Name"
                                             Style="{StaticResource ProfileLinkButtonStyle}"
-                                            Content="编辑" />
+                                            x:Uid="AccountEditLink" />
                                     </Grid>
                                     <Border Style="{StaticResource ProfileValuePill}">
                                         <TextBlock Text="{Binding DisplayName}" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
@@ -187,14 +189,14 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="邮箱" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                        <TextBlock x:Uid="AccountProfileEmail" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                                         <!-- 绑定 (when unbound) -->
                                         <Button
                                             Grid.Column="1"
-                                            Click="OnBindHint"
+                                            x:Name="EditEmailButton" Click="OnEdit" Tag="Email"
                                             Visibility="{Binding EmailUnbound, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Style="{StaticResource ProfileLinkButtonStyle}"
-                                            Content="绑定" />
+                                            x:Uid="AccountBindLink" />
                                     </Grid>
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -202,7 +204,10 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Border Style="{StaticResource ProfileValuePill}">
-                                            <TextBlock Text="{Binding EmailDisplay}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                            <Grid>
+                                                <TextBlock Text="{Binding Email}" Visibility="{Binding HasEmail, Converter={StaticResource BoolToVisibilityConverter}}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                <TextBlock x:Uid="AccountUnbound" Visibility="{Binding EmailUnbound, Converter={StaticResource BoolToVisibilityConverter}}" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                            </Grid>
                                         </Border>
                                         <!-- copy (only when a real email is bound) -->
                                         <Button
@@ -210,7 +215,7 @@
                                             Click="OnCopyEmail"
                                             Visibility="{Binding HasEmail, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Style="{StaticResource ProfileCopyButtonStyle}"
-                                            ToolTipService.ToolTip="复制邮箱">
+                                            x:Uid="AccountProfileCopyEmail">
                                             <FontIcon Glyph="&#xE8C8;" FontSize="15" Foreground="{StaticResource SkyBridgeAccentHoverBrush}" />
                                         </Button>
                                     </Grid>
@@ -225,25 +230,51 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="手机号" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                        <TextBlock x:Uid="AccountProfilePhone" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                                         <Button
                                             Grid.Column="1"
-                                            Click="OnBindHint"
+                                            x:Name="EditPhoneNumberButton" Click="OnEdit" Tag="PhoneNumber"
                                             Visibility="{Binding PhoneNumberUnbound, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Style="{StaticResource ProfileLinkButtonStyle}"
-                                            Content="绑定" />
+                                            x:Uid="AccountBindLink" />
                                     </Grid>
                                     <Border Style="{StaticResource ProfileValuePill}">
-                                        <TextBlock Text="{Binding PhoneNumberDisplay}" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                        <Grid>
+                                                <TextBlock Text="{Binding PhoneNumber}" Visibility="{Binding HasPhoneNumber, Converter={StaticResource BoolToVisibilityConverter}}" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                                <TextBlock x:Uid="AccountUnbound" Visibility="{Binding PhoneNumberUnbound, Converter={StaticResource BoolToVisibilityConverter}}" Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                                            </Grid>
                                     </Border>
                                 </StackPanel>
 
                             </StackPanel>
                         </Border>
 
-                        <!-- Inline hint for the not-yet-wired edit/bind actions -->
+                        <StackPanel x:Name="Editor" Spacing="12" Visibility="Collapsed">
+                            <StackPanel x:Name="ContactFields" Spacing="12">
+                                <TextBox x:Name="NameEntry" x:Uid="AccountEditName" MaxLength="128" />
+                                <TextBox x:Name="EmailEntry" x:Uid="AccountEditEmail" MaxLength="254" />
+                                <TextBox x:Name="PhoneEntry" x:Uid="AccountEditPhone" MaxLength="16" />
+                                <TextBlock x:Uid="AccountContactNotice" FontSize="13" TextWrapping="Wrap"
+                                           Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel x:Name="PhotoFields" Spacing="12">
+                                <Image x:Name="NewPhoto" Width="120" Height="120" Stretch="Uniform" />
+                                <TextBlock x:Uid="AccountPhotoNotice" FontSize="13" TextWrapping="Wrap"
+                                           Foreground="{StaticResource SkyBridgeTextSecondaryBrush}" />
+                            </StackPanel>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="CancelProfileButton" x:Uid="AccountEditCancel" Click="OnCancel" HorizontalAlignment="Stretch" MinHeight="42" />
+                                <Button Grid.Column="1" x:Name="SaveProfileButton" x:Uid="AccountEditSave"
+                                        Click="OnSave" HorizontalAlignment="Stretch" MinHeight="42"
+                                        Style="{StaticResource PrimaryButton}" />
+                            </Grid>
+                        </StackPanel>
                         <TextBlock
-                            x:Name="ActionHint"
+                            x:Name="ActionHint" AutomationProperties.LiveSetting="Polite"
                             Visibility="Collapsed"
                             FontSize="12"
                             TextWrapping="Wrap"
@@ -252,27 +283,31 @@
 
                         <!-- ===================== 编辑信息 action button ===================== -->
                         <Button
-                            Click="OnEditHint"
+                            x:Name="EditProfileButton"
+                            Click="OnEdit"
                             HorizontalAlignment="Stretch"
                             Style="{StaticResource PrimaryButton}"
                             Height="44"
                             MinHeight="44">
                             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <FontIcon Glyph="&#xE70F;" FontSize="15" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
-                                <TextBlock Text="编辑信息" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
+                                <TextBlock x:Uid="AccountProfileEdit" FontWeight="SemiBold" Foreground="{StaticResource SkyBridgeTextPrimaryBrush}" />
                             </StackPanel>
                         </Button>
 
+                        <Button x:Name="PhotoButton" x:Uid="AccountChoosePhoto" Click="OnChoosePhoto"
+                                HorizontalAlignment="Stretch" MinHeight="40" />
+
                         <!-- ===================== 退出登录 ===================== -->
                         <Button
-                            Click="OnSignOut"
+                            x:Name="SignOutButton" Click="OnSignOut"
                             HorizontalAlignment="Stretch"
                             Height="40"
                             MinHeight="40"
                             Margin="0,6,0,0"
                             Background="Transparent"
                             BorderThickness="0">
-                            <TextBlock Text="退出登录" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{StaticResource SkyBridgeDangerBrush}" />
+                            <TextBlock x:Uid="AccountProfileSignOut" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{StaticResource SkyBridgeDangerBrush}" />
                         </Button>
 
                     </StackPanel>
