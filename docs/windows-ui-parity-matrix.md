@@ -4,11 +4,11 @@ This matrix is the compact, auditable map for macOS-to-Windows button and featur
 
 ## Source Baseline
 
-- Mac baseline commit: `f10fab552447edace0b9fb28fc76b7cb8e68177e` (`origin/main`, checked 2026-12-11).
-- Mac navigation source: `f10fab552447edace0b9fb28fc76b7cb8e68177e:Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift`.
-- Mac dashboard source: `f10fab552447edace0b9fb28fc76b7cb8e68177e:Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift`.
-- Mac quick actions source: `f10fab552447edace0b9fb28fc76b7cb8e68177e:Sources/SkyBridgeCompassApp/Dashboard/Sections/QuickActionsPanelView.swift`.
-- Mac top bar source: `f10fab552447edace0b9fb28fc76b7cb8e68177e:Sources/SkyBridgeCompassApp/Dashboard/TopBar/TopNavigationBarView.swift`.
+- Mac baseline commit: `334fdbdaf1ed7cc07f104df135a7455c252d7e4b` (`origin/release/0.1.0-beta.1`, checked 2026-12-13).
+- Mac navigation source: `334fdbdaf1ed7cc07f104df135a7455c252d7e4b:Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift`.
+- Mac dashboard source: `334fdbdaf1ed7cc07f104df135a7455c252d7e4b:Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift`.
+- Mac quick actions source: `334fdbdaf1ed7cc07f104df135a7455c252d7e4b:Sources/SkyBridgeCompassApp/Dashboard/Sections/QuickActionsPanelView.swift`.
+- Mac top bar source: `334fdbdaf1ed7cc07f104df135a7455c252d7e4b:Sources/SkyBridgeCompassApp/Dashboard/TopBar/TopNavigationBarView.swift`.
 - Windows shell source: `windows/Skybridge.WinClient/MainWindow.xaml`.
 - Windows catalog source: `windows/Skybridge.WinClient/Services/FeatureCatalogClient.cs` and `windows/Skybridge.WinClient/Services/WorkspaceActionCatalogClient.cs`.
 

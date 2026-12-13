@@ -280,7 +280,7 @@ $actionOrderSmoke = Get-Content -Raw -Encoding UTF8 -LiteralPath $actionOrderSmo
 $paritySmoke = Get-Content -Raw -Encoding UTF8 -LiteralPath $paritySmokePath
 $gitObjectDatabaseAvailable = (Invoke-Git -Arguments @("rev-parse", "--git-dir")).ExitCode -eq 0
 
-$macBaselineCommit = "f10fab552447edace0b9fb28fc76b7cb8e68177e"
+$macBaselineCommit = "334fdbdaf1ed7cc07f104df135a7455c252d7e4b"
 $macBaselinePaths = @(
     "Sources/SkyBridgeCompassApp/Dashboard/Navigation/NavigationItem.swift",
     "Sources/SkyBridgeCompassApp/Dashboard/Sections/DashboardContentView.swift",
